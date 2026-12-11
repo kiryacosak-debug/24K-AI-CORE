@@ -65,3 +65,22 @@ def test_image_pipeline_rejects_unconfigured_visual_branch():
     with pytest.raises(ValueError, match="unconfigured"):
         pipeline.generate(["portrait"], height=32, width=32, steps=1,
                           visual_contexts={"identity": torch.randn(1, 2, 12)})
+
+
+def test_image_pipeline_tokenizes_raw_visual_inputs():
+    model = FlowDiT(latent_channels=4, width=32, depth=1, heads=4,
+                    patch_size=2, context_dim=12,
+                    visual_context_dims={"identity": 8, "pose": 6, "depth": 4, "edit": 4},
+                    visual_input_dims={"identity": 16, "pose": 3, "depth": 1, "edit": 1},
+                    visual_spatial_patch_size=4)
+    pipeline = ImageGenerationPipeline(model, FakeVAE(), FakeText())
+    result = pipeline.generate(
+        ["portrait"], height=32, width=32, steps=2, seed=7,
+        visual_inputs={
+            "identity": torch.randn(1, 16),
+            "pose": torch.tensor([[[.5, .2, .9], [.3, .7, .8]]]),
+            "depth": torch.rand(1, 1, 16, 16),
+            "edit": torch.rand(1, 1, 16, 16),
+        },
+    )
+    assert result.images.shape == (1, 3, 32, 32)

@@ -41,6 +41,7 @@ class ImageGenerationPipeline:
         seed: int = 0,
         visual_contexts: Mapping[str, Any] | None = None,
         visual_masks: Mapping[str, Any] | None = None,
+        visual_inputs: Mapping[str, Any] | None = None,
     ) -> ImageGenerationResult:
         import torch
         from ..models.flow_dit import sample_flow
@@ -84,6 +85,15 @@ class ImageGenerationPipeline:
                     prepared_visual_masks[name] = values.to(device=device, dtype=torch.bool)
         elif visual_masks:
             raise ValueError("visual_masks cannot be supplied without visual_contexts")
+        prepared_visual_inputs = None
+        if visual_inputs is not None:
+            if self.model.visual_tokenizer is None:
+                raise ValueError("visual_inputs supplied but model has no visual tokenizers")
+            unknown_inputs = set(visual_inputs) - set(self.model.visual_tokenizer.encoders)
+            if unknown_inputs:
+                raise ValueError(f"unconfigured visual input branches: {sorted(unknown_inputs)}")
+            prepared_visual_inputs = {name: values.to(device=device, dtype=parameter.dtype)
+                                      for name, values in visual_inputs.items()}
         latent_shape = (
             len(prompts), spec.latent_channels,
             height // spec.downsample_factor, width // spec.downsample_factor,
@@ -97,6 +107,7 @@ class ImageGenerationPipeline:
                 self.model, shape=latent_shape, context=context, context_mask=mask,
                 steps=steps, device=device, generator=generator,
                 visual_contexts=prepared_visuals, visual_masks=prepared_visual_masks,
+                visual_inputs=prepared_visual_inputs,
             )
             images = self.autoencoder.decode(latents)
         if images.ndim != 4 or images.shape[0] != len(prompts):

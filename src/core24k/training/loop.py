@@ -107,6 +107,12 @@ def train_epoch(model: FlowDiT, batches: Iterable[Mapping[str, Tensor]],
             if not isinstance(raw_visuals, Mapping):
                 raise ValueError("visual_contexts batch field must be a mapping")
             visual_contexts = {name: values.to(device) for name, values in raw_visuals.items()}
+        raw_visual_inputs = batch.get("visual_inputs")
+        visual_inputs = None
+        if raw_visual_inputs is not None:
+            if not isinstance(raw_visual_inputs, Mapping):
+                raise ValueError("visual_inputs batch field must be a mapping")
+            visual_inputs = {name: values.to(device) for name, values in raw_visual_inputs.items()}
         raw_visual_masks = batch.get("visual_masks")
         visual_masks = None
         if raw_visual_masks is not None:
@@ -120,6 +126,7 @@ def train_epoch(model: FlowDiT, batches: Iterable[Mapping[str, Tensor]],
             loss = flow_matching_loss(
                 model, latents, context, context_mask=context_mask,
                 visual_contexts=visual_contexts, visual_masks=visual_masks,
+                visual_inputs=visual_inputs,
             ) / config.gradient_accumulation
         loss.backward()
         total_loss += float(loss.detach()) * config.gradient_accumulation

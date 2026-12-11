@@ -12,6 +12,8 @@ import torch
 from torch import Tensor, nn
 import torch.nn.functional as F
 
+from ..conditioning.tokenizers import VisualConditionTokenizer
+
 
 def timestep_embedding(t: Tensor, dim: int, max_period: int = 10_000) -> Tensor:
     """Sinusoidal embedding for continuous flow time in [0, 1]."""
@@ -107,7 +109,9 @@ class FlowDiT(nn.Module):
     def __init__(self, *, latent_channels: int = 16, width: int = 512,
                  depth: int = 8, heads: int = 8, patch_size: int = 2,
                  context_dim: int = 768, mlp_ratio: float = 4.0,
-                 visual_context_dims: Optional[Mapping[str, int]] = None) -> None:
+                 visual_context_dims: Optional[Mapping[str, int]] = None,
+                 visual_input_dims: Optional[Mapping[str, int]] = None,
+                 visual_spatial_patch_size: int = 8) -> None:
         super().__init__()
         if width % heads:
             raise ValueError("width must be divisible by heads")
@@ -128,6 +132,14 @@ class FlowDiT(nn.Module):
         if any(dimension <= 0 for dimension in visual_context_dims.values()):
             raise ValueError("visual context dimensions must be positive")
         self.visual_context_dims = visual_context_dims
+        visual_input_dims = dict(visual_input_dims or {})
+        if set(visual_input_dims) - set(visual_context_dims):
+            raise ValueError("visual input branches must have configured visual context branches")
+        self.visual_tokenizer = (
+            VisualConditionTokenizer(visual_input_dims, visual_context_dims,
+                                     spatial_patch_size=visual_spatial_patch_size)
+            if visual_input_dims else None
+        )
         self.visual_projections = nn.ModuleDict({
             name: nn.Linear(dimension, width)
             for name, dimension in visual_context_dims.items()
@@ -148,7 +160,8 @@ class FlowDiT(nn.Module):
                 context: Optional[Tensor] = None,
                 context_mask: Optional[Tensor] = None,
                 visual_contexts: Optional[Mapping[str, Tensor]] = None,
-                visual_masks: Optional[Mapping[str, Tensor]] = None) -> Tensor:
+                visual_masks: Optional[Mapping[str, Tensor]] = None,
+                visual_inputs: Optional[Mapping[str, Tensor]] = None) -> Tensor:
         if noisy_latents.ndim != 4:
             raise ValueError("noisy_latents must have shape [batch, channels, height, width]")
         batch, channels, height, width = noisy_latents.shape
@@ -173,6 +186,15 @@ class FlowDiT(nn.Module):
                 raise ValueError("context_mask must match [batch, context_tokens]")
             if not torch.all(context_mask.to(dtype=torch.bool).any(dim=1)):
                 raise ValueError("each context sequence must contain at least one unmasked token")
+        if visual_inputs is not None:
+            if self.visual_tokenizer is None:
+                raise ValueError("visual_inputs supplied but no visual_input_dims were configured")
+            encoded_contexts, encoded_masks = self.visual_tokenizer(visual_inputs)
+            overlap = set(encoded_contexts) & set(visual_contexts or {})
+            if overlap:
+                raise ValueError(f"visual inputs and pre-tokenized contexts overlap: {sorted(overlap)}")
+            visual_contexts = {**(visual_contexts or {}), **encoded_contexts}
+            visual_masks = {**(visual_masks or {}), **encoded_masks}
         projected_context = self.context_projection(context) if context is not None else None
         projected_visual: dict[str, Tensor] = {}
         if visual_contexts:
@@ -211,7 +233,8 @@ def flow_matching_loss(model: FlowDiT, clean_latents: Tensor,
                        noise: Optional[Tensor] = None,
                        context_mask: Optional[Tensor] = None,
                        visual_contexts: Optional[Mapping[str, Tensor]] = None,
-                       visual_masks: Optional[Mapping[str, Tensor]] = None) -> Tensor:
+                       visual_masks: Optional[Mapping[str, Tensor]] = None,
+                       visual_inputs: Optional[Mapping[str, Tensor]] = None) -> Tensor:
     """Rectified-flow objective: x_t=(1-t)x_data+t*noise; target=noise-data."""
     if noise is None:
         noise = torch.randn_like(clean_latents)
@@ -220,7 +243,8 @@ def flow_matching_loss(model: FlowDiT, clean_latents: Tensor,
     time_view = time.reshape(-1, 1, 1, 1).to(clean_latents.dtype)
     noisy = (1 - time_view) * clean_latents + time_view * noise
     target_velocity = noise - clean_latents
-    predicted_velocity = model(noisy, time, context, context_mask, visual_contexts, visual_masks)
+    predicted_velocity = model(noisy, time, context, context_mask, visual_contexts, visual_masks,
+                               visual_inputs)
     return F.mse_loss(predicted_velocity.float(), target_velocity.float())
 
 
@@ -243,5 +267,5 @@ def sample_flow(model: FlowDiT, *, shape: tuple[int, int, int, int],
         current = times[index].expand(shape[0])
         delta = times[index + 1] - times[index]
         sample = sample + delta * model(sample, current, context, context_mask,
-                                        visual_contexts, visual_masks)
+                                        visual_contexts, visual_masks, visual_inputs)
     return sample
