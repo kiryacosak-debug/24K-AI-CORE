@@ -104,10 +104,12 @@ class ImageGenerationPipeline:
         latent_edit_mask = None
         if (source_images is None) != (edit_mask is None):
             raise ValueError("source_images and edit_mask must be supplied together")
+        source_pixels = None
         if source_images is not None:
             if source_images.shape != (len(prompts), spec.input_channels, height, width):
                 raise ValueError("source_images must match batch, VAE input channels and requested size")
-            source_images = source_images.to(device=device, dtype=parameter.dtype)
+            source_pixels = source_images.to(device=device)
+            source_images = source_pixels.to(device=device, dtype=parameter.dtype)
             if not torch.isfinite(source_images).all():
                 raise ValueError("source_images must be finite")
             low, high = ((0.0, 1.0) if spec.input_range == "zero_to_one" else (-1.0, 1.0))
@@ -141,7 +143,7 @@ class ImageGenerationPipeline:
             )
             images = self.autoencoder.decode(latents)
             if source_images is not None and edit_mask is not None:
-                images = torch.where(edit_mask.bool(), images, source_images)
+                images = torch.where(edit_mask.bool(), images, source_pixels)
         if images.ndim != 4 or images.shape[0] != len(prompts):
             raise RuntimeError("VAE decoder returned an invalid image batch")
         return ImageGenerationResult(
