@@ -96,10 +96,17 @@ def train_epoch(model: FlowDiT, batches: Iterable[Mapping[str, Tensor]],
         context = batch.get("context")
         if context is not None:
             context = context.to(device)
+        context_mask = batch.get("attention_mask")
+        if context_mask is None:
+            context_mask = batch.get("context_mask")
+        if context_mask is not None:
+            context_mask = context_mask.to(device)
         use_amp = device.type == "cuda" and config.precision in {"bf16", "fp16"}
         amp_dtype = torch.bfloat16 if config.precision == "bf16" else torch.float16
         with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp):
-            loss = flow_matching_loss(model, latents, context) / config.gradient_accumulation
+            loss = flow_matching_loss(
+                model, latents, context, context_mask=context_mask
+            ) / config.gradient_accumulation
         loss.backward()
         total_loss += float(loss.detach()) * config.gradient_accumulation
         count += 1

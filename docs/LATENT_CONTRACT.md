@@ -25,9 +25,8 @@ wraps an already-loaded tokenizer/model. Neither downloads weights or chooses a 
    text encoder or training data.
 3. Cache deterministic VAE posterior modes by default. Posterior sampling is opt-in.
 4. Every sample needs verified rights and exact VAE/text-encoder revisions.
-5. Text attention masks are retained. The current Flow-DiT baseline does not yet consume
-   masks, so a masked cross-attention update is required before padding-sensitive
-   production text conditioning is enabled.
+5. Text attention masks are retained and consumed by Flow-DiT cross-attention. Every
+   sequence must contain at least one unmasked token.
 6. No pretrained VAE, text encoder, or generator weights are bundled by this commit.
 
 ## Candidate profiles (not selected or bundled)

@@ -1,0 +1,44 @@
+import pytest
+
+torch = pytest.importorskip("torch")
+
+from core24k.encoders.contracts import LatentSpec, TextEncoding
+from core24k.models.flow_dit import FlowDiT
+from core24k.pipeline.image import ImageGenerationPipeline
+
+
+class FakeVAE:
+    spec = LatentSpec("fake", "r1", 4, 4, 1.0)
+    def eval(self): return self
+    def decode(self, latents):
+        return latents[:, :3].repeat_interleave(4, 2).repeat_interleave(4, 3)
+
+
+class FakeText:
+    encoder_id = "fake-text"
+    revision = "r1"
+    context_dim = 12
+    def encode(self, prompts, *, max_length=None):
+        batch = len(prompts)
+        return TextEncoding(
+            torch.zeros(batch, 5, 12), torch.ones(batch, 5, dtype=torch.long),
+            self.encoder_id, self.revision, self.context_dim,
+        )
+
+
+def test_image_pipeline_composes_loaded_components():
+    model = FlowDiT(latent_channels=4, width=32, depth=1, heads=4,
+                    patch_size=2, context_dim=12)
+    pipeline = ImageGenerationPipeline(model, FakeVAE(), FakeText())
+    result = pipeline.generate(["a portrait"], height=32, width=32, steps=2, seed=7)
+    assert result.images.shape == (1, 3, 32, 32)
+    assert result.latents.shape == (1, 4, 8, 8)
+    assert result.vae_fingerprint == FakeVAE.spec.fingerprint
+
+
+def test_image_pipeline_rejects_incompatible_dimensions():
+    model = FlowDiT(latent_channels=4, width=32, depth=1, heads=4,
+                    patch_size=2, context_dim=12)
+    pipeline = ImageGenerationPipeline(model, FakeVAE(), FakeText())
+    with pytest.raises(ValueError, match="multiples"):
+        pipeline.generate(["portrait"], height=30, width=32, steps=1)

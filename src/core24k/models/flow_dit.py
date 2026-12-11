@@ -65,7 +65,7 @@ class FlowDiTBlock(nn.Module):
         nn.init.zeros_(self.modulation[-1].bias)
 
     def forward(self, tokens: Tensor, time_condition: Tensor,
-                context: Optional[Tensor]) -> Tensor:
+                context: Optional[Tensor], context_mask: Optional[Tensor] = None) -> Tensor:
         values = self.modulation(time_condition).chunk(9, dim=-1)
         shift_s, scale_s, gate_s, shift_c, scale_c, gate_c, shift_m, scale_m, gate_m = values
         normalized = self.norm_self(tokens) * (1 + scale_s[:, None]) + shift_s[:, None]
@@ -73,7 +73,10 @@ class FlowDiTBlock(nn.Module):
         tokens = tokens + gate_s[:, None] * attended
         if context is not None:
             query = self.norm_cross(tokens) * (1 + scale_c[:, None]) + shift_c[:, None]
-            crossed = self.cross_attention(query, context, context, need_weights=False)[0]
+            key_padding_mask = ~context_mask.to(device=context.device, dtype=torch.bool) if context_mask is not None else None
+            crossed = self.cross_attention(
+                query, context, context, key_padding_mask=key_padding_mask, need_weights=False
+            )[0]
             tokens = tokens + gate_c[:, None] * crossed
         normalized = self.norm_mlp(tokens) * (1 + scale_m[:, None]) + shift_m[:, None]
         return tokens + gate_m[:, None] * self.mlp(normalized)
@@ -109,7 +112,8 @@ class FlowDiT(nn.Module):
         nn.init.zeros_(self.output_projection.bias)
 
     def forward(self, noisy_latents: Tensor, time: Tensor,
-                context: Optional[Tensor] = None) -> Tensor:
+                context: Optional[Tensor] = None,
+                context_mask: Optional[Tensor] = None) -> Tensor:
         if noisy_latents.ndim != 4:
             raise ValueError("noisy_latents must have shape [batch, channels, height, width]")
         batch, channels, height, width = noisy_latents.shape
@@ -127,9 +131,16 @@ class FlowDiT(nn.Module):
         tokens = tokens_map.flatten(2).transpose(1, 2)
         tokens = tokens + spatial_position_embedding(grid_h, grid_w, self.width, tokens.device)
         time_condition = self.time_embed(timestep_embedding(time, self.width).to(tokens.dtype))
+        if context_mask is not None:
+            if context is None:
+                raise ValueError("context_mask cannot be supplied without context")
+            if context_mask.shape != context.shape[:2]:
+                raise ValueError("context_mask must match [batch, context_tokens]")
+            if not torch.all(context_mask.to(dtype=torch.bool).any(dim=1)):
+                raise ValueError("each context sequence must contain at least one unmasked token")
         projected_context = self.context_projection(context) if context is not None else None
         for block in self.blocks:
-            tokens = block(tokens, time_condition, projected_context)
+            tokens = block(tokens, time_condition, projected_context, context_mask)
         shift, scale = self.final_modulation(time_condition).chunk(2, dim=-1)
         tokens = self.final_norm(tokens) * (1 + scale[:, None]) + shift[:, None]
         patches = self.output_projection(tokens)
@@ -140,7 +151,8 @@ class FlowDiT(nn.Module):
 def flow_matching_loss(model: FlowDiT, clean_latents: Tensor,
                        context: Optional[Tensor] = None,
                        time: Optional[Tensor] = None,
-                       noise: Optional[Tensor] = None) -> Tensor:
+                       noise: Optional[Tensor] = None,
+                       context_mask: Optional[Tensor] = None) -> Tensor:
     """Rectified-flow objective: x_t=(1-t)x_data+t*noise; target=noise-data."""
     if noise is None:
         noise = torch.randn_like(clean_latents)
@@ -149,7 +161,7 @@ def flow_matching_loss(model: FlowDiT, clean_latents: Tensor,
     time_view = time.reshape(-1, 1, 1, 1).to(clean_latents.dtype)
     noisy = (1 - time_view) * clean_latents + time_view * noise
     target_velocity = noise - clean_latents
-    predicted_velocity = model(noisy, time, context)
+    predicted_velocity = model(noisy, time, context, context_mask)
     return F.mse_loss(predicted_velocity.float(), target_velocity.float())
 
 
@@ -157,7 +169,8 @@ def flow_matching_loss(model: FlowDiT, clean_latents: Tensor,
 def sample_flow(model: FlowDiT, *, shape: tuple[int, int, int, int],
                 context: Optional[Tensor] = None, steps: int = 30,
                 device: Optional[torch.device] = None,
-                generator: Optional[torch.Generator] = None) -> Tensor:
+                generator: Optional[torch.Generator] = None,
+                context_mask: Optional[Tensor] = None) -> Tensor:
     """Euler integration from Gaussian noise at t=1 down to data at t=0."""
     if steps < 1:
         raise ValueError("steps must be positive")
@@ -168,5 +181,5 @@ def sample_flow(model: FlowDiT, *, shape: tuple[int, int, int, int],
     for index in range(steps):
         current = times[index].expand(shape[0])
         delta = times[index + 1] - times[index]
-        sample = sample + delta * model(sample, current, context)
+        sample = sample + delta * model(sample, current, context, context_mask)
     return sample

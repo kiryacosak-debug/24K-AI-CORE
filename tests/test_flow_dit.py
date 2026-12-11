@@ -31,3 +31,13 @@ def test_patch_divisibility_is_checked():
     model = tiny_model()
     with pytest.raises(ValueError):
         model(torch.randn(1, 4, 7, 8), torch.tensor([.5]))
+
+def test_cross_attention_mask_is_validated_and_used():
+    model = tiny_model()
+    latents = torch.randn(2, 4, 8, 8)
+    context = torch.randn(2, 5, 24)
+    mask = torch.tensor([[1, 1, 0, 0, 0], [1, 1, 1, 0, 0]])
+    output = model(latents, torch.tensor([.2, .8]), context, mask)
+    assert output.shape == latents.shape
+    with pytest.raises(ValueError, match="at least one unmasked"):
+        model(latents, torch.tensor([.2, .8]), context, torch.zeros(2, 5))
