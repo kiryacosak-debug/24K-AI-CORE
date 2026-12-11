@@ -134,5 +134,12 @@ def load_checkpoint(path: str | Path, *, model: FlowDiT, optimizer: Optimizer,
     model.load_state_dict(payload["model"])
     optimizer.load_state_dict(payload["optimizer"])
     scheduler.load_state_dict(payload["scheduler"])
-    ema.shadow = {key: value.clone() for key, value in payload["ema"].items()}
+    parameters = dict(model.named_parameters())
+    ema.shadow = {
+        key: value.to(device=parameters[key].device, dtype=parameters[key].dtype)
+        for key, value in payload["ema"].items()
+        if key in parameters
+    }
+    if set(ema.shadow) != {key for key, value in parameters.items() if value.requires_grad}:
+        raise ValueError("checkpoint EMA parameter set does not match the model")
     return int(payload["step"])
