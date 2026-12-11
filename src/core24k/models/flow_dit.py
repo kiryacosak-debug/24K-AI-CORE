@@ -255,7 +255,8 @@ def sample_flow(model: FlowDiT, *, shape: tuple[int, int, int, int],
                 generator: Optional[torch.Generator] = None,
                 context_mask: Optional[Tensor] = None,
                 visual_contexts: Optional[Mapping[str, Tensor]] = None,
-                visual_masks: Optional[Mapping[str, Tensor]] = None) -> Tensor:
+                visual_masks: Optional[Mapping[str, Tensor]] = None,
+                visual_inputs: Optional[Mapping[str, Tensor]] = None) -> Tensor:
     """Euler integration from Gaussian noise at t=1 down to data at t=0."""
     if steps < 1:
         raise ValueError("steps must be positive")
