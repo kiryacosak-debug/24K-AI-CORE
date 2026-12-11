@@ -6,7 +6,7 @@ when a trained FlowDiT, compatible VAE and compatible text encoder are supplied.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from ..encoders.contracts import LatentAutoencoder, TextEncoder
 
@@ -39,6 +39,8 @@ class ImageGenerationPipeline:
         width: int,
         steps: int = 30,
         seed: int = 0,
+        visual_contexts: Mapping[str, Any] | None = None,
+        visual_masks: Mapping[str, Any] | None = None,
     ) -> ImageGenerationResult:
         import torch
         from ..models.flow_dit import sample_flow
@@ -59,6 +61,29 @@ class ImageGenerationPipeline:
         encoding = self.text_encoder.encode(prompts)
         context = encoding.hidden_states.to(device=device, dtype=parameter.dtype)
         mask = encoding.attention_mask.to(device=device)
+        prepared_visuals = None
+        prepared_visual_masks = None
+        if visual_contexts is not None:
+            unknown = set(visual_contexts) - set(self.model.visual_context_dims)
+            if unknown:
+                raise ValueError(f"unconfigured visual branches: {sorted(unknown)}")
+            prepared_visuals = {}
+            for name, values in visual_contexts.items():
+                if values.ndim != 3 or values.shape[0] != len(prompts):
+                    raise ValueError(f"{name} visual context must have shape [batch, tokens, dim]")
+                if values.shape[-1] != self.model.visual_context_dims[name]:
+                    raise ValueError(f"{name} visual context dimension mismatch")
+                prepared_visuals[name] = values.to(device=device, dtype=parameter.dtype)
+            if visual_masks is not None:
+                if set(visual_masks) - set(prepared_visuals):
+                    raise ValueError("visual mask supplied for a missing visual branch")
+                prepared_visual_masks = {}
+                for name, values in visual_masks.items():
+                    if values.shape != prepared_visuals[name].shape[:2]:
+                        raise ValueError(f"{name} visual mask must match [batch, tokens]")
+                    prepared_visual_masks[name] = values.to(device=device, dtype=torch.bool)
+        elif visual_masks:
+            raise ValueError("visual_masks cannot be supplied without visual_contexts")
         latent_shape = (
             len(prompts), spec.latent_channels,
             height // spec.downsample_factor, width // spec.downsample_factor,
@@ -71,6 +96,7 @@ class ImageGenerationPipeline:
             latents = sample_flow(
                 self.model, shape=latent_shape, context=context, context_mask=mask,
                 steps=steps, device=device, generator=generator,
+                visual_contexts=prepared_visuals, visual_masks=prepared_visual_masks,
             )
             images = self.autoencoder.decode(latents)
         if images.ndim != 4 or images.shape[0] != len(prompts):

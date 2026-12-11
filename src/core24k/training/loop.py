@@ -101,11 +101,25 @@ def train_epoch(model: FlowDiT, batches: Iterable[Mapping[str, Tensor]],
             context_mask = batch.get("context_mask")
         if context_mask is not None:
             context_mask = context_mask.to(device)
+        raw_visuals = batch.get("visual_contexts")
+        visual_contexts = None
+        if raw_visuals is not None:
+            if not isinstance(raw_visuals, Mapping):
+                raise ValueError("visual_contexts batch field must be a mapping")
+            visual_contexts = {name: values.to(device) for name, values in raw_visuals.items()}
+        raw_visual_masks = batch.get("visual_masks")
+        visual_masks = None
+        if raw_visual_masks is not None:
+            if not isinstance(raw_visual_masks, Mapping):
+                raise ValueError("visual_masks batch field must be a mapping")
+            visual_masks = {name: values.to(device=device, dtype=torch.bool)
+                            for name, values in raw_visual_masks.items()}
         use_amp = device.type == "cuda" and config.precision in {"bf16", "fp16"}
         amp_dtype = torch.bfloat16 if config.precision == "bf16" else torch.float16
         with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp):
             loss = flow_matching_loss(
-                model, latents, context, context_mask=context_mask
+                model, latents, context, context_mask=context_mask,
+                visual_contexts=visual_contexts, visual_masks=visual_masks,
             ) / config.gradient_accumulation
         loss.backward()
         total_loss += float(loss.detach()) * config.gradient_accumulation

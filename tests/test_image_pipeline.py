@@ -42,3 +42,26 @@ def test_image_pipeline_rejects_incompatible_dimensions():
     pipeline = ImageGenerationPipeline(model, FakeVAE(), FakeText())
     with pytest.raises(ValueError, match="multiples"):
         pipeline.generate(["portrait"], height=30, width=32, steps=1)
+
+
+def test_image_pipeline_passes_visual_condition_tokens():
+    model = FlowDiT(latent_channels=4, width=32, depth=1, heads=4,
+                    patch_size=2, context_dim=12,
+                    visual_context_dims={"identity": 8, "pose": 6})
+    pipeline = ImageGenerationPipeline(model, FakeVAE(), FakeText())
+    result = pipeline.generate(
+        ["portrait"], height=32, width=32, steps=2, seed=7,
+        visual_contexts={"identity": torch.randn(1, 2, 8),
+                         "pose": torch.randn(1, 5, 6)},
+        visual_masks={"pose": torch.ones(1, 5, dtype=torch.bool)},
+    )
+    assert result.images.shape == (1, 3, 32, 32)
+
+
+def test_image_pipeline_rejects_unconfigured_visual_branch():
+    model = FlowDiT(latent_channels=4, width=32, depth=1, heads=4,
+                    patch_size=2, context_dim=12)
+    pipeline = ImageGenerationPipeline(model, FakeVAE(), FakeText())
+    with pytest.raises(ValueError, match="unconfigured"):
+        pipeline.generate(["portrait"], height=32, width=32, steps=1,
+                          visual_contexts={"identity": torch.randn(1, 2, 12)})
