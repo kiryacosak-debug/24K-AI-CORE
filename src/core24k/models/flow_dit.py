@@ -6,7 +6,7 @@ on latent tensors and requires a separately selected/licensed text encoder and V
 from __future__ import annotations
 
 import math
-from typing import Optional
+from typing import Mapping, Optional
 
 import torch
 from torch import Tensor, nn
@@ -50,12 +50,20 @@ def spatial_position_embedding(height: int, width: int, dim: int, device: torch.
 class FlowDiTBlock(nn.Module):
     """Transformer block with timestep-adaptive modulation and text cross-attention."""
 
-    def __init__(self, width: int, heads: int, mlp_ratio: float = 4.0) -> None:
+    def __init__(self, width: int, heads: int, mlp_ratio: float = 4.0,
+                 visual_branches: tuple[str, ...] = ()) -> None:
         super().__init__()
         self.norm_self = nn.LayerNorm(width, elementwise_affine=False, eps=1e-6)
         self.self_attention = nn.MultiheadAttention(width, heads, batch_first=True)
         self.norm_cross = nn.LayerNorm(width, elementwise_affine=False, eps=1e-6)
         self.cross_attention = nn.MultiheadAttention(width, heads, batch_first=True)
+        self.visual_attentions = nn.ModuleDict({
+            name: nn.MultiheadAttention(width, heads, batch_first=True)
+            for name in visual_branches
+        })
+        self.visual_gates = nn.ParameterDict({
+            name: nn.Parameter(torch.zeros(())) for name in visual_branches
+        })
         self.norm_mlp = nn.LayerNorm(width, elementwise_affine=False, eps=1e-6)
         hidden = int(width * mlp_ratio)
         self.mlp = nn.Sequential(nn.Linear(width, hidden), nn.GELU(approximate="tanh"),
@@ -65,7 +73,9 @@ class FlowDiTBlock(nn.Module):
         nn.init.zeros_(self.modulation[-1].bias)
 
     def forward(self, tokens: Tensor, time_condition: Tensor,
-                context: Optional[Tensor], context_mask: Optional[Tensor] = None) -> Tensor:
+                context: Optional[Tensor], context_mask: Optional[Tensor] = None,
+                visual_contexts: Optional[Mapping[str, Tensor]] = None,
+                visual_masks: Optional[Mapping[str, Tensor]] = None) -> Tensor:
         values = self.modulation(time_condition).chunk(9, dim=-1)
         shift_s, scale_s, gate_s, shift_c, scale_c, gate_c, shift_m, scale_m, gate_m = values
         normalized = self.norm_self(tokens) * (1 + scale_s[:, None]) + shift_s[:, None]
@@ -78,6 +88,15 @@ class FlowDiTBlock(nn.Module):
                 query, context, context, key_padding_mask=key_padding_mask, need_weights=False
             )[0]
             tokens = tokens + gate_c[:, None] * crossed
+        if visual_contexts:
+            for name, visual_context in visual_contexts.items():
+                mask = visual_masks.get(name) if visual_masks is not None else None
+                padding = ~mask.to(device=visual_context.device, dtype=torch.bool) if mask is not None else None
+                visual = self.visual_attentions[name](
+                    self.norm_cross(tokens), visual_context, visual_context,
+                    key_padding_mask=padding, need_weights=False
+                )[0]
+                tokens = tokens + self.visual_gates[name] * visual
         normalized = self.norm_mlp(tokens) * (1 + scale_m[:, None]) + shift_m[:, None]
         return tokens + gate_m[:, None] * self.mlp(normalized)
 
@@ -87,7 +106,8 @@ class FlowDiT(nn.Module):
 
     def __init__(self, *, latent_channels: int = 16, width: int = 512,
                  depth: int = 8, heads: int = 8, patch_size: int = 2,
-                 context_dim: int = 768, mlp_ratio: float = 4.0) -> None:
+                 context_dim: int = 768, mlp_ratio: float = 4.0,
+                 visual_context_dims: Optional[Mapping[str, int]] = None) -> None:
         super().__init__()
         if width % heads:
             raise ValueError("width must be divisible by heads")
@@ -100,8 +120,21 @@ class FlowDiT(nn.Module):
         self.time_embed = nn.Sequential(nn.Linear(width, width * 4), nn.SiLU(),
                                          nn.Linear(width * 4, width))
         self.context_projection = nn.Linear(context_dim, width)
+        allowed_visual = {"identity", "pose", "depth", "edit"}
+        visual_context_dims = dict(visual_context_dims or {})
+        unknown = set(visual_context_dims) - allowed_visual
+        if unknown:
+            raise ValueError(f"unknown visual conditioning branches: {sorted(unknown)}")
+        if any(dimension <= 0 for dimension in visual_context_dims.values()):
+            raise ValueError("visual context dimensions must be positive")
+        self.visual_context_dims = visual_context_dims
+        self.visual_projections = nn.ModuleDict({
+            name: nn.Linear(dimension, width)
+            for name, dimension in visual_context_dims.items()
+        })
+        visual_names = tuple(visual_context_dims)
         self.blocks = nn.ModuleList(
-            FlowDiTBlock(width, heads, mlp_ratio) for _ in range(depth)
+            FlowDiTBlock(width, heads, mlp_ratio, visual_names) for _ in range(depth)
         )
         self.final_norm = nn.LayerNorm(width, elementwise_affine=False, eps=1e-6)
         self.final_modulation = nn.Sequential(nn.SiLU(), nn.Linear(width, width * 2))
@@ -113,7 +146,9 @@ class FlowDiT(nn.Module):
 
     def forward(self, noisy_latents: Tensor, time: Tensor,
                 context: Optional[Tensor] = None,
-                context_mask: Optional[Tensor] = None) -> Tensor:
+                context_mask: Optional[Tensor] = None,
+                visual_contexts: Optional[Mapping[str, Tensor]] = None,
+                visual_masks: Optional[Mapping[str, Tensor]] = None) -> Tensor:
         if noisy_latents.ndim != 4:
             raise ValueError("noisy_latents must have shape [batch, channels, height, width]")
         batch, channels, height, width = noisy_latents.shape
@@ -139,8 +174,30 @@ class FlowDiT(nn.Module):
             if not torch.all(context_mask.to(dtype=torch.bool).any(dim=1)):
                 raise ValueError("each context sequence must contain at least one unmasked token")
         projected_context = self.context_projection(context) if context is not None else None
+        projected_visual: dict[str, Tensor] = {}
+        if visual_contexts:
+            unknown = set(visual_contexts) - set(self.visual_context_dims)
+            if unknown:
+                raise ValueError(f"unconfigured visual conditioning branches: {sorted(unknown)}")
+            for name, values in visual_contexts.items():
+                if values.ndim != 3 or values.shape[0] != batch:
+                    raise ValueError(f"{name} visual context must have shape [batch, tokens, dim]")
+                if values.shape[-1] != self.visual_context_dims[name]:
+                    raise ValueError(f"{name} visual context dimension mismatch")
+                mask = visual_masks.get(name) if visual_masks is not None else None
+                if mask is not None:
+                    if mask.shape != values.shape[:2]:
+                        raise ValueError(f"{name} visual mask must match [batch, tokens]")
+                    if not torch.all(mask.to(dtype=torch.bool).any(dim=1)):
+                        raise ValueError(f"{name} visual context has an entirely masked sequence")
+                projected_visual[name] = self.visual_projections[name](values)
+        if visual_masks and not visual_contexts:
+            raise ValueError("visual_masks cannot be supplied without visual_contexts")
+        if visual_masks and set(visual_masks) - set(projected_visual):
+            raise ValueError("visual mask supplied for a missing visual branch")
         for block in self.blocks:
-            tokens = block(tokens, time_condition, projected_context, context_mask)
+            tokens = block(tokens, time_condition, projected_context, context_mask,
+                           projected_visual, visual_masks)
         shift, scale = self.final_modulation(time_condition).chunk(2, dim=-1)
         tokens = self.final_norm(tokens) * (1 + scale[:, None]) + shift[:, None]
         patches = self.output_projection(tokens)
@@ -152,7 +209,9 @@ def flow_matching_loss(model: FlowDiT, clean_latents: Tensor,
                        context: Optional[Tensor] = None,
                        time: Optional[Tensor] = None,
                        noise: Optional[Tensor] = None,
-                       context_mask: Optional[Tensor] = None) -> Tensor:
+                       context_mask: Optional[Tensor] = None,
+                       visual_contexts: Optional[Mapping[str, Tensor]] = None,
+                       visual_masks: Optional[Mapping[str, Tensor]] = None) -> Tensor:
     """Rectified-flow objective: x_t=(1-t)x_data+t*noise; target=noise-data."""
     if noise is None:
         noise = torch.randn_like(clean_latents)
@@ -161,7 +220,7 @@ def flow_matching_loss(model: FlowDiT, clean_latents: Tensor,
     time_view = time.reshape(-1, 1, 1, 1).to(clean_latents.dtype)
     noisy = (1 - time_view) * clean_latents + time_view * noise
     target_velocity = noise - clean_latents
-    predicted_velocity = model(noisy, time, context, context_mask)
+    predicted_velocity = model(noisy, time, context, context_mask, visual_contexts, visual_masks)
     return F.mse_loss(predicted_velocity.float(), target_velocity.float())
 
 
@@ -170,7 +229,9 @@ def sample_flow(model: FlowDiT, *, shape: tuple[int, int, int, int],
                 context: Optional[Tensor] = None, steps: int = 30,
                 device: Optional[torch.device] = None,
                 generator: Optional[torch.Generator] = None,
-                context_mask: Optional[Tensor] = None) -> Tensor:
+                context_mask: Optional[Tensor] = None,
+                visual_contexts: Optional[Mapping[str, Tensor]] = None,
+                visual_masks: Optional[Mapping[str, Tensor]] = None) -> Tensor:
     """Euler integration from Gaussian noise at t=1 down to data at t=0."""
     if steps < 1:
         raise ValueError("steps must be positive")
@@ -181,5 +242,6 @@ def sample_flow(model: FlowDiT, *, shape: tuple[int, int, int, int],
     for index in range(steps):
         current = times[index].expand(shape[0])
         delta = times[index + 1] - times[index]
-        sample = sample + delta * model(sample, current, context, context_mask)
+        sample = sample + delta * model(sample, current, context, context_mask,
+                                        visual_contexts, visual_masks)
     return sample
