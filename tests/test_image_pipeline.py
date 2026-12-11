@@ -10,6 +10,9 @@ from core24k.pipeline.image import ImageGenerationPipeline
 class FakeVAE:
     spec = LatentSpec("fake", "r1", 4, 4, 1.0)
     def eval(self): return self
+    def encode(self, images, *, sample_posterior=False):
+        pooled = torch.nn.functional.avg_pool2d(images, 4)
+        return torch.cat((pooled, torch.zeros_like(pooled[:, :1])), dim=1)
     def decode(self, latents):
         return latents[:, :3].repeat_interleave(4, 2).repeat_interleave(4, 3)
 
@@ -84,3 +87,19 @@ def test_image_pipeline_tokenizes_raw_visual_inputs():
         },
     )
     assert result.images.shape == (1, 3, 32, 32)
+
+
+def test_image_pipeline_preserves_pixels_outside_edit_mask_exactly():
+    model = FlowDiT(latent_channels=4, width=32, depth=1, heads=4,
+                    patch_size=2, context_dim=12)
+    pipeline = ImageGenerationPipeline(model, FakeVAE(), FakeText())
+    source = torch.rand(1, 3, 32, 32) * 2 - 1
+    mask = torch.zeros(1, 1, 32, 32)
+    mask[:, :, 8:24, 8:24] = 1
+    result = pipeline.generate(
+        ["replace the central object"], height=32, width=32, steps=2, seed=3,
+        source_images=source, edit_mask=mask,
+    )
+    protected = mask == 0
+    assert torch.equal(result.images.masked_select(protected.expand_as(source)),
+                       source.masked_select(protected.expand_as(source)))

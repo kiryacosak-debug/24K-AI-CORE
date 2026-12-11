@@ -42,6 +42,8 @@ class ImageGenerationPipeline:
         visual_contexts: Mapping[str, Any] | None = None,
         visual_masks: Mapping[str, Any] | None = None,
         visual_inputs: Mapping[str, Any] | None = None,
+        source_images: Any | None = None,
+        edit_mask: Any | None = None,
     ) -> ImageGenerationResult:
         import torch
         from ..models.flow_dit import sample_flow
@@ -98,6 +100,33 @@ class ImageGenerationPipeline:
             len(prompts), spec.latent_channels,
             height // spec.downsample_factor, width // spec.downsample_factor,
         )
+        source_latents = None
+        latent_edit_mask = None
+        if (source_images is None) != (edit_mask is None):
+            raise ValueError("source_images and edit_mask must be supplied together")
+        if source_images is not None:
+            if source_images.shape != (len(prompts), spec.input_channels, height, width):
+                raise ValueError("source_images must match batch, VAE input channels and requested size")
+            source_images = source_images.to(device=device, dtype=parameter.dtype)
+            if not torch.isfinite(source_images).all():
+                raise ValueError("source_images must be finite")
+            low, high = ((0.0, 1.0) if spec.input_range == "zero_to_one" else (-1.0, 1.0))
+            if torch.any((source_images < low) | (source_images > high)):
+                raise ValueError(f"source_images must be in the VAE input range [{low},{high}]")
+            if edit_mask.shape != (len(prompts), 1, height, width):
+                raise ValueError("edit_mask must have shape [batch,1,height,width]")
+            edit_mask = edit_mask.to(device=device, dtype=parameter.dtype)
+            if not torch.isfinite(edit_mask).all() or torch.any(
+                (edit_mask != 0) & (edit_mask != 1)
+            ):
+                raise ValueError("edit_mask must be a finite binary mask: 1=editable, 0=protected")
+            with torch.inference_mode():
+                source_latents = self.autoencoder.encode(source_images)
+            if source_latents.shape != latent_shape:
+                raise ValueError("VAE encoder returned latents with an incompatible shape")
+            latent_edit_mask = torch.nn.functional.interpolate(
+                edit_mask, size=latent_shape[-2:], mode="nearest"
+            )
         generator = torch.Generator(device=device).manual_seed(int(seed))
         self.model.eval()
         if hasattr(self.autoencoder, "eval"):
@@ -108,8 +137,11 @@ class ImageGenerationPipeline:
                 steps=steps, device=device, generator=generator,
                 visual_contexts=prepared_visuals, visual_masks=prepared_visual_masks,
                 visual_inputs=prepared_visual_inputs,
+                source_latents=source_latents, latent_edit_mask=latent_edit_mask,
             )
             images = self.autoencoder.decode(latents)
+            if source_images is not None and edit_mask is not None:
+                images = torch.where(edit_mask.bool(), images, source_images)
         if images.ndim != 4 or images.shape[0] != len(prompts):
             raise RuntimeError("VAE decoder returned an invalid image batch")
         return ImageGenerationResult(

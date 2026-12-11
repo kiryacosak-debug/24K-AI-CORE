@@ -256,17 +256,41 @@ def sample_flow(model: FlowDiT, *, shape: tuple[int, int, int, int],
                 context_mask: Optional[Tensor] = None,
                 visual_contexts: Optional[Mapping[str, Tensor]] = None,
                 visual_masks: Optional[Mapping[str, Tensor]] = None,
-                visual_inputs: Optional[Mapping[str, Tensor]] = None) -> Tensor:
+                visual_inputs: Optional[Mapping[str, Tensor]] = None,
+                source_latents: Optional[Tensor] = None,
+                latent_edit_mask: Optional[Tensor] = None) -> Tensor:
     """Euler integration from Gaussian noise at t=1 down to data at t=0."""
     if steps < 1:
         raise ValueError("steps must be positive")
     parameter = next(model.parameters())
     device = device or parameter.device
     sample = torch.randn(shape, device=device, dtype=parameter.dtype, generator=generator)
+    initial_noise = sample.clone()
+    if (source_latents is None) != (latent_edit_mask is None):
+        raise ValueError("source_latents and latent_edit_mask must be supplied together")
+    if source_latents is not None:
+        if source_latents.shape != sample.shape:
+            raise ValueError("source_latents must match the requested latent shape")
+        source_latents = source_latents.to(device=device, dtype=parameter.dtype)
+        if latent_edit_mask is None or latent_edit_mask.ndim != 4:
+            raise ValueError("latent_edit_mask must have shape [B,1,H,W] or [B,C,H,W]")
+        if latent_edit_mask.shape[0] != shape[0] or latent_edit_mask.shape[-2:] != shape[-2:]:
+            raise ValueError("latent_edit_mask batch and spatial dimensions must match latents")
+        if latent_edit_mask.shape[1] not in (1, shape[1]):
+            raise ValueError("latent_edit_mask channels must be 1 or match latent channels")
+        latent_edit_mask = latent_edit_mask.to(device=device, dtype=parameter.dtype)
+        if not torch.isfinite(latent_edit_mask).all() or torch.any(
+            (latent_edit_mask < 0) | (latent_edit_mask > 1)
+        ):
+            raise ValueError("latent_edit_mask values must be finite and in [0,1]")
     times = torch.linspace(1.0, 0.0, steps + 1, device=device)
     for index in range(steps):
         current = times[index].expand(shape[0])
         delta = times[index + 1] - times[index]
         sample = sample + delta * model(sample, current, context, context_mask,
                                         visual_contexts, visual_masks, visual_inputs)
+        if source_latents is not None and latent_edit_mask is not None:
+            next_time = times[index + 1]
+            known_region = (1 - next_time) * source_latents + next_time * initial_noise
+            sample = latent_edit_mask * sample + (1 - latent_edit_mask) * known_region
     return sample
