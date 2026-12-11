@@ -31,6 +31,8 @@ def test_text_adapter_requires_attention_mask_and_checks_shapes():
             return {"input_ids": FakeTensor((len(prompts), 3)), "attention_mask": FakeTensor((len(prompts), 3))}
     class FakeTensor:
         def __init__(self, shape): self.shape = shape
+        @property
+        def ndim(self): return len(self.shape)
         def to(self, device): return self
     class Model:
         config = SimpleNamespace(hidden_size=12)
