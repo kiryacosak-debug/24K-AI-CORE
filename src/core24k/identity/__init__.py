@@ -1,0 +1,1 @@
+"""Identity reference-bank interfaces. No biometric model is bundled."""
