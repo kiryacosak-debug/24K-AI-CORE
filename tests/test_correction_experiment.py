@@ -75,3 +75,39 @@ def test_correction_experiment_rejects_empty_replay():
             model, CorrectionReplayBuffer(), NativeBPETokenizer(),
             benchmark, device=torch.device("cpu"),
         )
+
+
+def test_correction_export_does_not_train_on_incorrect_answer():
+    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    prediction = Prediction("p-audit", "native", "wrong", now, "recall")
+    outcome = PredictionOutcome(
+        "o-audit", "p-audit", "right", now + timedelta(seconds=1),
+        "independent-test", True, "verified-benchmark",
+    )
+    replay = CorrectionReplayBuffer()
+    replay.add(
+        prediction, outcome, prompt="What is the verified fact?",
+        source="24K original synthetic example",
+        license_id="24K-OWNED", rights_verified=True,
+    )
+    exported = replay.to_text_examples()[0].text
+    assert "right" in exported
+    assert "wrong" not in exported
+
+
+def test_correction_experiment_rejects_non_finite_learning_rate():
+    model = NativeCognitiveCore(
+        vocab_size=280, width=32, depth=1, heads=4,
+        max_sequence_length=128, num_actions=4, pad_token_id=256,
+    )
+    with pytest.raises(ValueError, match="finite positive"):
+        run_correction_replay_experiment(
+            model, CorrectionReplayBuffer(), NativeBPETokenizer(),
+            CognitiveBenchmark([
+                CognitiveBenchmarkCase(
+                    case_id="test-finite", task="recall", split="test",
+                    input_text="Recall:", target_text=" A",
+                    source="24K test", license_id="24K-OWNED", rights_verified=True,
+                )
+            ]), device=torch.device("cpu"), learning_rate=float("nan"),
+        )

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -51,8 +52,15 @@ def run_correction_replay_experiment(
         raise ValueError("epochs must be a positive integer")
     if type(batch_size) is not int or batch_size < 1:
         raise ValueError("batch_size must be a positive integer")
-    if not isinstance(learning_rate, (int, float)) or learning_rate <= 0:
-        raise ValueError("learning_rate must be positive")
+    if (
+        isinstance(learning_rate, bool)
+        or not isinstance(learning_rate, (int, float))
+        or not math.isfinite(float(learning_rate))
+        or learning_rate <= 0
+    ):
+        raise ValueError("learning_rate must be a finite positive number")
+    if type(max_new_tokens) is not int or max_new_tokens < 1:
+        raise ValueError("max_new_tokens must be a positive integer")
     if type(seed) is not int:
         raise ValueError("seed must be an integer")
     sequence_limit = baseline_model.max_sequence_length if max_length is None else max_length
@@ -62,6 +70,15 @@ def run_correction_replay_experiment(
         raise ValueError("model vocabulary is smaller than the native tokenizer")
 
     examples = replay_buffer.to_text_examples()
+    # The generic text loader truncates long examples. For correction replay,
+    # silent truncation could remove the verified target, so fail closed instead.
+    for example in examples:
+        token_count = len(tokenizer.encode(example.text, add_bos=True, add_eos=True))
+        if token_count > sequence_limit:
+            raise ValueError(
+                "a verified correction exceeds max_length; increase max_length "
+                "or shorten the source example without removing its target"
+            )
     loader = build_text_dataloader(
         examples,
         tokenizer,
