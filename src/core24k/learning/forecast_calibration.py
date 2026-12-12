@@ -39,6 +39,9 @@ class ActionForecastCalibrator:
             checked[action_id] = (float(utility), float(confidence))
         self._pending[forecast_id] = checked
 
+    def has_pending(self, forecast_id: str) -> bool:
+        return forecast_id in self._pending
+
     def observe(self, forecast_id: str, *, observed_actions: Iterable[str], observed_value: float, verified: bool, provenance: str | None) -> tuple[ForecastRecord, ...]:
         if forecast_id not in self._pending:
             raise KeyError(f"unknown forecast_id: {forecast_id}")

@@ -435,7 +435,8 @@ class CognitiveCycle:
             verified=verified, provenance=provenance, observed_value=observed_value,
             feedback_store=feedback_store, context=context,
         )
-        if verified and provenance and observed_value is not None:
+        if (verified and provenance and observed_value is not None
+                and self.forecast_calibrator.has_pending(plan_id)):
             self.forecast_calibrator.observe(
                 plan_id, observed_actions=observed_actions, observed_value=observed_value,
                 verified=True, provenance=provenance,
