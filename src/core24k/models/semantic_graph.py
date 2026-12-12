@@ -42,6 +42,10 @@ class NativeSemanticGraphEncoder(nn.Module):
         self.relation_predictor = nn.Sequential(
             nn.Linear(width * 2, width), nn.GELU(), nn.Linear(width, num_relations),
         )
+        # Predict the next event representation from the current event and edge type.
+        self.event_transition_predictor = nn.Sequential(
+            nn.Linear(width * 2, width), nn.GELU(), nn.Linear(width, width),
+        )
 
     def forward(
         self, node_features: Tensor, edge_index: Tensor, relation_ids: Tensor,

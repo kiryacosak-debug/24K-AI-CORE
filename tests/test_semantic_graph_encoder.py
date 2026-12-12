@@ -64,3 +64,29 @@ def test_semantic_relation_prediction_loss_ignores_masked_edges():
         edge_mask=torch.tensor([[True, False]]),
     )
     assert torch.isfinite(loss)
+
+
+def test_semantic_event_transition_loss_learns_next_event_state():
+    from core24k.training.cognition import semantic_event_transition_loss
+
+    encoder = NativeSemanticGraphEncoder(width=8, num_relations=4, depth=1)
+    nodes = torch.randn(1, 3, 8, requires_grad=True)
+    edges = torch.tensor([[[0, 1], [1, 2]]])
+    relations = torch.tensor([[1, 2]])
+    mask = torch.tensor([[True, False]])
+    loss = semantic_event_transition_loss(encoder, nodes, edges, relations, mask)
+    assert torch.isfinite(loss)
+    loss.backward()
+    assert encoder.event_transition_predictor[0].weight.grad is not None
+    assert nodes.grad is not None
+
+
+def test_semantic_event_transition_loss_rejects_empty_transition_mask():
+    from core24k.training.cognition import semantic_event_transition_loss
+
+    encoder = NativeSemanticGraphEncoder(width=8, num_relations=4, depth=1)
+    with pytest.raises(ValueError, match="at least one marked transition"):
+        semantic_event_transition_loss(
+            encoder, torch.randn(1, 2, 8), torch.tensor([[[0, 1]]]),
+            torch.tensor([[1]]), torch.tensor([[False]]),
+        )

@@ -86,6 +86,39 @@ def semantic_relation_prediction_loss(
     return F.cross_entropy(logits, selected_relations)
 
 
+
+def semantic_event_transition_loss(
+    encoder: nn.Module, node_embeddings: Tensor, edge_index: Tensor,
+    relation_ids: Tensor, transition_mask: Tensor,
+) -> Tensor:
+    """Predict the target event state from its predecessor and typed transition."""
+    if node_embeddings.ndim != 3:
+        raise ValueError("node_embeddings must have shape [batch, nodes, width]")
+    batch, nodes, width = node_embeddings.shape
+    if edge_index.ndim != 3 or edge_index.shape[0] != batch or edge_index.shape[-1] != 2:
+        raise ValueError("edge_index must have shape [batch, edges, 2]")
+    if relation_ids.shape != edge_index.shape[:2] or transition_mask.shape != edge_index.shape[:2]:
+        raise ValueError("relation_ids and transition_mask must match [batch, edges]")
+    valid = transition_mask.to(device=node_embeddings.device, dtype=torch.bool)
+    selected_edges = edge_index.to(device=node_embeddings.device)[valid].long()
+    selected_relations = relation_ids.to(device=node_embeddings.device)[valid].long()
+    if selected_edges.numel() == 0:
+        raise ValueError("event transition learning requires at least one marked transition")
+    if bool(((selected_edges < 0) | (selected_edges >= nodes)).any()):
+        raise ValueError("transition edge references a node outside the graph")
+    if bool(((selected_relations < 0) | (selected_relations >= encoder.num_relations)).any()):
+        raise ValueError("transition relation contains an unknown relation type")
+    predictor = getattr(encoder, "event_transition_predictor", None)
+    if predictor is None:
+        raise TypeError("encoder must expose an event_transition_predictor")
+    batch_indices = torch.arange(batch, device=node_embeddings.device).unsqueeze(1).expand_as(valid)[valid]
+    source = node_embeddings[batch_indices, selected_edges[:, 0]]
+    target = node_embeddings[batch_indices, selected_edges[:, 1]]
+    relation = encoder.relation_embedding(selected_relations)
+    predicted = predictor(torch.cat((source, relation), dim=-1))
+    return F.smooth_l1_loss(predicted, target)
+
+
 def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tensor], *,
                             language_weight: float = 1.0, value_weight: float = 1.0,
                             action_weight: float = 1.0, alignment_weight: float = 0.0,
@@ -93,8 +126,9 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
                             next_state_prediction_weight: float = 0.25,
                             cross_modal_alignment_weight: float = 0.1,
                             memory_retrieval_weight: float = 0.1,
-                            semantic_relation_weight: float = 0.2) -> dict[str, Tensor]:
-    if min(language_weight, value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight, cross_modal_alignment_weight, memory_retrieval_weight, semantic_relation_weight) < 0:
+                            semantic_relation_weight: float = 0.2,
+                            semantic_event_transition_weight: float = 0.2) -> dict[str, Tensor]:
+    if min(language_weight, value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight, cross_modal_alignment_weight, memory_retrieval_weight, semantic_relation_weight, semantic_event_transition_weight) < 0:
         raise ValueError("loss weights must be non-negative")
     input_ids = batch["input_ids"]
     attention_mask = batch.get("attention_mask")
@@ -200,6 +234,15 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
     elif semantic_relation_weight > 0 and batch.get("semantic_node_features") is not None:
         # Message passing without edge labels is valid inference, not supervised relation learning.
         semantic_relation_loss = language_loss.new_zeros(())
+    semantic_event_transition_loss_value = language_loss.new_zeros(())
+    transition_mask = batch.get("semantic_transition_mask")
+    if transition_mask is not None:
+        if semantic_edges is None or semantic_relations is None or output.semantic_node_embeddings is None:
+            raise ValueError("semantic transition learning requires encoded semantic graph inputs")
+        semantic_event_transition_loss_value = semantic_event_transition_loss(
+            model.semantic_graph_encoder, output.semantic_node_embeddings,
+            semantic_edges, semantic_relations, transition_mask,
+        )
     temporal_order_loss = language_loss.new_zeros(())
     next_state_loss = language_loss.new_zeros(())
     video_difficulty_weight_mean = language_loss.new_ones(())
@@ -260,7 +303,8 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
                          next_state_prediction_weight: float = 0.25,
                          cross_modal_alignment_weight: float = 0.1,
                          memory_retrieval_weight: float = 0.1,
-                         semantic_relation_weight: float = 0.2) -> dict[str, float]:
+                         semantic_relation_weight: float = 0.2,
+                         semantic_event_transition_weight: float = 0.2) -> dict[str, float]:
     if max_grad_norm <= 0:
         raise ValueError("max_grad_norm must be positive")
     model.train()
