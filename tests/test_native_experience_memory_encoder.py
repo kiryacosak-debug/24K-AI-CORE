@@ -57,7 +57,7 @@ def test_accepted_experience_is_encoded_and_persisted_without_external_vectors()
         license_id="license:owned",rights_verified=True,salience=.9,confidence=.9,
         support_count=3,occurred_at=datetime(2026,12,12,tzinfo=timezone.utc))
     assert result.action is ConsolidationAction.RETAINED
-    assert "episode-1" in repo.entries
+    assert ("tenant-a", "episode-1") in repo.entries
     assert repo.entries[("tenant-a","episode-1")].key.shape==(16,)
 
 def test_current_context_uses_same_native_encoder_for_retrieval():
