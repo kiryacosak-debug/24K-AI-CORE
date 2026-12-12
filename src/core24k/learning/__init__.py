@@ -3,7 +3,6 @@
 from .feedback import (
     FeedbackAssessment,
     FeedbackStatus,
-    LearningFeedback,
     LearningLedger,
     Prediction,
     PredictionOutcome,
@@ -11,6 +10,6 @@ from .feedback import (
 )
 
 __all__ = [
-    "FeedbackAssessment", "FeedbackStatus", "LearningFeedback", "LearningLedger",
+    "FeedbackAssessment", "FeedbackStatus", "LearningLedger",
     "Prediction", "PredictionOutcome", "StrategyPerformance",
 ]
