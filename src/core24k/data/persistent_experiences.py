@@ -138,7 +138,7 @@ class SQLiteCognitiveExperienceStore:
 
     def load_video_feature_records(
         self, *, context: PrincipalContext,
-        resolve_video_clips: Callable[[Mapping[str, str], PrincipalContext], Tensor],
+        resolve_video_clips: Callable[[Mapping[str, str], PrincipalContext], Any],
     ):
         """Resolve ready, rights-verified video assets into native training records.
 
