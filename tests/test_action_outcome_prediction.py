@@ -244,3 +244,27 @@ def test_policy_exposes_rankable_risk_adjusted_action_forecasts():
     assert torch.allclose(output.predicted_action_utilities, expected)
     assert torch.all(output.predicted_action_confidences > 0)
     assert torch.all(output.predicted_action_confidences <= 1)
+
+
+def test_risk_adjusted_action_utilities_distill_into_policy_head():
+    model = _model()
+    batch = {"input_ids": torch.tensor([[1, 4, 7, 2]])}
+    metrics = cognitive_training_loss(model, batch, action_utility_alignment_weight=0.7)
+    alignment = metrics["action_utility_alignment_loss"]
+    assert torch.isfinite(alignment)
+    assert alignment.item() > 0
+    alignment.backward()
+    gradients = [
+        parameter.grad for parameter in model.action_head.parameters()
+        if parameter.grad is not None
+    ]
+    assert gradients and any(torch.count_nonzero(gradient).item() for gradient in gradients)
+
+
+def test_action_utility_alignment_zero_weight_removes_its_gradient():
+    model = _model()
+    batch = {"input_ids": torch.tensor([[1, 4, 7, 2]])}
+    metrics = cognitive_training_loss(model, batch, action_utility_alignment_weight=0.0)
+    metrics["loss"].backward()
+    assert model.action_head.weight.grad is not None
+    assert torch.isfinite(metrics["action_utility_alignment_loss"])

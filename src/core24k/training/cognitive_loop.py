@@ -31,6 +31,7 @@ class CognitiveTrainingConfig:
     action_outcome_policy_weight: float = 0.1
     action_outcome_baseline_weight: float = 0.1
     action_outcome_uncertainty_weight: float = 0.1
+    action_utility_alignment_weight: float = 0.05
     seed: int = 24
 
     def validate(self) -> None:
@@ -46,6 +47,7 @@ class CognitiveTrainingConfig:
             self.semantic_memory_retrieval_weight, self.action_outcome_prediction_weight,
             self.action_outcome_value_weight, self.action_outcome_policy_weight,
             self.action_outcome_baseline_weight, self.action_outcome_uncertainty_weight,
+            self.action_utility_alignment_weight,
         ) < 0:
             raise ValueError("auxiliary loss weights must be non-negative")
         if self.next_state_prediction_weight > 2.0:
@@ -97,6 +99,7 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
               "action_outcome_policy_loss": 0.0,
               "action_outcome_baseline_loss": 0.0,
               "action_outcome_uncertainty_loss": 0.0,
+              "action_utility_alignment_loss": 0.0,
               "action_outcome_advantage_mean": 0.0}
     count = 0
     for batch in batches:
@@ -116,6 +119,7 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
             action_outcome_policy_weight=config.action_outcome_policy_weight,
             action_outcome_baseline_weight=config.action_outcome_baseline_weight,
             action_outcome_uncertainty_weight=config.action_outcome_uncertainty_weight,
+            action_utility_alignment_weight=config.action_utility_alignment_weight,
         )
         for name in totals:
             totals[name] += metrics[name]
@@ -167,6 +171,7 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
                 action_outcome_policy_weight=config.action_outcome_policy_weight,
                 action_outcome_baseline_weight=config.action_outcome_baseline_weight,
                 action_outcome_uncertainty_weight=config.action_outcome_uncertainty_weight,
+                action_utility_alignment_weight=config.action_utility_alignment_weight,
             )
             for name in totals:
                 totals[name] += float(metrics[name])

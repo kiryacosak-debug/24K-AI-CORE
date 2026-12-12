@@ -133,11 +133,12 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
                             action_outcome_value_weight: float = 0.1,
                             action_outcome_policy_weight: float = 0.1,
                             action_outcome_baseline_weight: float = 0.1,
-                            action_outcome_uncertainty_weight: float = 0.1) -> dict[str, Tensor]:
+                            action_outcome_uncertainty_weight: float = 0.1,
+                            action_utility_alignment_weight: float = 0.05) -> dict[str, Tensor]:
     if min(language_weight, value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight, cross_modal_alignment_weight, memory_retrieval_weight, semantic_relation_weight, semantic_event_transition_weight, semantic_memory_retrieval_weight,
             action_outcome_prediction_weight, action_outcome_value_weight,
             action_outcome_policy_weight, action_outcome_baseline_weight,
-            action_outcome_uncertainty_weight) < 0:
+            action_outcome_uncertainty_weight, action_utility_alignment_weight) < 0:
         raise ValueError("loss weights must be non-negative")
     input_ids = batch["input_ids"]
     attention_mask = batch.get("attention_mask")
@@ -204,6 +205,15 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
     action_outcome_value_loss = language_loss.new_zeros(())
     action_outcome_baseline_loss = language_loss.new_zeros(())
     action_outcome_uncertainty_loss = language_loss.new_zeros(())
+    action_utility_alignment_loss = language_loss.new_zeros(())
+    if output.predicted_action_utilities is not None:
+        utility_targets = F.softmax(
+            output.predicted_action_utilities.detach() / 0.5, dim=-1,
+        )
+        policy_log_probs = F.log_softmax(output.action_logits, dim=-1)
+        action_utility_alignment_loss = -(
+            utility_targets * policy_log_probs
+        ).sum(dim=-1).mean()
     observed_value_targets = batch.get("action_outcome_value_targets")
     if observed_value_targets is not None:
         if action_targets is None:
@@ -410,6 +420,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         + action_outcome_policy_weight * action_outcome_policy_loss
         + action_outcome_baseline_weight * action_outcome_baseline_loss
         + action_outcome_uncertainty_weight * action_outcome_uncertainty_loss
+        + action_utility_alignment_weight * action_utility_alignment_loss
     )
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
@@ -424,6 +435,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         "action_outcome_policy_loss": action_outcome_policy_loss,
         "action_outcome_baseline_loss": action_outcome_baseline_loss,
         "action_outcome_uncertainty_loss": action_outcome_uncertainty_loss,
+        "action_utility_alignment_loss": action_utility_alignment_loss,
         "action_outcome_advantage_mean": action_outcome_advantage_mean,
         "action_risk_aversion_mean": (
             output.action_risk_aversion.mean() if output.action_risk_aversion is not None
@@ -456,7 +468,8 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
                          action_outcome_value_weight: float = 0.1,
                             action_outcome_policy_weight: float = 0.1,
                             action_outcome_baseline_weight: float = 0.1,
-                            action_outcome_uncertainty_weight: float = 0.1) -> dict[str, float]:
+                            action_outcome_uncertainty_weight: float = 0.1,
+                            action_utility_alignment_weight: float = 0.05) -> dict[str, float]:
     if max_grad_norm <= 0:
         raise ValueError("max_grad_norm must be positive")
     model.train()
@@ -477,6 +490,7 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
         action_outcome_policy_weight=action_outcome_policy_weight,
         action_outcome_baseline_weight=action_outcome_baseline_weight,
         action_outcome_uncertainty_weight=action_outcome_uncertainty_weight,
+        action_utility_alignment_weight=action_utility_alignment_weight,
     )
     metrics["loss"].backward()
     nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
