@@ -27,6 +27,7 @@ from core24k.training.promotion import PromotionPolicy
 @dataclass(frozen=True)
 class PersistentLearningCycleResult:
     experience_count: int
+    split_counts: dict[str, int]
     training: ControlledLearningResult
     registered_version: CognitiveModelVersion | None
 
@@ -69,8 +70,17 @@ def train_from_persistent_experiences(
     corpus = store.load(context=context)
     if count != len(corpus.examples()):
         raise RuntimeError("durable corpus count changed during snapshot loading")
-    if count < 3:
+    groups = {item.group_id for item in corpus.examples()}
+    if len(groups) < 3:
         raise ValueError("at least three independent verified experience groups are required")
+    splits = corpus.split(seed=config.split_seed)
+    split_counts = {name: len(rows) for name, rows in splits.items()}
+    if any(value == 0 for value in split_counts.values()):
+        raise ValueError(
+            "deterministic train/validation/test split is empty; collect more "
+            f"independent experience groups (split counts: {split_counts})"
+        )
+
     training = learn_and_promote(
         active_model, corpus, ontology=ontology, device=device,
         config=config, promotion_policy=promotion_policy,
@@ -83,5 +93,6 @@ def train_from_persistent_experiences(
             registry=version_registry, context=context,
         )
     return PersistentLearningCycleResult(
-        experience_count=count, training=training, registered_version=registered,
+        experience_count=count, split_counts=split_counts,
+        training=training, registered_version=registered,
     )
