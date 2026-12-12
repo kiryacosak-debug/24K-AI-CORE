@@ -6,7 +6,10 @@ observations into facts.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Iterable, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from core24k.memory.episodic import Episode
 
 
 def _required(value: str, field: str) -> str:
@@ -59,6 +62,51 @@ class RelationProposal:
     @property
     def contradiction_count(self) -> int:
         return len(self.contradicting_observation_ids)
+
+
+def observations_from_episodes(
+    episodes: Iterable[Episode],
+    *,
+    context_ref: str,
+    verified_event_ids: Iterable[str] = (),
+) -> tuple[InductionObservation, ...]:
+    """Map explicit episode fields to candidate triples without assuming trust.
+
+    The mapping is intentionally literal: subject --event_type--> outcome.
+    An episode counts as verified only when its event_id appears in the
+    separately supplied verified_event_ids allowlist. Its own provenance
+    label or source string is not treated as proof of verification.
+    """
+    from core24k.memory.episodic import Episode
+
+    context = _required(context_ref, "context_ref")
+    items = tuple(episodes)
+    if any(not isinstance(item, Episode) for item in items):
+        raise TypeError("episodes must contain only Episode values")
+    event_ids = [item.event_id for item in items]
+    if len(event_ids) != len(set(event_ids)):
+        raise ValueError("episode event_id values must be unique")
+    if isinstance(verified_event_ids, str):
+        raise ValueError("verified_event_ids must be an iterable of event IDs, not a string")
+    verified = tuple(verified_event_ids)
+    if any(not isinstance(item, str) or not item.strip() for item in verified):
+        raise ValueError("verified_event_ids must contain non-empty strings")
+    verified_set = set(verified)
+    unknown = verified_set - set(event_ids)
+    if unknown:
+        raise ValueError(f"verified_event_ids reference unknown episodes: {sorted(unknown)}")
+    return tuple(
+        InductionObservation(
+            observation_id=episode.event_id,
+            context_ref=context,
+            subject=episode.subject,
+            predicate=episode.event_type,
+            object=episode.outcome,
+            source=episode.source,
+            verified=episode.event_id in verified_set,
+        )
+        for episode in items
+    )
 
 
 class ConceptInductionEngine:

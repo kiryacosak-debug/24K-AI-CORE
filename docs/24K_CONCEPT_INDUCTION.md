@@ -17,6 +17,14 @@ not a trained neural learner or a general intelligence claim.
   conflicts, or promote proposals to facts. A separate review/acceptance
   operation must be designed before proposals can enter the semantic graph.
 
+## Episode bridge
+
+The adapter maps explicit episode fields literally as
+`subject --event_type--> outcome`. It does not infer a deeper causal meaning.
+An episode is considered verified only if its event ID is explicitly supplied
+in the separate `verified_event_ids` allowlist. Its source string or
+provenance label is never treated as proof of verification.
+
 ## Limits
 
 The engine currently operates on structured observations supplied by trusted
