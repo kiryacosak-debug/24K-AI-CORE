@@ -100,3 +100,31 @@ def test_action_cost_must_be_finite_and_positive():
         ActionOperator("zero", frozenset(), frozenset({"x"}), cost=0.0)
     with pytest.raises(ValueError, match="finite positive"):
         ActionOperator("nan", frozenset(), frozenset({"x"}), cost=float("nan"))
+
+
+def test_verified_risk_cost_can_change_the_preferred_plan():
+    actions = [
+        ActionOperator("volatile_shortcut", frozenset({"start"}), frozenset({"goal"}), cost=1.0),
+        ActionOperator("stable_route", frozenset({"start"}), frozenset({"safe"}), cost=1.2),
+        ActionOperator("stable_finish", frozenset({"safe"}), frozenset({"goal"}), cost=0.1),
+    ]
+    baseline = SymbolicPlanner().plan(
+        WorldState(frozenset({"start"})), {"goal"}, actions,
+    )
+    risk_adjusted = SymbolicPlanner().plan(
+        WorldState(frozenset({"start"})), {"goal"}, actions,
+        action_risk_costs={"volatile_shortcut": 0.6},
+    )
+    assert baseline.actions == ("volatile_shortcut",)
+    assert risk_adjusted.actions == ("stable_route", "stable_finish")
+    assert risk_adjusted.total_cost == pytest.approx(1.3)
+
+
+def test_planner_rejects_invalid_or_unknown_risk_costs():
+    action = ActionOperator("safe", frozenset(), frozenset({"goal"}))
+    with pytest.raises(ValueError, match="unknown actions"):
+        SymbolicPlanner().plan(WorldState(frozenset()), {"goal"}, [action],
+                               action_risk_costs={"missing": 0.2})
+    with pytest.raises(ValueError, match="finite non-negative"):
+        SymbolicPlanner().plan(WorldState(frozenset()), {"goal"}, [action],
+                               action_risk_costs={"safe": float("nan")})
