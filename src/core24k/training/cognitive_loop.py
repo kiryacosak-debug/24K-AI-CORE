@@ -205,7 +205,7 @@ def fit_cognitive_core(
         if iter(validation_batches) is validation_batches:
             raise ValueError("multi-epoch evaluation requires a re-iterable validation loader")
     torch.manual_seed(config.seed)
-    history: list[dict[str, float]] =
+    history: list[dict[str, float]] = []
     best_validation = float("inf")
     global_step = 0
     for epoch in range(config.epochs):
