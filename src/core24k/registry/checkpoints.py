@@ -1,6 +1,6 @@
 """Verified, fail-closed loader for native 24K Flow-DiT state dictionaries.
 
-Only tensor weights are loaded. Checkpoints are hashed before deserialization,
+Only tensor weights are loaded. Checkpoints are streamed through SHA-256 verification,
 deserialized with PyTorch's restricted weights-only loader, shape-checked against
 a trusted model instance, and loaded strictly. No downloads or pickle fallback.
 """
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 import stat
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,14 +53,14 @@ class VerifiedCheckpointLoader:
             raise ValueError("loader only accepts the native 24k-flow-dit architecture")
         if not architecture_revision:
             raise ValueError("model architecture revision is missing")
-        if manifest.model_id.strip() == "" or manifest.version.strip() == "":
+        if not manifest.model_id.strip() or not manifest.version.strip():
             raise ValueError("manifest model identity is required")
 
         checkpoint_path = Path(path).expanduser().resolve(strict=True)
         if not checkpoint_path.is_file():
             raise ValueError("checkpoint path must identify a regular file")
         with checkpoint_path.open("rb") as stream:
-            file_stat = __import__("os").fstat(stream.fileno())
+            file_stat = os.fstat(stream.fileno())
             if not stat.S_ISREG(file_stat.st_mode):
                 raise ValueError("checkpoint must be a regular file")
             checkpoint_bytes = file_stat.st_size
@@ -68,14 +69,20 @@ class VerifiedCheckpointLoader:
             if checkpoint_bytes > self.max_checkpoint_bytes:
                 raise ValueError("checkpoint exceeds configured maximum size")
 
-            def digest_open_file() -> str:
+            def digest_open_file() -> tuple[str, int]:
                 digest = hashlib.sha256()
+                byte_count = 0
                 stream.seek(0)
                 for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    byte_count += len(chunk)
+                    if byte_count > self.max_checkpoint_bytes:
+                        raise ValueError("checkpoint exceeds configured maximum size")
                     digest.update(chunk)
-                return digest.hexdigest()
+                return digest.hexdigest(), byte_count
 
-            actual_digest = digest_open_file()
+            actual_digest, hashed_bytes = digest_open_file()
+            if hashed_bytes != checkpoint_bytes:
+                raise PermissionError("checkpoint size changed during verification")
             if not hmac.compare_digest(actual_digest.lower(), manifest.checkpoint_sha256.lower()):
                 raise PermissionError("checkpoint checksum does not match approved manifest")
 
@@ -83,10 +90,13 @@ class VerifiedCheckpointLoader:
                 stream.seek(0)
                 payload = torch.load(stream, map_location="cpu", weights_only=True)
             except Exception as exc:
-                raise ValueError("checkpoint could not be decoded by the restricted weights-only loader") from exc
+                raise ValueError(
+                    "checkpoint could not be decoded by the restricted weights-only loader"
+                ) from exc
 
             # Re-hash the same open file descriptor to detect mutation during deserialization.
-            if not hmac.compare_digest(digest_open_file(), actual_digest):
+            final_digest, final_bytes = digest_open_file()
+            if final_bytes != hashed_bytes or not hmac.compare_digest(final_digest, actual_digest):
                 raise PermissionError("checkpoint changed while it was being loaded")
 
         if isinstance(payload, Mapping) and "model" in payload:

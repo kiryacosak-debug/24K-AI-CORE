@@ -6,14 +6,16 @@ instance created from reviewed configuration, and an approved `ModelManifest`.
 
 Sequence:
 1. Validate manifest license/readiness and declared SHA-256.
-2. Read a bounded checkpoint into memory and hash those exact bytes.
-3. Compare the digest before deserialization.
+2. Open a regular file and enforce a maximum size using its open file descriptor.
+3. Stream the file through SHA-256 and compare the digest before deserialization.
 4. Deserialize only with PyTorch `weights_only=True`; no unrestricted pickle
    fallback is provided.
 5. Accept a raw state dictionary or the model state under the `model` key.
-6. Require exact state keys, dense tensor values, exact tensor shapes, and
+6. Re-hash the same open file descriptor after deserialization to detect changes
+   during loading; enforce the byte limit while streaming.
+7. Require exact state keys, dense tensor values, exact tensor shapes, and
    finite floating-point values.
-7. Load strictly, then attach the verified digest and model identity to the
+8. Load strictly, then attach the verified digest and model identity to the
    in-memory model.
 
 The loader rejects unknown architectures, missing/unexpected keys, malformed
