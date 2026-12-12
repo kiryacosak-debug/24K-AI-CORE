@@ -1,9 +1,4 @@
-"""Persistent, tenant-scoped registry for promoted cognitive model versions.
-
-This registry stores immutable artifact references and evaluation provenance.
-It does not load weights; VerifiedCheckpointLoader remains the only checkpoint
-loading path. Activation is an atomic pointer update with append-only history.
-"""
+"""Persistent, tenant-scoped registry for promoted cognitive model versions."""
 from __future__ import annotations
 
 import json
@@ -13,9 +8,8 @@ from datetime import datetime, timezone
 from pathlib import PurePosixPath
 from threading import RLock
 from typing import Any, Callable, ContextManager, Mapping, Protocol
-from uuid import uuid4
 
-from core24k.auth.session import PrincipalContext, require_same_tenant
+from core24k.auth.session import PrincipalContext
 from core24k.training.promotion import PromotionResult, state_dict_sha256
 
 ConnectionFactory = Callable[[], ContextManager[Any]]
@@ -55,18 +49,12 @@ class ModelActivation:
 
 
 class CognitiveModelVersionRepository(Protocol):
-    def register_promoted(
-        self, model_id: str, version: str, artifact_ref: str,
-        promotion: PromotionResult, context: PrincipalContext,
-    ) -> CognitiveModelVersion: ...
-    def activate(
-        self, model_id: str, version: str, *, reason: str,
-        context: PrincipalContext,
-    ) -> ModelActivation: ...
-    def rollback(
-        self, model_id: str, target_version: str, *, reason: str,
-        context: PrincipalContext,
-    ) -> ModelActivation: ...
+    def register_promoted(self, model_id: str, version: str, artifact_ref: str,
+                          promotion: PromotionResult, context: PrincipalContext) -> CognitiveModelVersion: ...
+    def activate(self, model_id: str, version: str, *, reason: str,
+                 context: PrincipalContext) -> ModelActivation: ...
+    def rollback(self, model_id: str, target_version: str, *, reason: str,
+                 context: PrincipalContext) -> ModelActivation: ...
     def get_active(self, model_id: str, context: PrincipalContext) -> CognitiveModelVersion: ...
     def list_versions(self, model_id: str, context: PrincipalContext) -> tuple[CognitiveModelVersion, ...]: ...
     def history(self, model_id: str, context: PrincipalContext) -> tuple[ModelActivation, ...]: ...
@@ -98,6 +86,7 @@ def _validate_registration(model_id: str, version: str, artifact_ref: str,
     architecture_revision = getattr(model, "architecture_revision", None)
     if not isinstance(architecture_id, str) or not architecture_id or not isinstance(architecture_revision, str) or not architecture_revision:
         raise ValueError("promoted model architecture identity is incomplete")
+
     def metrics(value: Any) -> dict[str, Any]:
         return {
             "examples": int(value.examples),
@@ -109,6 +98,7 @@ def _validate_registration(model_id: str, version: str, artifact_ref: str,
                 for a, score, count in value.per_action_accuracy
             ],
         }
+
     return CognitiveModelVersion(
         tenant_id=context.tenant.tenant_id, model_id=model_id, version=version,
         architecture_id=architecture_id, architecture_revision=architecture_revision,
@@ -121,6 +111,10 @@ def _validate_registration(model_id: str, version: str, artifact_ref: str,
 
 def _activation(model_id: str, version: str, reason: str, context: PrincipalContext,
                 previous: str | None, action: str) -> ModelActivation:
+    if not isinstance(model_id, str) or not _ID.fullmatch(model_id):
+        raise ValueError("model_id must be a bounded identifier")
+    if not isinstance(version, str) or not _VERSION.fullmatch(version):
+        raise ValueError("version must be a bounded version identifier")
     if not isinstance(reason, str) or not reason.strip() or len(reason) > 256:
         raise ValueError("activation reason must be non-empty and at most 256 characters")
     return ModelActivation(
@@ -150,9 +144,8 @@ class InMemoryCognitiveModelVersionRepository:
 
     def _activate(self, model_id, version, reason, context, action):
         key = (context.tenant.tenant_id, model_id)
-        version_key = (*key, version)
         with self._lock:
-            record = self._versions.get(version_key)
+            record = self._versions.get((*key, version))
             if record is None or not record.approved:
                 raise LookupError("approved model version is unavailable")
             previous = self._active.get(key)
@@ -214,6 +207,9 @@ class PostgresCognitiveModelVersionRepository:
     _VERSION_COLUMNS = """tenant_id, model_id, version, architecture_id,
         architecture_revision, checkpoint_sha256, artifact_ref, baseline_metrics,
         candidate_metrics, baseline_sha256, candidate_sha256, created_by, created_at, approved"""
+    _VERSION_COLUMNS_V = """v.tenant_id, v.model_id, v.version, v.architecture_id,
+        v.architecture_revision, v.checkpoint_sha256, v.artifact_ref, v.baseline_metrics,
+        v.candidate_metrics, v.baseline_sha256, v.candidate_sha256, v.created_by, v.created_at, v.approved"""
 
     def register_promoted(self, model_id, version, artifact_ref, promotion, context):
         record = _validate_registration(model_id, version, artifact_ref, promotion, context)
@@ -237,7 +233,7 @@ class PostgresCognitiveModelVersionRepository:
                     return self._record(cursor.fetchone())
 
     def _activate(self, model_id, version, reason, context, action):
-        event = _activation(model_id, version, reason, context, None, action)
+        proposed = _activation(model_id, version, reason, context, None, action)
         with self._connection_factory() as connection:
             with connection.transaction():
                 with connection.cursor() as cursor:
@@ -250,30 +246,29 @@ class PostgresCognitiveModelVersionRepository:
                     if cursor.fetchone() is None:
                         raise LookupError("approved model version is unavailable")
                     cursor.execute(
-                        """INSERT INTO core_cognitive_model_active
-                        (tenant_id, model_id, active_version, updated_by, updated_at)
-                        VALUES (%s,%s,%s,%s,%s)
-                        ON CONFLICT (tenant_id, model_id) DO NOTHING""",
-                        (context.tenant.tenant_id, model_id, version,
-                         context.principal.user_id, datetime.fromisoformat(event.created_at)),
-                    )
-                    cursor.execute(
                         """SELECT active_version FROM core_cognitive_model_active
                         WHERE tenant_id=%s AND model_id=%s FOR UPDATE""",
                         (context.tenant.tenant_id, model_id),
                     )
                     row = cursor.fetchone()
-                    if row is None:
-                        raise RuntimeError("active model pointer could not be locked")
-                    previous = str(row[0])
-                    cursor.execute(
-                        """UPDATE core_cognitive_model_active
-                        SET active_version=%s, updated_by=%s, updated_at=%s
-                        WHERE tenant_id=%s AND model_id=%s""",
-                        (version, context.principal.user_id,
-                         datetime.fromisoformat(event.created_at),
-                         context.tenant.tenant_id, model_id),
-                    )
+                    previous = str(row[0]) if row is not None else None
+                    if previous is None:
+                        cursor.execute(
+                            """INSERT INTO core_cognitive_model_active
+                            (tenant_id, model_id, active_version, updated_by, updated_at)
+                            VALUES (%s,%s,%s,%s,%s)""",
+                            (context.tenant.tenant_id, model_id, version,
+                             context.principal.user_id, datetime.fromisoformat(proposed.created_at)),
+                        )
+                    else:
+                        cursor.execute(
+                            """UPDATE core_cognitive_model_active
+                            SET active_version=%s, updated_by=%s, updated_at=%s
+                            WHERE tenant_id=%s AND model_id=%s""",
+                            (version, context.principal.user_id,
+                             datetime.fromisoformat(proposed.created_at),
+                             context.tenant.tenant_id, model_id),
+                        )
                     event = _activation(model_id, version, reason, context, previous, action)
                     cursor.execute(
                         """INSERT INTO core_cognitive_model_activation_events
@@ -298,7 +293,7 @@ class PostgresCognitiveModelVersionRepository:
                 with connection.cursor() as cursor:
                     self._tenant(cursor, context)
                     cursor.execute(
-                        f"""SELECT v.{self._VERSION_COLUMNS.replace(', ', ', v.')}
+                        f"""SELECT {self._VERSION_COLUMNS_V}
                         FROM core_cognitive_model_active a
                         JOIN core_cognitive_model_versions v
                           ON v.tenant_id=a.tenant_id AND v.model_id=a.model_id
