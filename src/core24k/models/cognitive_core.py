@@ -30,6 +30,7 @@ class CognitiveOutput:
     action_risk_aversion: Tensor | None = None
     predicted_action_utilities: Tensor | None = None
     predicted_action_confidences: Tensor | None = None
+    predicted_action_calibration: Tensor | None = None
     decision_confidence: Tensor | None = None
     decision_defer: Tensor | None = None
 
@@ -183,6 +184,10 @@ class NativeCognitiveCore(nn.Module):
         )
         self.action_outcome_uncertainty_head = nn.Sequential(
             nn.Linear(width, width // 2 or 1), nn.GELU(), nn.Linear(width // 2 or 1, 1),
+        )
+        self.action_outcome_confidence_head = nn.Sequential(
+            nn.Linear(width, width // 2 or 1), nn.GELU(),
+            nn.Linear(width // 2 or 1, 1),
         )
         self.action_outcome_risk_aversion = nn.Parameter(torch.tensor(-2.2))
         self.action_outcome_context_risk = nn.Sequential(
@@ -501,7 +506,12 @@ class NativeCognitiveCore(nn.Module):
             + self.action_outcome_context_risk(pooled).squeeze(-1)
         )
         conservative_action_values = predicted_action_values - risk_aversion.unsqueeze(-1) * predicted_action_uncertainties
-        predicted_action_confidences = torch.exp(-predicted_action_uncertainties)
+        predicted_action_calibration = torch.sigmoid(
+            self.action_outcome_confidence_head(predicted_action_outcomes).squeeze(-1)
+        )
+        predicted_action_confidences = (
+            predicted_action_calibration * torch.exp(-predicted_action_uncertainties)
+        ).clamp(0.0, 1.0)
         # A decision is trusted only when its leading forecast is separated
         # from alternatives and the forecast itself carries adequate confidence.
         top_utilities, top_indices = conservative_action_values.topk(
@@ -530,5 +540,5 @@ class NativeCognitiveCore(nn.Module):
             semantic_memory_attention, decision_context_attention,
             predicted_action_outcomes, predicted_action_values, predicted_action_uncertainties,
             risk_aversion, conservative_action_values, predicted_action_confidences,
-            decision_confidence, decision_defer,
+            decision_confidence, decision_defer, predicted_action_calibration,
         )

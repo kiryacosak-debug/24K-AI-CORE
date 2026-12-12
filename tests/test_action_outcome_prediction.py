@@ -289,3 +289,34 @@ def test_core_exposes_uncertainty_aware_decision_abstention():
     assert torch.all(output.decision_confidence >= 0)
     assert torch.all(output.decision_confidence <= 1)
     assert torch.equal(output.decision_defer, output.decision_confidence < 0.2)
+
+
+def test_observed_outcome_calibrates_action_confidence():
+    model = _model()
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 7, 2], [1, 3, 5, 2]]),
+        "action_targets": torch.tensor([1, 3]),
+        "action_outcome_value_targets": torch.tensor([0.95, -0.85]),
+        "action_outcome_value_mask": torch.tensor([True, True]),
+    }
+    metrics = cognitive_training_loss(model, batch, action_confidence_calibration_weight=1.0)
+    calibration_loss = metrics["action_confidence_calibration_loss"]
+    assert torch.isfinite(calibration_loss) and calibration_loss.item() > 0
+    calibration_loss.backward()
+    gradients = [
+        parameter.grad for parameter in model.action_outcome_confidence_head.parameters()
+        if parameter.grad is not None
+    ]
+    assert gradients and any(torch.count_nonzero(gradient).item() for gradient in gradients)
+
+
+def test_unobserved_outcomes_do_not_train_confidence_calibration():
+    model = _model()
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 7, 2]]),
+        "action_targets": torch.tensor([1]),
+        "action_outcome_value_targets": torch.tensor([0.95]),
+        "action_outcome_value_mask": torch.tensor([False]),
+    }
+    metrics = cognitive_training_loss(model, batch, action_confidence_calibration_weight=1.0)
+    assert metrics["action_confidence_calibration_loss"].item() == 0.0

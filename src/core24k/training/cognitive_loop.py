@@ -32,6 +32,7 @@ class CognitiveTrainingConfig:
     action_outcome_baseline_weight: float = 0.1
     action_outcome_uncertainty_weight: float = 0.1
     action_utility_alignment_weight: float = 0.05
+    action_confidence_calibration_weight: float = 0.1
     seed: int = 24
 
     def validate(self) -> None:
@@ -47,7 +48,7 @@ class CognitiveTrainingConfig:
             self.semantic_memory_retrieval_weight, self.action_outcome_prediction_weight,
             self.action_outcome_value_weight, self.action_outcome_policy_weight,
             self.action_outcome_baseline_weight, self.action_outcome_uncertainty_weight,
-            self.action_utility_alignment_weight,
+            self.action_utility_alignment_weight, self.action_confidence_calibration_weight,
         ) < 0:
             raise ValueError("auxiliary loss weights must be non-negative")
         if self.next_state_prediction_weight > 2.0:
@@ -100,6 +101,7 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
               "action_outcome_baseline_loss": 0.0,
               "action_outcome_uncertainty_loss": 0.0,
               "action_utility_alignment_loss": 0.0,
+              "action_confidence_calibration_loss": 0.0,
               "action_outcome_advantage_mean": 0.0}
     count = 0
     for batch in batches:
@@ -120,6 +122,7 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
             action_outcome_baseline_weight=config.action_outcome_baseline_weight,
             action_outcome_uncertainty_weight=config.action_outcome_uncertainty_weight,
             action_utility_alignment_weight=config.action_utility_alignment_weight,
+            action_confidence_calibration_weight=config.action_confidence_calibration_weight,
         )
         for name in totals:
             totals[name] += metrics[name]
@@ -172,6 +175,7 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
                 action_outcome_baseline_weight=config.action_outcome_baseline_weight,
                 action_outcome_uncertainty_weight=config.action_outcome_uncertainty_weight,
                 action_utility_alignment_weight=config.action_utility_alignment_weight,
+                action_confidence_calibration_weight=config.action_confidence_calibration_weight,
             )
             for name in totals:
                 totals[name] += float(metrics[name])
@@ -273,6 +277,25 @@ def evaluate_example_difficulty(
                         * chosen_log_probs
                     ).abs()
                     components["action_outcome_policy"] = policy_error[observed_mask]
+            if output.predicted_action_calibration is not None and batch.get("action_outcome_value_targets") is not None and batch.get("action_targets") is not None:
+                outcome_mask = batch.get("action_outcome_value_mask")
+                if outcome_mask is None:
+                    outcome_mask = torch.ones_like(batch["action_outcome_value_targets"], dtype=torch.bool)
+                else:
+                    outcome_mask = outcome_mask.bool()
+                if bool(outcome_mask.any()):
+                    chosen_values = output.predicted_action_values.gather(
+                        1, batch["action_targets"].long().unsqueeze(1),
+                    ).squeeze(1)
+                    chosen_confidence = output.predicted_action_calibration.gather(
+                        1, batch["action_targets"].long().unsqueeze(1),
+                    ).squeeze(1)
+                    calibration_target = torch.exp(
+                        -(batch["action_outcome_value_targets"].to(chosen_values) - chosen_values).abs()
+                    )
+                    components["action_confidence_calibration"] = (
+                        chosen_confidence - calibration_target
+                    ).abs()[outcome_mask]
             if output.predicted_action_utilities is not None:
                 utility_targets = F.softmax(
                     output.predicted_action_utilities.detach() / 0.5, dim=-1,

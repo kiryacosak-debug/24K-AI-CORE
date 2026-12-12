@@ -134,11 +134,13 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
                             action_outcome_policy_weight: float = 0.1,
                             action_outcome_baseline_weight: float = 0.1,
                             action_outcome_uncertainty_weight: float = 0.1,
-                            action_utility_alignment_weight: float = 0.05) -> dict[str, Tensor]:
+                            action_utility_alignment_weight: float = 0.05,
+                            action_confidence_calibration_weight: float = 0.1) -> dict[str, Tensor]:
     if min(language_weight, value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight, cross_modal_alignment_weight, memory_retrieval_weight, semantic_relation_weight, semantic_event_transition_weight, semantic_memory_retrieval_weight,
             action_outcome_prediction_weight, action_outcome_value_weight,
             action_outcome_policy_weight, action_outcome_baseline_weight,
-            action_outcome_uncertainty_weight, action_utility_alignment_weight) < 0:
+            action_outcome_uncertainty_weight, action_utility_alignment_weight,
+            action_confidence_calibration_weight) < 0:
         raise ValueError("loss weights must be non-negative")
     input_ids = batch["input_ids"]
     attention_mask = batch.get("attention_mask")
@@ -206,6 +208,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
     action_outcome_baseline_loss = language_loss.new_zeros(())
     action_outcome_uncertainty_loss = language_loss.new_zeros(())
     action_utility_alignment_loss = language_loss.new_zeros(())
+    action_confidence_calibration_loss = language_loss.new_zeros(())
     if output.predicted_action_utilities is not None:
         utility_targets = F.softmax(
             output.predicted_action_utilities.detach() / 0.5, dim=-1,
@@ -257,6 +260,17 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
                 0.5 * (residual / selected_uncertainty[outcome_mask]).square()
                 + torch.log(selected_uncertainty[outcome_mask])
             ).mean()
+            calibration = output.predicted_action_calibration
+            if calibration is None:
+                raise RuntimeError("native action confidence calibration head is missing")
+            selected_calibration = calibration.gather(
+                1, action_targets.unsqueeze(1),
+            ).squeeze(1)
+            calibration_target = torch.exp(-residual.abs()).clamp(0.0, 1.0)
+            action_confidence_calibration_loss = F.binary_cross_entropy(
+                selected_calibration[outcome_mask].clamp(1e-6, 1.0 - 1e-6),
+                calibration_target,
+            )
     action_outcome_policy_loss = language_loss.new_zeros(())
     action_outcome_advantage_mean = language_loss.new_zeros(())
     if observed_value_targets is not None and action_targets is not None and bool(outcome_mask.any()):
@@ -421,6 +435,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         + action_outcome_baseline_weight * action_outcome_baseline_loss
         + action_outcome_uncertainty_weight * action_outcome_uncertainty_loss
         + action_utility_alignment_weight * action_utility_alignment_loss
+        + action_confidence_calibration_weight * action_confidence_calibration_loss
     )
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
@@ -436,6 +451,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         "action_outcome_baseline_loss": action_outcome_baseline_loss,
         "action_outcome_uncertainty_loss": action_outcome_uncertainty_loss,
         "action_utility_alignment_loss": action_utility_alignment_loss,
+        "action_confidence_calibration_loss": action_confidence_calibration_loss,
         "action_outcome_advantage_mean": action_outcome_advantage_mean,
         "action_risk_aversion_mean": (
             output.action_risk_aversion.mean() if output.action_risk_aversion is not None
@@ -469,7 +485,8 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
                             action_outcome_policy_weight: float = 0.1,
                             action_outcome_baseline_weight: float = 0.1,
                             action_outcome_uncertainty_weight: float = 0.1,
-                            action_utility_alignment_weight: float = 0.05) -> dict[str, float]:
+                            action_utility_alignment_weight: float = 0.05,
+                            action_confidence_calibration_weight: float = 0.1) -> dict[str, float]:
     if max_grad_norm <= 0:
         raise ValueError("max_grad_norm must be positive")
     model.train()
@@ -491,6 +508,7 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
         action_outcome_baseline_weight=action_outcome_baseline_weight,
         action_outcome_uncertainty_weight=action_outcome_uncertainty_weight,
         action_utility_alignment_weight=action_utility_alignment_weight,
+        action_confidence_calibration_weight=action_confidence_calibration_weight,
     )
     metrics["loss"].backward()
     nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)

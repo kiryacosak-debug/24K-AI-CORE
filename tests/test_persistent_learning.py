@@ -126,3 +126,15 @@ def test_forecast_policy_alignment_error_participates_in_adaptive_replay_priorit
         task_emphasis={"action_utility_alignment": 1.4},
     )
     assert priorities["forecast_policy_mismatch"] > priorities["aligned"]
+
+
+def test_confidence_calibration_error_participates_in_adaptive_replay_priority():
+    priorities = persistent_learning._component_aware_replay_priorities(
+        {"calibrated": 1.0, "miscalibrated": 1.0},
+        {
+            "calibrated": {"action_confidence_calibration": 0.02},
+            "miscalibrated": {"action_confidence_calibration": 0.9},
+        },
+        task_emphasis={"action_confidence_calibration": 1.3},
+    )
+    assert priorities["miscalibrated"] > priorities["calibrated"]
