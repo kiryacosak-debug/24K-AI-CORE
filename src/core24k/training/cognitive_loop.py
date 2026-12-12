@@ -91,7 +91,8 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
               "semantic_memory_retrieval_loss": 0.0,
               "action_outcome_prediction_loss": 0.0,
               "action_outcome_value_loss": 0.0,
-              "action_outcome_policy_loss": 0.0}
+              "action_outcome_policy_loss": 0.0,
+              "action_outcome_advantage_mean": 0.0}
     count = 0
     for batch in batches:
         metrics = train_cognitive_step(

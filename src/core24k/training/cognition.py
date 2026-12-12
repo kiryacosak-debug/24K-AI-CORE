@@ -226,6 +226,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
                 selected_values[outcome_mask], observed_value_targets[outcome_mask].detach(),
             )
     action_outcome_policy_loss = language_loss.new_zeros(())
+    action_outcome_advantage_mean = language_loss.new_zeros(())
     if observed_value_targets is not None and action_targets is not None and bool(outcome_mask.any()):
         if action_targets.shape != (input_ids.shape[0],):
             raise ValueError("action_targets must have shape [batch]")
@@ -234,10 +235,14 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         selected_log_probs = F.log_softmax(output.action_logits, dim=-1).gather(
             1, action_targets.unsqueeze(1),
         ).squeeze(1)
-        # Positive outcomes reinforce the selected action; negative outcomes suppress it.
+        # Actor-critic correction: compare the real outcome with the model's
+        # pre-action state-value estimate. Only explicitly observed rows count.
+        observed_advantage = (
+            observed_value_targets.detach() - output.value.detach()
+        )
+        action_outcome_advantage_mean = observed_advantage[outcome_mask].mean()
         action_outcome_policy_loss = -(
-            observed_value_targets.detach()[outcome_mask]
-            * selected_log_probs[outcome_mask]
+            observed_advantage[outcome_mask] * selected_log_probs[outcome_mask]
         ).mean()
     if output.alignment_logits is None:
         if alignment_weight > 0:
@@ -393,6 +398,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         "action_outcome_prediction_loss": action_outcome_loss,
         "action_outcome_value_loss": action_outcome_value_loss,
         "action_outcome_policy_loss": action_outcome_policy_loss,
+        "action_outcome_advantage_mean": action_outcome_advantage_mean,
         "temporal_order_loss": temporal_order_loss,
         "next_state_prediction_loss": next_state_loss,
         "video_difficulty_weight_mean": video_difficulty_weight_mean,

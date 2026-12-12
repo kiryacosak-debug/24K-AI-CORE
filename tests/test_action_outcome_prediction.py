@@ -70,3 +70,24 @@ def test_unobserved_outcomes_do_not_train_the_action_policy():
     }
     metrics = cognitive_training_loss(model, batch, action_outcome_policy_weight=0.7)
     assert metrics["action_outcome_policy_loss"].item() == 0.0
+
+
+
+def test_observed_reward_corrects_policy_against_predicted_state_value_baseline():
+    model = _model()
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 7, 2], [1, 3, 5, 2]]),
+        "action_targets": torch.tensor([1, 3]),
+        "action_outcome_value_targets": torch.tensor([0.9, -0.8]),
+        "action_outcome_value_mask": torch.tensor([True, True]),
+    }
+    output = model(batch["input_ids"])
+    expected_advantage = (
+        batch["action_outcome_value_targets"] - output.value.detach()
+    ).mean()
+    metrics = cognitive_training_loss(model, batch, action_outcome_policy_weight=0.7)
+    assert torch.allclose(metrics["action_outcome_advantage_mean"], expected_advantage)
+    assert torch.isfinite(metrics["action_outcome_policy_loss"])
+    metrics["loss"].backward()
+    assert model.action_head.weight.grad is not None
+    assert torch.isfinite(model.action_head.weight.grad).all()
