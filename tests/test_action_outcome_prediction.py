@@ -42,3 +42,31 @@ def test_action_outcome_objective_trains_the_selected_candidate():
     assert torch.isfinite(model.action_outcome_policy_gate.grad)
     value_gradients = [p.grad for p in model.action_outcome_value_head.parameters() if p.grad is not None]
     assert value_gradients and any(torch.count_nonzero(g).item() for g in value_gradients)
+
+def test_observed_outcome_directly_updates_action_policy_and_imagined_value_gate():
+    model = _model()
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 7, 2], [1, 3, 5, 2]]),
+        "action_targets": torch.tensor([1, 3]),
+        "action_outcome_value_targets": torch.tensor([0.9, -0.8]),
+        "action_outcome_value_mask": torch.tensor([True, True]),
+    }
+    metrics = cognitive_training_loss(model, batch, action_outcome_policy_weight=0.7)
+    assert metrics["action_outcome_policy_loss"].abs().item() > 0
+    metrics["loss"].backward()
+    policy_gradients = [p.grad for p in model.action_head.parameters() if p.grad is not None]
+    assert policy_gradients and any(torch.count_nonzero(g).item() for g in policy_gradients)
+    assert model.action_outcome_policy_gate.grad is not None
+    assert torch.isfinite(model.action_outcome_policy_gate.grad)
+
+
+def test_unobserved_outcomes_do_not_train_the_action_policy():
+    model = _model()
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 7, 2], [1, 3, 5, 2]]),
+        "action_targets": torch.tensor([1, 3]),
+        "action_outcome_value_targets": torch.tensor([0.9, -0.8]),
+        "action_outcome_value_mask": torch.tensor([False, False]),
+    }
+    metrics = cognitive_training_loss(model, batch, action_outcome_policy_weight=0.7)
+    assert metrics["action_outcome_policy_loss"].item() == 0.0
