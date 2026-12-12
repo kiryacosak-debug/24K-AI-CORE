@@ -379,7 +379,7 @@ class PostgresCausalLearningMemory:
                         protocol_sha256, baseline_sha256, candidate_sha256, outcome,
                         action_accuracy_delta, value_mae_delta, value_rmse_delta,
                         action_deltas, new_examples, replay_examples,
-                        created_by, created_at
+                        created_by, created_at, previous_event_sha256, event_sha256
                         FROM core_learning_intervention_memory
                         WHERE tenant_id=%s AND model_id=%s AND benchmark_sha256=%s
                           AND intervention_sha256=%s
@@ -393,9 +393,11 @@ class PostgresCausalLearningMemory:
             event_id=str(row[0]), tenant_id=str(row[1]), model_id=str(row[2]),
             cycle_id=str(row[3]), benchmark_sha256=str(row[4]).strip(),
             intervention_sha256=str(row[5]).strip(), intervention_parameters=decode(row[6]),
-            baseline_sha256=str(row[7]).strip(), candidate_sha256=str(row[8]).strip(),
-            outcome=str(row[9]), action_accuracy_delta=row[10], value_mae_delta=row[11],
-            value_rmse_delta=row[12], action_deltas=decode(row[13]),
-            new_examples=int(row[14]), replay_examples=int(row[15]),
-            created_by=str(row[16]), created_at=row[17].isoformat(),
+            baseline_parameters=decode(row[7]), protocol_sha256=str(row[8]).strip(),
+            baseline_sha256=str(row[9]).strip(), candidate_sha256=str(row[10]).strip(),
+            outcome=str(row[11]), action_accuracy_delta=row[12], value_mae_delta=row[13],
+            value_rmse_delta=row[14], action_deltas=decode(row[15]),
+            new_examples=int(row[16]), replay_examples=int(row[17]),
+            created_by=str(row[18]), created_at=row[19].isoformat(),
+            previous_event_sha256=str(row[20]).strip(), event_sha256=str(row[21]).strip(),
         ) for row in rows)
