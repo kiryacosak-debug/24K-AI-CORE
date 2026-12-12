@@ -144,22 +144,52 @@ def train_from_persistent_experiences(
                     and not isinstance(score, bool) and torch.isfinite(torch.tensor(float(score)))
                     and float(score) > 0
                 }
-        prior_losses = [
-            float(record.candidate_metrics["training_next_state_loss"])
-            for record in prior_records
-            if record.benchmark_sha256 == benchmark
-            and isinstance(record.candidate_metrics, Mapping)
-            and isinstance(record.candidate_metrics.get("training_next_state_loss"), (int, float))
-        ]
-        if len(prior_losses) >= 2:
-            previous, latest = prior_losses[-2], prior_losses[-1]
-            weight = config.training.next_state_prediction_weight
-            if latest > previous * 1.02:
-                weight = min(0.5, weight * 1.10)
-            elif latest < previous * 0.98:
-                weight = max(0.1, weight * 0.95)
+        component_history: list[dict[str, float]] = []
+        for record in matching_history:
+            metrics = record.candidate_metrics
+            per_example = metrics.get("per_example_error_components", {}) if isinstance(metrics, Mapping) else {}
+            means: dict[str, float] = {}
+            if isinstance(per_example, Mapping):
+                for task in ("action", "value", "video_transition"):
+                    values = [
+                        float(row[task]) for row in per_example.values()
+                        if isinstance(row, Mapping)
+                        and isinstance(row.get(task), (int, float))
+                        and not isinstance(row.get(task), bool)
+                        and torch.isfinite(torch.tensor(float(row[task])))
+                        and float(row[task]) >= 0
+                    ]
+                    if values:
+                        means[task] = sum(values) / len(values)
+            if not means and isinstance(metrics, Mapping):
+                legacy = metrics.get("training_next_state_loss")
+                if isinstance(legacy, (int, float)) and not isinstance(legacy, bool) and legacy >= 0:
+                    means["video_transition"] = float(legacy)
+            component_history.append(means)
+        if len(component_history) >= 2:
+            previous, latest = component_history[-2], component_history[-1]
+            weights = {
+                "action": config.training.action_weight,
+                "value": config.training.value_weight,
+                "video_transition": config.training.next_state_prediction_weight,
+            }
+            adjusted = {}
+            for task, weight in weights.items():
+                if weight <= 0 or task not in previous or task not in latest:
+                    adjusted[task] = weight
+                    continue
+                before, after = previous[task], latest[task]
+                if before > 1e-8 and after > before * 1.02:
+                    adjusted[task] = min(2.0, weight * 1.10)
+                elif before > 1e-8 and after < before * 0.98:
+                    adjusted[task] = max(0.1, weight * 0.95)
+                else:
+                    adjusted[task] = weight
             config = replace(config, training=replace(
-                config.training, next_state_prediction_weight=weight,
+                config.training,
+                action_weight=adjusted["action"],
+                value_weight=adjusted["value"],
+                next_state_prediction_weight=adjusted["video_transition"],
             ))
 
     training = learn_and_promote(
