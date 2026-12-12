@@ -3,7 +3,7 @@ from pathlib import Path
 
 MIGRATION = (
     Path(__file__).parents[1]
-    / "migrations/postgres/0005_model_active_versions.sql"
+    / "migrations/postgres/0006_model_active_versions.sql"
 )
 
 
