@@ -103,3 +103,14 @@ def test_too_few_independent_experiences_does_not_start_training(tmp_path, monke
             candidate_version="candidate-1", checkpoint_store=object(),
             version_registry=object(),
         )
+
+def test_observed_policy_error_participates_in_adaptive_replay_priority():
+    priorities = persistent_learning._component_aware_replay_priorities(
+        {"good": 1.0, "policy_miss": 1.0},
+        {
+            "good": {"action_outcome_policy": 0.1},
+            "policy_miss": {"action_outcome_policy": 2.0},
+        },
+        task_emphasis={"action_outcome_policy": 1.5},
+    )
+    assert priorities["policy_miss"] > priorities["good"]
