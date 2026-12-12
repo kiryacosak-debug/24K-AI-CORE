@@ -111,3 +111,46 @@ def test_correction_experiment_rejects_non_finite_learning_rate():
                 )
             ]), device=torch.device("cpu"), learning_rate=float("nan"),
         )
+
+
+def test_correction_experiment_reports_retention_on_separate_heldout_suite():
+    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    prediction = Prediction("p-retain", "native", "wrong", now, "recall")
+    outcome = PredictionOutcome(
+        "o-retain", "p-retain", "correct", now + timedelta(seconds=1),
+        "independent-test", True, "verified-benchmark",
+    )
+    replay = CorrectionReplayBuffer()
+    replay.add(
+        prediction, outcome, prompt="What is the fact?",
+        source="24K original synthetic example",
+        license_id="24K-OWNED", rights_verified=True,
+    )
+    tokenizer = NativeBPETokenizer()
+    baseline = NativeCognitiveCore(
+        vocab_size=280, width=32, depth=1, heads=4,
+        max_sequence_length=128, num_actions=4, pad_token_id=256,
+    )
+    correction_suite = CognitiveBenchmark([
+        CognitiveBenchmarkCase(
+            case_id="new-skill", task="recall", split="test",
+            input_text="New skill:", target_text=" correct",
+            source="24K test", license_id="24K-OWNED", rights_verified=True,
+        )
+    ])
+    retention_suite = CognitiveBenchmark([
+        CognitiveBenchmarkCase(
+            case_id="old-skill", task="arithmetic", split="test",
+            input_text="Old skill:", target_text=" 7",
+            source="24K retained test", license_id="24K-OWNED", rights_verified=True,
+        )
+    ])
+    result = run_correction_replay_experiment(
+        baseline, replay, tokenizer, correction_suite,
+        device=torch.device("cpu"), epochs=1, batch_size=1,
+        learning_rate=1e-3, max_new_tokens=2,
+        retention_benchmark=retention_suite,
+    )
+    assert result.retention_comparison is not None
+    assert result.retention_comparison["cases_compared"] == 1
+    assert result.retention_comparison["split"] == "test"

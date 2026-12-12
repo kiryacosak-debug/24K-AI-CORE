@@ -24,6 +24,7 @@ class CorrectionExperimentResult:
     updated_model: NativeCognitiveCore
     training_history: tuple[dict[str, float], ...]
     benchmark_comparison: dict[str, Any]
+    retention_comparison: dict[str, Any] | None
 
 
 def run_correction_replay_experiment(
@@ -33,6 +34,7 @@ def run_correction_replay_experiment(
     benchmark: CognitiveBenchmark,
     *,
     device: torch.device,
+    retention_benchmark: CognitiveBenchmark | None = None,
     epochs: int = 1,
     batch_size: int = 4,
     learning_rate: float = 1e-4,
@@ -100,8 +102,15 @@ def run_correction_replay_experiment(
         baseline_model, updated, tokenizer, benchmark,
         max_new_tokens=max_new_tokens,
     )
+    retention = None
+    if retention_benchmark is not None:
+        retention = compare_native_benchmark(
+            baseline_model, updated, tokenizer, retention_benchmark,
+            max_new_tokens=max_new_tokens,
+        )
     return CorrectionExperimentResult(
         updated_model=updated,
         training_history=tuple(history),
         benchmark_comparison=comparison,
+        retention_comparison=retention,
     )
