@@ -87,6 +87,74 @@ class SymbolicPlanner:
         self.max_expansions = max_expansions
         self.max_depth = max_depth
 
+    def plan_alternatives(
+        self,
+        initial: WorldState,
+        goals: Iterable[str],
+        actions: Iterable[ActionOperator],
+        *,
+        max_plans: int = 3,
+        action_priorities: Mapping[str, float] | None = None,
+        action_risk_costs: Mapping[str, float] | None = None,
+    ) -> tuple[PlanResult, ...]:
+        """Explore bounded, distinct future routes and rank reached goals.
+
+        Each route is a simple state path (no repeated world state). This keeps
+        hypothetical search finite while preserving genuinely different action
+        sequences that reach the same goal. Costs and evidence-derived risk are
+        accumulated at every step; priorities only break equal-cost ties.
+        """
+        if isinstance(max_plans, bool) or not isinstance(max_plans, int) or max_plans < 1:
+            raise ValueError("max_plans must be a positive integer")
+        target = _facts(goals, "goals")
+        operators = tuple(actions)
+        ids = [item.action_id for item in operators]
+        if len(ids) != len(set(ids)):
+            raise ValueError("action_id values must be unique")
+        priorities = dict(action_priorities or {})
+        risks = dict(action_risk_costs or {})
+        if set(priorities) - set(ids) or set(risks) - set(ids):
+            raise ValueError("planning guidance references unknown actions")
+        for value in priorities.values():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
+                raise ValueError("action priorities must be finite numbers")
+        for value in risks.values():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
+                raise ValueError("action risk costs must be finite non-negative numbers")
+        operators = tuple(sorted(operators, key=lambda item: item.action_id))
+        if initial.satisfies(target):
+            return (PlanResult((), True, 0, "goal_already_satisfied", 0.0),)
+
+        counter = 0
+        # A path carries its own visited-state set: alternative routes are not
+        # discarded merely because they converge on an already explored state.
+        frontier = [(0.0, 0.0, 0, (), counter, initial, frozenset({initial.facts}))]
+        explored = 0
+        results: list[PlanResult] = []
+        while frontier and explored < self.max_expansions and len(results) < max_plans:
+            cost, neg_priority, depth, path, _, state, visited = heapq.heappop(frontier)
+            if state.satisfies(target):
+                results.append(PlanResult(path, True, explored, "goal_reached", cost))
+                continue
+            if depth >= self.max_depth:
+                continue
+            explored += 1
+            for operator in operators:
+                if not operator.applicable(state):
+                    continue
+                next_state = operator.apply(state)
+                if next_state.facts in visited:
+                    continue
+                next_cost = cost + operator.cost + float(risks.get(operator.action_id, 0.0))
+                next_priority = neg_priority - float(priorities.get(operator.action_id, 0.0))
+                counter += 1
+                heapq.heappush(frontier, (
+                    next_cost, next_priority, depth + 1,
+                    path + (operator.action_id,), counter, next_state,
+                    visited | {next_state.facts},
+                ))
+        return tuple(results)
+
     def plan(
         self,
         initial: WorldState,

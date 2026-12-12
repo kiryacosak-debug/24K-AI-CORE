@@ -517,6 +517,27 @@ class CognitiveCycle:
             action_risk_costs=risk_costs,
         )
 
+    def compare_plans(
+        self, *, known_propositions: Iterable[Proposition],
+        goals: Iterable[Proposition], actions: Iterable[ActionOperator],
+        max_plans: int = 3,
+        action_priorities: Mapping[str, float] | None = None,
+        context_ref: str | None = None,
+    ) -> tuple[GroundedPlan, ...]:
+        """Compare multiple hypothetical routes using learned preferences and verified risk."""
+        operators = tuple(actions)
+        priorities, _ = self.learning_planner.fuse_action_priorities(
+            operators, action_priorities, context_ref=context_ref,
+        )
+        risks = self.learning_planner.action_risk_costs(
+            operators, context_ref=context_ref,
+        )
+        return self.planner.plan_alternatives(
+            self.beliefs, known_propositions=known_propositions,
+            goals=goals, actions=operators, max_plans=max_plans,
+            action_priorities=priorities, action_risk_costs=risks,
+        )
+
     def induce_relations(self, observations: Iterable[InductionObservation]) -> tuple[RelationProposal, ...]:
         return self.induction_engine.induce(observations)
 

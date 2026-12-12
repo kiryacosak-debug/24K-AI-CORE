@@ -38,6 +38,40 @@ class EvidenceGroundedPlanner:
         self.planner = planner if planner is not None else SymbolicPlanner()
         self.minimum_confidence = float(minimum_confidence)
 
+    def plan_alternatives(
+        self,
+        beliefs: BeliefLedger,
+        *,
+        known_propositions: Iterable[Proposition],
+        goals: Iterable[Proposition],
+        actions: Iterable[ActionOperator],
+        max_plans: int = 3,
+        action_priorities: Mapping[str, float] | None = None,
+        action_risk_costs: Mapping[str, float] | None = None,
+    ) -> tuple[GroundedPlan, ...]:
+        """Return ranked, evidence-grounded alternative routes to the same goals."""
+        if not isinstance(beliefs, BeliefLedger):
+            raise TypeError("beliefs must be a BeliefLedger")
+        known = tuple(dict.fromkeys(known_propositions))
+        targets = tuple(dict.fromkeys(goals))
+        if not all(isinstance(item, Proposition) for item in known + targets):
+            raise TypeError("known_propositions and goals must contain Proposition values")
+        if not targets:
+            raise ValueError("at least one goal proposition is required")
+        if any(item not in set(known) for item in targets):
+            raise ValueError("every goal must be declared in known_propositions")
+        projection = project_supported_beliefs(
+            beliefs, known, minimum_confidence=self.minimum_confidence,
+        )
+        supported = set(projection.included)
+        unsupported = tuple(proposition_fact(item) for item in targets if item not in supported)
+        plans = self.planner.plan_alternatives(
+            projection.state, (proposition_fact(item) for item in targets),
+            tuple(actions), max_plans=max_plans,
+            action_priorities=action_priorities, action_risk_costs=action_risk_costs,
+        )
+        return tuple(GroundedPlan(projection, plan, targets, unsupported) for plan in plans)
+
     def plan(
         self,
         beliefs: BeliefLedger,
