@@ -58,7 +58,7 @@ def test_claim_heartbeat_and_complete_requires_current_lease():
     assert extended.lease_expires_at == 140
     done = repo.complete(job.job_id, claimed.lease_token, context(), 120, "asset-result-1")
     assert done.status is JobStatus.SUCCEEDED
-    assert done.result_ref == "private://result-1"
+    assert done.result_ref == "asset-result-1"
     assert done.lease_token is None
     with pytest.raises(LeaseLost):
         repo.complete(job.job_id, claimed.lease_token, context(), 121, "asset-stale")
@@ -85,7 +85,7 @@ def test_expired_lease_is_requeued_or_terminal_and_old_worker_cannot_finish():
     second = repo.claim_next(context(), "worker-b", 8, 5)
     assert second and second.job_id == job.job_id and second.attempt_count == 2
     with pytest.raises(LeaseLost):
-        repo.complete(job.job_id, first.lease_token, context(), 9, "private://stale")
+        repo.complete(job.job_id, first.lease_token, context(), 9, "asset-stale")
     assert repo.complete(job.job_id, second.lease_token, context(), 9, "asset-fresh").status is JobStatus.SUCCEEDED
 
 
