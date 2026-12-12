@@ -354,7 +354,7 @@ class PostgresCausalLearningMemory:
                          protocol_sha256, baseline_sha256, candidate_sha256, outcome, action_accuracy_delta, value_mae_delta,
                          value_rmse_delta, action_deltas, new_examples, replay_examples,
                          created_by, created_at, previous_event_sha256, event_sha256)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s)""",
+                        VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s)""",
                         (record.event_id, record.tenant_id, record.model_id, record.cycle_id,
                          record.benchmark_sha256, record.intervention_sha256,
                          json.dumps(dict(record.intervention_parameters)),
