@@ -16,3 +16,11 @@
 - This notice applies to the recognition artifact only. Do not bundle the other
   InsightFace detection/landmark weights from that repository without independent
   license review.
+
+
+## OpenCV Zoo eDifFIQA-T
+
+- Artifact: ediffiqa_tiny_jun2024.onnx
+- Upstream: https://huggingface.co/opencv/face_image_quality_assessment_ediffiqa
+- SHA-256: 9426c899cc0f01665240cb7d9e7f98e18e24e456c178326c771a43da289bfc6a
+- License: CC-BY-4.0. Include attribution and comply with the license terms.

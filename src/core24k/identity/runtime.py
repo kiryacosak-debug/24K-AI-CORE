@@ -18,6 +18,7 @@ from .evaluator import Vector
 
 YUNET_SHA256 = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
 AURAFACE_SHA256 = "a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60"
+EDIFFIQA_SHA256 = "9426c899cc0f01665240cb7d9e7f98e18e24e456c178326c771a43da289bfc6a"
 
 
 def verify_model_file(path: str | Path, expected_sha256: str) -> None:
@@ -54,6 +55,7 @@ class FaceEmbeddingObservation:
     landmarks: tuple[tuple[float, float], ...]
     detection_confidence: float
     embedding: tuple[float, ...]
+    face_quality: float | None = None
 
 
 def parse_yunet_detections(rows: Sequence[Sequence[float]],
@@ -95,6 +97,57 @@ def choose_face(detections: Sequence[FaceDetection],
     return detections[face_index]
 
 
+class EDifFIQAOnnx:
+    """OpenCV Zoo eDifFIQA-T quality estimator for aligned 112x112 face crops."""
+
+    def __init__(self, model_path: str | Path, *, cv2_module: Any | None = None,
+                 ort_module: Any | None = None, numpy_module: Any | None = None,
+                 verify_checksum: bool = True) -> None:
+        if not Path(model_path).is_file():
+            raise FileNotFoundError(f"eDifFIQA model file not found: {model_path}")
+        if verify_checksum:
+            verify_model_file(model_path, EDIFFIQA_SHA256)
+        try:
+            if cv2_module is None:
+                import cv2 as cv2_module
+            if ort_module is None:
+                import onnxruntime as ort_module
+            if numpy_module is None:
+                import numpy as numpy_module
+        except ImportError as exc:
+            raise RuntimeError(
+                "install the optional 'vision' dependencies: opencv-python-headless, "
+                "onnxruntime, numpy"
+            ) from exc
+        self.cv2, self.np = cv2_module, numpy_module
+        self.session = ort_module.InferenceSession(
+            str(model_path), providers=["CPUExecutionProvider"]
+        )
+        inputs, outputs = self.session.get_inputs(), self.session.get_outputs()
+        if len(inputs) != 1 or not outputs:
+            raise ValueError("eDifFIQA ONNX must expose one input and at least one output")
+        shape = inputs[0].shape
+        if len(shape) != 4 or shape[1:] != [3, 112, 112]:
+            raise ValueError(f"expected eDifFIQA input [N,3,112,112], received {shape}")
+        self.input_name, self.output_name = inputs[0].name, outputs[0].name
+
+    def score_aligned_bgr(self, aligned_bgr: Any) -> float:
+        if aligned_bgr.shape[:2] != (112, 112) or aligned_bgr.shape[2] != 3:
+            raise ValueError("eDifFIQA requires an aligned 112x112 three-channel crop")
+        np, cv2 = self.np, self.cv2
+        rgb = cv2.cvtColor(aligned_bgr, cv2.COLOR_BGR2RGB)
+        tensor = (rgb.astype(np.float32) / 255.0 - 0.5) / 0.5
+        tensor = np.transpose(tensor, (2, 0, 1))[None, ...]
+        raw = self.session.run([self.output_name], {self.input_name: tensor})[0]
+        values = np.asarray(raw, dtype=np.float32).reshape(-1)
+        if values.size != 1 or not np.isfinite(values).all():
+            raise ValueError("eDifFIQA must return one finite quality score")
+        score = float(values[0])
+        if not 0.0 <= score <= 1.0:
+            raise ValueError("eDifFIQA score is outside the documented [0, 1] range")
+        return score
+
+
 class YuNetAuraFacePipeline:
     """CPU-capable OpenCV YuNet detector + ONNX Runtime AuraFace embedder."""
 
@@ -109,6 +162,7 @@ class YuNetAuraFacePipeline:
         cv2_module: Any | None = None,
         ort_module: Any | None = None,
         numpy_module: Any | None = None,
+        quality_model_path: str | Path | None = None,
         verify_checksums: bool = True,
     ) -> None:
         for label, path in (("YuNet", yunet_model_path), ("AuraFace", auraface_model_path)):
@@ -147,6 +201,12 @@ class YuNetAuraFacePipeline:
             raise ValueError(f"expected AuraFace input [N,3,112,112], received {shape}")
         self.input_name = inputs[0].name
         self.output_name = outputs[0].name
+        self.quality_evaluator = (
+            EDifFIQAOnnx(quality_model_path, cv2_module=self.cv2,
+                         ort_module=ort_module, numpy_module=self.np,
+                         verify_checksum=verify_checksums)
+            if quality_model_path is not None else None
+        )
 
     def detect(self, image_bgr: Any, *, min_confidence: float = 0.8) -> tuple[FaceDetection, ...]:
         if getattr(image_bgr, "ndim", None) != 3 or image_bgr.shape[2] != 3:
@@ -194,6 +254,8 @@ class YuNetAuraFacePipeline:
         selected = choose_face(detections, face_index)
         aligned = self.align(image_bgr, selected)
         embedding = self.embed_aligned_bgr(aligned)
+        quality = (self.quality_evaluator.score_aligned_bgr(aligned)
+                   if self.quality_evaluator is not None else None)
         return FaceEmbeddingObservation(
-            selected.bbox, selected.landmarks, selected.confidence, embedding
+            selected.bbox, selected.landmarks, selected.confidence, embedding, quality
         )

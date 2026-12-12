@@ -40,3 +40,13 @@ This runtime has not been validated against a real face dataset or real model fi
 inside CI. CI tests parser contracts and selection safety. Production acceptance still
 requires model-file hash verification, runtime smoke tests, identity-threshold
 calibration, pose/lighting/occlusion evaluation, and demographic bias review.
+
+
+## Face image quality assessment
+
+The optional eDifFIQA-T model is a MobileFaceNet-based quality regressor. It
+scores aligned face crops; higher values indicate higher predicted sample quality.
+The pipeline returns this separately from detector confidence and identity
+similarity. Its score threshold must be calibrated for the target data and
+recognition operating point; the model card reports distributional behavior on
+LFW and XQLFW, not a universal accept/reject threshold.
