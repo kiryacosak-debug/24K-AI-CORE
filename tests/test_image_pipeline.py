@@ -33,6 +33,8 @@ class FakeText:
 def components():
     model = FlowDiT(latent_channels=4, width=32, depth=1, heads=4, patch_size=2, context_dim=12)
     model.checkpoint_sha256 = CHECKPOINT
+    model.checkpoint_model_id = "test-flow"
+    model.checkpoint_model_version = "1"
     spec = PipelineCompatibilitySpec(
         model_id="test-flow", model_version="1", checkpoint_sha256=CHECKPOINT,
         architecture_id="24k-flow-dit", architecture_revision="1",
