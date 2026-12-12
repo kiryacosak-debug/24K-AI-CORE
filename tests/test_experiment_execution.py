@@ -125,3 +125,56 @@ def test_rejects_empty_or_changed_benchmark_results_without_memory_write():
     assert memory.for_benchmark(
         context=context(), model_id="core", benchmark_sha256="c" * 64,
     ) == ()
+
+
+
+def test_native_executor_requires_approval_before_native_training():
+    from dataclasses import asdict
+    from core24k.data.cognitive_experiences import (
+        ActionOntology, CognitiveExperienceCorpus, CognitiveTrainingExample,
+    )
+    from core24k.training.controlled_learning import ControlledLearningConfig
+    from core24k.training.experiment_execution import execute_native_controlled_experiment
+    from core24k.training.promotion import state_dict_sha256
+
+    corpus = CognitiveExperienceCorpus()
+    seed = "24k-controlled-learning-v1"
+    # Populate enough independent groups to guarantee all deterministic splits.
+    for index in range(120):
+        corpus.add(CognitiveTrainingExample(
+            example_id=f"example-{index}", group_id=f"group-{index}",
+            text=f"Distinct owned training observation number {index}.",
+            action_id="observe", value_target=float(index % 3),
+            source="owned", license_id="license:owned", rights_verified=True,
+        ))
+    model = NativeCognitiveCore(
+        vocab_size=512, width=16, depth=1, heads=4,
+        max_sequence_length=32, num_actions=1,
+    )
+    config = ControlledLearningConfig(vocab_size=512, max_length=32)
+    parameters = asdict(config)
+    candidate = dict(parameters)
+    candidate["batch_size"] = parameters["batch_size"] + 1
+    memory = InMemoryCausalLearningMemory()
+    before = state_dict_sha256(model)
+    proposed = ControlledExperimentProposal(
+        proposed_parameters=candidate, changed_parameter="batch_size",
+        matching_cycles=2, improved=2, regressed=0,
+        mean_action_accuracy_delta=0.1, requires_human_approval=True,
+        recommendation="test",
+    )
+    outcome = execute_native_controlled_experiment(
+        context=context(), model_id="core", cycle_id="native-no-approval",
+        active_model=model, corpus=corpus,
+        ontology=ActionOntology("actions", ("observe",)),
+        device=torch.device("cpu"), current_config=config,
+        proposal=proposed, causal_memory=memory, approved=False,
+    )
+    assert outcome.executed is False
+    assert state_dict_sha256(model) == before
+    benchmark = __import__(
+        "core24k.training.learning_history", fromlist=["examples_fingerprint"]
+    ).examples_fingerprint(corpus.split(seed=seed)["test"])
+    assert memory.for_benchmark(
+        context=context(), model_id="core", benchmark_sha256=benchmark,
+    ) == ()
