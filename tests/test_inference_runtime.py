@@ -9,7 +9,7 @@ from core24k.registry.models import VerifiedModelRegistry
 
 LICENSE=ComponentLicense("demo","1","Apache-2.0","https://example.invalid/license","weights",True,True)
 class DemoEngine:
-    def __init__(self,tasks=(TaskType.TEXT_TO_IMAGE,TaskType.IMAGE_EDIT,TaskType.TEXT_TO_VIDEO,TaskType.IMAGE_TO_VIDEO)):
+    def __init__(self,tasks=(TaskType.TEXT_TO_IMAGE,TaskType.IMAGE_EDIT)):
         self.tasks=tasks
         self.calls=[]
     @property
@@ -32,6 +32,7 @@ def job(operation=JobOperation.GENERATE,payload=None):
     return GenerationJob("job-1","tenant","user",None,operation,payload or {"prompt":"portrait","model_id":"demo"},"hash","idem",JobStatus.RUNNING,1,3,1,1,1)
 
 def registry(tmp_path,engine):
+    tmp_path.mkdir(parents=True,exist_ok=True)
     path=tmp_path/"weights.bin"
     path.write_bytes(b"approved")
     digest=hashlib.sha256(path.read_bytes()).hexdigest()

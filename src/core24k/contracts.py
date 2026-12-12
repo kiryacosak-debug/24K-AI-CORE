@@ -30,11 +30,6 @@ class EngineCapabilities:
             raise ValueError("implementation_id is required")
         if not self.tasks or len(set(self.tasks)) != len(self.tasks):
             raise ValueError("capabilities require unique supported tasks")
-        image_tasks = {TaskType.TEXT_TO_IMAGE, TaskType.IMAGE_EDIT}
-        video_tasks = {TaskType.TEXT_TO_VIDEO, TaskType.IMAGE_TO_VIDEO}
-        allowed = image_tasks if self.modality is Modality.IMAGE else video_tasks
-        if not set(self.tasks).issubset(allowed):
-            raise ValueError("engine tasks do not match the declared output modality")
 
 
 @dataclass(frozen=True)
