@@ -102,7 +102,7 @@ class ControlledPromoter:
         if request.candidate_version == request.expected_active_version:
             raise ValueError("candidate version must differ from active version")
         if not _SHA256.fullmatch(request.checkpoint_sha256):
-            raise ValueError("checkpoint_sha256 must be a 64-character hex digest")
+            raise ValueError("checkpoint SHA-256 must be a 64-character hex digest")
         if not isinstance(request.gate_result, RevisionGateResult):
             raise TypeError("a typed revision gate result is required")
         if request.gate_result.status is not CandidateStatus.ELIGIBLE:
