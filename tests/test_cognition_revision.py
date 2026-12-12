@@ -24,7 +24,7 @@ def make_learning(*, verified=True, observed="wrong", context="context-A"):
     return ledger
 
 
-def propose(ledger, **overrides):
+def propose(ledger, *, revisions=None, **overrides):
     args = dict(
         proposal_id="revision-1",
         prediction_id="prediction-1",
@@ -35,7 +35,8 @@ def propose(ledger, **overrides):
         created_at=NOW,
     )
     args.update(overrides)
-    return ReasoningRevisionLedger().propose(ledger, **args)
+    target = revisions if revisions is not None else ReasoningRevisionLedger()
+    return target.propose(ledger, **args)
 
 
 def test_verified_mismatch_creates_a_context_bound_auditable_proposal():
@@ -95,7 +96,7 @@ def test_contested_proposal_cannot_be_accepted_but_can_be_rejected():
 def test_acceptance_is_explicit_and_does_not_change_learning_history():
     learning = make_learning()
     revisions = ReasoningRevisionLedger()
-    proposal = propose(learning)
+    proposal = propose(learning, revisions=revisions)
     before = learning.assess("prediction-1")
     decision = revisions.decide(
         proposal.proposal_id, decision_id="decision-1", accept=True,
@@ -138,7 +139,7 @@ def test_proposal_requires_verified_outcome_reference_and_unique_ids():
 
 def test_decisions_are_append_only_and_time_ordered():
     revisions = ReasoningRevisionLedger()
-    proposal = propose(make_learning())
+    proposal = propose(make_learning(), revisions=revisions)
     with pytest.raises(ValueError, match="cannot precede"):
         revisions.decide(
             proposal.proposal_id, decision_id="decision-1", accept=False,
