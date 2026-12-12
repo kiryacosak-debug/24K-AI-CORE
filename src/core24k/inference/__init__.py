@@ -1,5 +1,5 @@
 """Model-neutral inference runtime and explicit architecture adapters."""
-from .adapters import EngineAdapterFactory, FlowDiTImageEngine
+from .adapters import EngineAdapterFactory, FlowDiTImageEngine, PipelineVideoEngine
 from .runtime import EngineJobBackend, InferenceRuntime
 
 __all__ = [
@@ -7,4 +7,5 @@ __all__ = [
     "EngineJobBackend",
     "FlowDiTImageEngine",
     "InferenceRuntime",
+    "PipelineVideoEngine",
 ]

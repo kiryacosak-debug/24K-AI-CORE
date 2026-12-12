@@ -118,3 +118,76 @@ class EngineAdapterFactory:
         if not isinstance(info, ModelInfo):
             raise TypeError("adapter engine info must be ModelInfo")
         return engine
+
+
+class VideoAssetSink(Protocol):
+    def store_generated_video(self, video: Any, request: GenerationRequest, model_id: str) -> str: ...
+
+class VideoReferenceResolver(Protocol):
+    def resolve_video_inputs(self, request: GenerationRequest) -> Mapping[str, Any]: ...
+
+class PipelineVideoEngine:
+    """Adapter for an already-loaded text-to-video or image-to-video pipeline."""
+    _ALLOWED_INPUTS = {"reference_images", "conditioning"}
+
+    def __init__(
+        self,
+        info: ModelInfo,
+        pipeline: Any,
+        asset_sink: VideoAssetSink,
+        *,
+        reference_resolver: VideoReferenceResolver | None = None,
+    ) -> None:
+        if info.modality.value != "video":
+            raise ValueError("video adapter requires video modality")
+        supported = {TaskType.TEXT_TO_VIDEO, TaskType.IMAGE_TO_VIDEO}
+        if not info.tasks or not set(info.tasks).issubset(supported):
+            raise ValueError("video adapter only supports text-to-video and image-to-video")
+        if not callable(getattr(pipeline, "generate", None)):
+            raise TypeError("video pipeline must expose generate()")
+        if not callable(getattr(asset_sink, "store_generated_video", None)):
+            raise TypeError("video asset sink must expose store_generated_video()")
+        if TaskType.IMAGE_TO_VIDEO in info.tasks and reference_resolver is None:
+            raise ValueError("image-to-video requires an authorized reference resolver")
+        self._info = info
+        self.pipeline = pipeline
+        self.asset_sink = asset_sink
+        self.reference_resolver = reference_resolver
+
+    @property
+    def info(self) -> ModelInfo:
+        return self._info
+
+    def supports(self, task: TaskType) -> bool:
+        return task in self._info.tasks
+
+    def generate(self, request: GenerationRequest) -> GenerationResult:
+        request.validate()
+        if not self.supports(request.task):
+            raise ValueError("video engine does not support requested task")
+        kwargs: dict[str, Any] = {}
+        if request.task is TaskType.IMAGE_TO_VIDEO:
+            if not request.reference_ids or self.reference_resolver is None:
+                raise ValueError("image-to-video requires at least one authorized reference")
+            resolved = dict(self.reference_resolver.resolve_video_inputs(request))
+            if set(resolved) - self._ALLOWED_INPUTS or "reference_images" not in resolved:
+                raise ValueError("video reference resolver returned invalid inputs")
+            kwargs.update(resolved)
+        video = self.pipeline.generate(
+            request.prompt, width=request.width, height=request.height,
+            frames=request.frames, fps=request.fps, seed=request.seed, **kwargs,
+        )
+        asset_id = self.asset_sink.store_generated_video(video, request, self.info.model_id)
+        if not isinstance(asset_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,200}", asset_id):
+            raise RuntimeError("video asset sink must return an opaque private asset identifier")
+        return GenerationResult(
+            request_id=f"24k-{asset_id[:24]}",
+            model_id=self.info.model_id,
+            status="succeeded",
+            artifacts=(asset_id,),
+            metadata={
+                "width": request.width, "height": request.height,
+                "frames": request.frames, "fps": request.fps,
+                "task": request.task.value, "pipeline": "video",
+            },
+        )
