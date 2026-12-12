@@ -42,6 +42,20 @@ class PersistentLearningCycleResult:
     decision_guidance: LearningDecisionGuidance | None = None
 
 
+@dataclass(frozen=True)
+class VerifiedFeedbackTrainingResult:
+    """Admission receipt plus optional candidate-training result."""
+    persisted_example_ids: tuple[str, ...]
+    train_example_ids: tuple[str, ...]
+    held_out_example_ids: tuple[str, ...]
+    training_result: Any | None
+    deferred_reason: str | None = None
+
+    @property
+    def ready(self) -> bool:
+        return self.training_result is not None and self.deferred_reason is None
+
+
 def _component_aware_replay_priorities(
     difficulty: Mapping[str, float],
     components: Mapping[str, Mapping[str, float]],
@@ -368,13 +382,14 @@ def train_from_persistent_experiences(
 
 
 def train_from_verified_feedback(*, ledger, feedback_records, **training_arguments):
-    """Persist verified feedback and immediately train an isolated candidate.
+    """Persist verified feedback; train when the corpus has valid held-out splits.
 
-    The feedback batch is committed atomically only after the combined tenant
-    corpus has valid independent groups and non-empty train/validation/test
-    partitions. Newly admitted examples are restricted to the train partition;
-    held-out feedback remains evaluation-only. Candidate promotion/registration
-    follows the existing guarded pipeline and never activates the model.
+    Small batches are retained durably while evidence accumulates. Once the
+    combined tenant corpus has independent groups and non-empty train,
+    validation, and test partitions, only newly admitted train-split examples
+    enter incremental optimization. Held-out feedback remains evaluation-only.
+    Candidate promotion/registration follows the guarded pipeline and never
+    activates the model automatically.
     """
     from core24k.learning.feedback import persist_verified_feedback_examples
 
@@ -456,17 +471,35 @@ def train_from_verified_feedback(*, ledger, feedback_records, **training_argumen
         new_examples.append(example)
 
     groups = {item.group_id for item in prospective.examples()}
-    if len(groups) < 3:
-        raise ValueError("at least three independent verified experience groups are required")
     splits = prospective.split(seed=config.split_seed)
-    if any(not splits[name] for name in ("train", "validation", "test")):
-        raise ValueError("verified feedback does not produce non-empty train/validation/test splits")
     train_ids = {item.example_id for item in splits["train"]}
     new_train_ids = frozenset(item.example_id for item in new_examples if item.example_id in train_ids)
-    if not new_train_ids:
-        raise ValueError("the feedback batch contains no newly admitted train-split examples")
+    new_held_out_ids = tuple(sorted(
+        item.example_id for item in new_examples if item.example_id not in train_ids
+    ))
+    deferred_reason = None
+    if len(groups) < 3:
+        deferred_reason = f"collecting_independent_groups:{len(groups)}/3"
+    elif any(not splits[name] for name in ("train", "validation", "test")):
+        deferred_reason = "collecting_examples_for_non_empty_train_validation_test_splits"
+    elif not new_train_ids:
+        deferred_reason = "this_batch_has_no_new_train_split_examples"
 
     # append_corpus is transactional for both SQLite and PostgreSQL stores.
+    # Admission is not discarded merely because the corpus is still growing.
     persist_verified_feedback_examples(ledger, store, context, specs)
+    if deferred_reason is not None:
+        return VerifiedFeedbackTrainingResult(
+            persisted_example_ids=tuple(item.example_id for item in new_examples),
+            train_example_ids=tuple(sorted(new_train_ids)),
+            held_out_example_ids=new_held_out_ids,
+            training_result=None, deferred_reason=deferred_reason,
+        )
     training_arguments["training_example_ids"] = new_train_ids
-    return train_from_persistent_experiences(**training_arguments)
+    training_result = train_from_persistent_experiences(**training_arguments)
+    return VerifiedFeedbackTrainingResult(
+        persisted_example_ids=tuple(item.example_id for item in new_examples),
+        train_example_ids=tuple(sorted(new_train_ids)),
+        held_out_example_ids=new_held_out_ids,
+        training_result=training_result,
+    )

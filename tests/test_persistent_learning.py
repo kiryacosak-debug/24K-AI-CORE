@@ -177,10 +177,12 @@ def test_verified_feedback_orchestrator_persists_then_trains_incremental_candida
         candidate_version="feedback-candidate-1", checkpoint_store=object(),
         version_registry=object(),
     )
-    assert result is sentinel
+    assert result.ready is True
+    assert result.training_result is sentinel
+    assert len(result.persisted_example_ids) == 10
+    assert result.train_example_ids
+    assert set(result.train_example_ids) == captured["training_example_ids"]
     assert store.count(context=context) == 10
-    assert captured["training_example_ids"]
-    assert captured["training_example_ids"] < {f"orch-e{i}" for i in range(10)}
 
 
 def test_feedback_orchestrator_rejects_unknown_action_before_persistence(tmp_path, monkeypatch):
@@ -216,3 +218,42 @@ def test_feedback_orchestrator_rejects_unknown_action_before_persistence(tmp_pat
             version_registry=object(),
         )
     assert store.count(context=context) == 0
+
+
+def test_verified_feedback_accumulates_durably_before_training_threshold(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from core24k.cognition.cycle import CognitiveCycle
+    from core24k.learning.feedback import FeedbackTrainingSpec
+    context = make_context()
+    store = SQLiteCognitiveExperienceStore(tmp_path / "feedback-accumulate.sqlite3")
+    cycle = CognitiveCycle()
+    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    cycle.record_action_feedback(
+        "inspect", prediction_id="early-p", outcome_id="early-o",
+        expected_outcome="safe", observed_outcome="safe",
+        created_at=now, observed_at=now + timedelta(minutes=1),
+        source="owned-benchmark", verified=True, provenance="signed",
+        observed_value=0.8,
+    )
+    monkeypatch.setattr(
+        persistent_learning, "train_from_persistent_experiences",
+        lambda **kwargs: pytest.fail("training must wait for independent held-out groups"),
+    )
+    result = persistent_learning.train_from_verified_feedback(
+        ledger=cycle.learning_ledger,
+        feedback_records=(FeedbackTrainingSpec(
+            prediction_id="early-p", example_id="early-e", group_id="early-g",
+            experience_text="One verified early experience.", license_id="license:owned",
+            rights_verified=True,
+        ),),
+        store=store, context=context, active_model=make_model(),
+        ontology=ActionOntology("actions-v1", ("inspect",)),
+        device=torch.device("cpu"), model_id="24k-core",
+        candidate_version="early-feedback-candidate", checkpoint_store=object(),
+        version_registry=object(),
+    )
+    assert result.ready is False
+    assert result.training_result is None
+    assert result.deferred_reason == "collecting_independent_groups:1/3"
+    assert result.persisted_example_ids == ("early-e",)
+    assert store.count(context=context) == 1
