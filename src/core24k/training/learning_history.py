@@ -98,6 +98,20 @@ def make_learning_cycle_record(
         raise ValueError("learning cycle state hashes must be SHA-256 digests")
     if promotion.promoted != (registered_artifact_ref is not None):
         raise ValueError("only a promoted and registered candidate may carry an artifact reference")
+    training_history = getattr(learning, "training_history", ())
+    if not isinstance(training_history, (tuple, list)):
+        training_history = ()
+    next_state_losses = [
+        float(row["train_next_state_prediction_loss"])
+        for row in training_history
+        if isinstance(row, Mapping)
+        and isinstance(row.get("train_next_state_prediction_loss"), (int, float))
+    ]
+    if any(not __import__("math").isfinite(value) or value < 0 for value in next_state_losses):
+        raise ValueError("training history contains an invalid next-state loss")
+    mean_next_state_loss = (
+        sum(next_state_losses) / len(next_state_losses) if next_state_losses else None
+    )
     return LearningCycleRecord(
         cycle_id=str(uuid4()), tenant_id=context.tenant.tenant_id,
         model_id=model_id, candidate_version=candidate_version,
@@ -108,13 +122,10 @@ def make_learning_cycle_record(
         baseline_sha256=promotion.baseline_sha256,
         candidate_sha256=promotion.candidate_sha256,
         baseline_metrics=_metrics(promotion.baseline),
-        candidate_metrics=_metrics(promotion.candidate) | {
-            "training_next_state_loss": (
-                sum(float(row["train_next_state_prediction_loss"]) for row in learning.training_history
-                    if "train_next_state_prediction_loss" in row)
-                / max(1, sum("train_next_state_prediction_loss" in row for row in learning.training_history))
-            ),
-        },
+        candidate_metrics=_metrics(promotion.candidate) | (
+            {"training_next_state_loss": mean_next_state_loss}
+            if mean_next_state_loss is not None else {}
+        ),
         rejection_reasons=tuple(promotion.reasons),
         registered_artifact_ref=registered_artifact_ref,
         created_by=context.principal.user_id,
