@@ -55,6 +55,8 @@ class FlowDiTImageEngine:
         request.validate()
         if not self.supports(request.task):
             raise ValueError("engine does not support requested task")
+        if request.negative_prompt.strip():
+            raise ValueError("native FlowDiT pipeline does not implement negative-prompt conditioning")
         kwargs: dict[str, Any] = {}
         if request.task is TaskType.IMAGE_EDIT:
             if self.edit_resolver is None:

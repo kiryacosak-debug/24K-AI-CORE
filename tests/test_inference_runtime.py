@@ -71,3 +71,33 @@ def test_missing_model_fails_without_fallback(tmp_path):
     backend=InferenceRuntime(registry(tmp_path,engine)).backend(JobOperation.GENERATE)
     with pytest.raises(BackendFailure):
         backend.execute(job(payload={"prompt":"x","model_id":"not-installed"}),Ctx())
+
+@pytest.mark.parametrize("payload", [
+    {"prompt":"x","model_id":"demo","width":1024.5},
+    {"prompt":"x","model_id":"demo","height":True},
+    {"prompt":"x","model_id":"demo","seed":False},
+    {"prompt":"x","model_id":"demo","frames":"24","fps":24},
+    {"prompt":"x","model_id":"demo","reference_ids":"asset_reference1"},
+    {"prompt":"x","model_id":"demo","reference_ids":[7]},
+    {"prompt":"x","model_id":"demo","face_reference_id":"not a private asset id"},
+    {"prompt":"x","model_id":"demo","negative_prompt":17},
+    {"prompt":"x","model_id":"demo","parameters":[]},
+    {"prompt":"x","model_id":"demo","fps":24},
+])
+def test_malformed_job_parameters_fail_closed(tmp_path,payload):
+    engine=DemoEngine()
+    backend=InferenceRuntime(registry(tmp_path,engine)).backend(JobOperation.GENERATE)
+    with pytest.raises(BackendFailure):
+        backend.execute(job(payload=payload),Ctx())
+
+def test_native_flow_dit_rejects_unsupported_negative_prompt():
+    from core24k.inference.adapters import FlowDiTImageEngine
+    class Pipe:
+        def generate(self,*args,**kwargs):
+            raise AssertionError("pipeline must not be called for unsupported conditioning")
+    class Sink:
+        def store_generated_image(self,*args): return "asset_12345678"
+    info=ModelInfo("flow","1",(TaskType.TEXT_TO_IMAGE,),Modality.IMAGE,LICENSE,LICENSE,enabled=True)
+    adapter=FlowDiTImageEngine(info,Pipe(),Sink())
+    with pytest.raises(ValueError,match="negative-prompt conditioning"):
+        adapter.generate(GenerationRequest(task=TaskType.TEXT_TO_IMAGE,prompt="portrait",negative_prompt="blur"))
