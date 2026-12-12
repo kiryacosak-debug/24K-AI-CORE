@@ -128,3 +128,52 @@ def test_planner_rejects_invalid_or_unknown_risk_costs():
     with pytest.raises(ValueError, match="finite non-negative"):
         SymbolicPlanner().plan(WorldState(frozenset()), {"goal"}, [action],
                                action_risk_costs={"safe": float("nan")})
+
+
+def test_plan_alternatives_returns_ranked_distinct_routes():
+    planner = SymbolicPlanner()
+    start = WorldState(frozenset({"start"}))
+    actions = (
+        ActionOperator("direct", frozenset({"start"}), frozenset({"goal"}), cost=5),
+        ActionOperator("detour_a", frozenset({"start"}), frozenset({"middle_a"}), cost=1),
+        ActionOperator("finish_a", frozenset({"middle_a"}), frozenset({"goal"}), cost=1),
+        ActionOperator("detour_b", frozenset({"start"}), frozenset({"middle_b"}), cost=2),
+        ActionOperator("finish_b", frozenset({"middle_b"}), frozenset({"goal"}), cost=1),
+    )
+    plans = planner.plan_alternatives(start, {"goal"}, actions, max_plans=3)
+    assert [plan.actions for plan in plans] == [
+        ("detour_a", "finish_a"), ("detour_b", "finish_b"), ("direct",)
+    ]
+    assert [plan.total_cost for plan in plans] == [2.0, 3.0, 5.0]
+    assert all(plan.reached_goal for plan in plans)
+
+
+def test_plan_alternatives_accounts_for_verified_risk_costs():
+    planner = SymbolicPlanner()
+    start = WorldState(frozenset({"start"}))
+    actions = (
+        ActionOperator("risky_shortcut", frozenset({"start"}), frozenset({"goal"}), cost=1),
+        ActionOperator("safe_route", frozenset({"start"}), frozenset({"goal"}), cost=2),
+    )
+    plans = planner.plan_alternatives(
+        start, {"goal"}, actions, max_plans=2,
+        action_risk_costs={"risky_shortcut": 3},
+    )
+    assert plans[0].actions == ("safe_route",)
+    assert plans[0].total_cost == 2.0
+    assert plans[1].actions == ("risky_shortcut",)
+    assert plans[1].total_cost == 4.0
+
+
+def test_plan_alternatives_enforces_search_bounds_and_count():
+    planner = SymbolicPlanner(max_expansions=1)
+    start = WorldState(frozenset({"start"}))
+    actions = (
+        ActionOperator("step_a", frozenset({"start"}), frozenset({"a"})),
+        ActionOperator("step_b", frozenset({"start"}), frozenset({"b"})),
+        ActionOperator("finish_a", frozenset({"a"}), frozenset({"goal"})),
+        ActionOperator("finish_b", frozenset({"b"}), frozenset({"goal"})),
+    )
+    assert planner.plan_alternatives(start, {"goal"}, actions, max_plans=3) == ()
+    with pytest.raises(ValueError, match="max_plans"):
+        planner.plan_alternatives(start, {"goal"}, actions, max_plans=0)
