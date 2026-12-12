@@ -105,7 +105,6 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
                 semantic_memory_retrieval_weight=config.semantic_memory_retrieval_weight,
                 action_outcome_prediction_weight=config.action_outcome_prediction_weight,
                 action_outcome_value_weight=config.action_outcome_value_weight,
-                action_outcome_value_weight=config.action_outcome_value_weight,
         )
         for name in totals:
             totals[name] += metrics[name]
@@ -148,6 +147,7 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
                 semantic_event_transition_weight=config.semantic_event_transition_weight,
                 semantic_memory_retrieval_weight=config.semantic_memory_retrieval_weight,
                 action_outcome_prediction_weight=config.action_outcome_prediction_weight,
+                action_outcome_value_weight=config.action_outcome_value_weight,
             )
             for name in totals:
                 totals[name] += float(metrics[name])
