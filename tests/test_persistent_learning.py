@@ -178,6 +178,6 @@ def test_verified_feedback_orchestrator_persists_then_trains_incremental_candida
         version_registry=object(),
     )
     assert result is sentinel
-    assert store.count(context=context()) == 10
+    assert store.count(context=context) == 10
     assert captured["training_example_ids"]
     assert captured["training_example_ids"] < {f"orch-e{i}" for i in range(10)}
