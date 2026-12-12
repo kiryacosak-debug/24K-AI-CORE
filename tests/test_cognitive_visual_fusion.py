@@ -2,14 +2,15 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from core24k.models.cognitive_core import NativeCognitiveCore
-from core24k.training.cognition import cognitive_training_loss, train_cognitive_step
+from core24k.training.cognition import train_cognitive_step
 
 
 def make_model(**kwargs):
     torch.manual_seed(7)
+    max_length = kwargs.pop("max_sequence_length", 32)
     return NativeCognitiveCore(
         vocab_size=41, width=32, depth=2, heads=4,
-        max_sequence_length=32, num_actions=5, dropout=0.0, **kwargs,
+        max_sequence_length=max_length, num_actions=5, dropout=0.0, **kwargs,
     )
 
 
@@ -48,7 +49,7 @@ def test_unconfigured_visual_inputs_fail_closed_and_visual_length_is_bounded():
     model = make_model()
     with pytest.raises(ValueError, match="no visual branches"):
         model(torch.tensor([[1, 2]]), visual_inputs={"identity": torch.randn(1, 16)})
-    visual_model = make_model(visual_input_dims={"identity": 16})
+    visual_model = make_model(max_sequence_length=2, visual_input_dims={"identity": 16})
     with pytest.raises(ValueError, match="combined visual and text"):
         visual_model(torch.tensor([[1, 2]]), visual_inputs={"identity": torch.randn(1, 16)})
 
