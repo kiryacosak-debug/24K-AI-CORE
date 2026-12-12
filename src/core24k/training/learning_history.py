@@ -121,12 +121,14 @@ class InMemoryLearningCycleLedger:
             self._records[key] = record
 
     def list(self, *, context: PrincipalContext, model_id: str | None = None) -> tuple[LearningCycleRecord, ...]:
+        if not isinstance(context, PrincipalContext):
+            raise TypeError("authenticated PrincipalContext is required")
         with self._lock:
             return tuple(sorted(
                 (record for (tenant, _), record in self._records.items()
                  if tenant == context.tenant.tenant_id
                  and (model_id is None or record.model_id == model_id)),
-                key=lambda record: record.created_at,
+                key=lambda record: (record.created_at, record.cycle_id),
             ))
 
 
@@ -149,6 +151,22 @@ class PostgresLearningCycleLedger:
                         "SELECT set_config('app.tenant_id', %s, true)",
                         (context.tenant.tenant_id,),
                     )
+                    cursor.execute(
+                        """INSERT INTO core_cognitive_learning_cycles
+                        (cycle_id, tenant_id, model_id, candidate_version, dataset_sha256,
+                         examples, status, baseline_sha256, candidate_sha256,
+                         baseline_metrics, candidate_metrics, rejection_reasons,
+                         registered_artifact_ref, created_by, created_at)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s)""",
+                        (record.cycle_id, record.tenant_id, record.model_id,
+                         record.candidate_version, record.dataset_sha256, record.examples,
+                         record.status, record.baseline_sha256, record.candidate_sha256,
+                         json.dumps(dict(record.baseline_metrics)),
+                         json.dumps(dict(record.candidate_metrics)),
+                         list(record.rejection_reasons), record.registered_artifact_ref,
+                         record.created_by, record.created_at),
+                    )
+
     def list(self, *, context: PrincipalContext, model_id: str | None = None) -> tuple[LearningCycleRecord, ...]:
         if not isinstance(context, PrincipalContext):
             raise TypeError("authenticated PrincipalContext is required")
@@ -166,37 +184,22 @@ class PostgresLearningCycleLedger:
                         baseline_metrics, candidate_metrics, rejection_reasons,
                         registered_artifact_ref, created_by, created_at
                         FROM core_cognitive_learning_cycles WHERE tenant_id=%s"""
-                    params = (context.tenant.tenant_id,)
+                    params: tuple[Any, ...] = (context.tenant.tenant_id,)
                     if model_id is not None:
                         query += " AND model_id=%s"
                         params = (*params, model_id)
                     query += " ORDER BY created_at, cycle_id"
                     cursor.execute(query, params)
                     rows = cursor.fetchall()
-        def obj(value):
+        def decode(value):
             return value if isinstance(value, dict) else json.loads(value)
         return tuple(LearningCycleRecord(
             cycle_id=str(row[0]), tenant_id=str(row[1]), model_id=str(row[2]),
             candidate_version=str(row[3]), dataset_sha256=str(row[4]),
             examples=int(row[5]), status=str(row[6]),
             baseline_sha256=str(row[7]), candidate_sha256=str(row[8]),
-            baseline_metrics=obj(row[9]), candidate_metrics=obj(row[10]),
+            baseline_metrics=decode(row[9]), candidate_metrics=decode(row[10]),
             rejection_reasons=tuple(row[11]), registered_artifact_ref=row[12],
-            created_by=str(row[13]), created_at=row[14].isoformat(),
+            created_by=str(row[13]),
+            created_at=row[14].isoformat() if hasattr(row[14], "isoformat") else str(row[14]),
         ) for row in rows)
-
-                    cursor.execute(
-                        """INSERT INTO core_cognitive_learning_cycles
-                        (cycle_id, tenant_id, model_id, candidate_version, dataset_sha256,
-                         examples, status, baseline_sha256, candidate_sha256,
-                         baseline_metrics, candidate_metrics, rejection_reasons,
-                         registered_artifact_ref, created_by, created_at)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s)""",
-                        (record.cycle_id, record.tenant_id, record.model_id,
-                         record.candidate_version, record.dataset_sha256, record.examples,
-                         record.status, record.baseline_sha256, record.candidate_sha256,
-                         json.dumps(dict(record.baseline_metrics)),
-                         json.dumps(dict(record.candidate_metrics)),
-                         list(record.rejection_reasons), record.registered_artifact_ref,
-                         record.created_by, record.created_at),
-                    )
