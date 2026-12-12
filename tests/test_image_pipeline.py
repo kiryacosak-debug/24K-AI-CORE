@@ -95,3 +95,18 @@ def test_rejects_model_depth_mismatch():
     )
     with pytest.raises(ValueError, match="depth mismatch"):
         ImageGenerationPipeline(model, vae, text, wrong)
+
+def test_runtime_encoding_identity_is_checked_again_after_pipeline_load():
+    model, vae, text, spec = components()
+    pipeline = ImageGenerationPipeline(model, vae, text, spec)
+    class DriftingText(FakeText):
+        def encode(self, prompts, *, max_length=None):
+            encoded = super().encode(prompts, max_length=max_length)
+            return TextEncoding(
+                encoded.hidden_states, encoded.attention_mask,
+                encoded.encoder_id, "runtime-drift", encoded.context_dim,
+                encoded.tokenizer_id, encoded.tokenizer_revision,
+            )
+    pipeline.text_encoder = DriftingText()
+    with pytest.raises(ValueError, match="runtime text encoding identity"):
+        pipeline.generate(["portrait"], height=32, width=32, steps=1)
