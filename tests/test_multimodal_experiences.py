@@ -7,6 +7,7 @@ from core24k.data.multimodal_experiences import (
 )
 from core24k.models.cognitive_core import NativeCognitiveCore
 from core24k.tokenization import NativeBPETokenizer
+from core24k.training.cognition import train_cognitive_step
 
 
 def examples_and_records(count=6):
@@ -55,6 +56,32 @@ def test_multimodal_loader_batches_visual_features_with_text_targets():
                        for name, value in batch.items() if name.startswith("visual_")},
     )
     assert output.action_logits.shape == (3, ontology.size)
+
+
+def test_raw_rgb_multimodal_loader_reaches_native_trainable_image_branch():
+    examples, _ = examples_and_records(4)
+    records = tuple(VisualFeatureRecord(
+        item.example_id, {"image": torch.rand(3, 16, 16)},
+        item.source, item.license_id, True,
+    ) for item in examples)
+    tokenizer = NativeBPETokenizer.train((item.text for item in examples), vocab_size=280)
+    ontology = ActionOntology("rgb-actions", ("inspect", "act"))
+    loader = build_cognitive_multimodal_dataloader(
+        examples, records, tokenizer, ontology,
+        visual_input_dims={"image": 3}, batch_size=2, shuffle=False,
+    )
+    batch = next(iter(loader))
+    model = NativeCognitiveCore(
+        vocab_size=tokenizer.vocab_size, width=32, depth=1, heads=4,
+        max_sequence_length=64, num_actions=ontology.size,
+        pad_token_id=tokenizer.PAD_ID, visual_input_dims={"image": 3},
+        image_patch_size=8, max_image_patches=4,
+    )
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    before = model.visual_tokenizer.encoders["image"].projection.weight.detach().clone()
+    metrics = train_cognitive_step(model, batch, optimizer)
+    assert metrics["loss"] > 0
+    assert not torch.equal(before, model.visual_tokenizer.encoders["image"].projection.weight.detach())
 
 
 def test_multimodal_dataset_rejects_provenance_mismatch_and_unverified_rights():
