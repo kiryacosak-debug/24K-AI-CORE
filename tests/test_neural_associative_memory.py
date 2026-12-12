@@ -3,6 +3,7 @@ torch = pytest.importorskip("torch")
 
 from core24k.memory.neural import NeuralMemoryEntry, TenantNeuralMemoryStore
 from core24k.models.cognitive_core import NativeCognitiveCore
+from core24k.training.cognition import train_cognitive_step
 
 
 def test_tenant_store_retrieves_only_owned_slots_and_ranks_by_similarity():
@@ -56,6 +57,27 @@ def test_core_reads_associative_memory_and_updates_action_path():
     loss = output.action_logits.sum() + output.value.sum()
     loss.backward()
     assert model.associative_memory.query.weight.grad is not None
+
+
+def test_memory_tensors_participate_in_full_training_step():
+    model = NativeCognitiveCore(
+        vocab_size=32, width=16, depth=1, heads=4, max_sequence_length=32,
+        num_actions=3,
+    )
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 2], [1, 5, 2]]),
+        "attention_mask": torch.ones(2, 3, dtype=torch.bool),
+        "action_targets": torch.tensor([0, 1]),
+        "value_targets": torch.tensor([.2, .8]),
+        "memory_keys": torch.randn(2, 3, 16),
+        "memory_values": torch.randn(2, 3, 16),
+        "memory_mask": torch.tensor([[1, 1, 0], [1, 0, 1]], dtype=torch.bool),
+    }
+    before = model.associative_memory.value.weight.detach().clone()
+    metrics = train_cognitive_step(model, batch, optimizer)
+    assert metrics["loss"] > 0
+    assert not torch.equal(before, model.associative_memory.value.weight.detach())
 
 
 def test_core_rejects_partial_or_invalid_memory_inputs():
