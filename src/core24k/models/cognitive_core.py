@@ -28,6 +28,8 @@ class CognitiveOutput:
     predicted_action_values: Tensor | None = None
     predicted_action_uncertainties: Tensor | None = None
     action_risk_aversion: Tensor | None = None
+    predicted_action_utilities: Tensor | None = None
+    predicted_action_confidences: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -497,6 +499,7 @@ class NativeCognitiveCore(nn.Module):
             + self.action_outcome_context_risk(pooled).squeeze(-1)
         )
         conservative_action_values = predicted_action_values - risk_aversion.unsqueeze(-1) * predicted_action_uncertainties
+        predicted_action_confidences = torch.exp(-predicted_action_uncertainties)
         action_logits = self.action_head(pooled) + torch.sigmoid(self.action_outcome_policy_gate) * conservative_action_values
         return CognitiveOutput(
             token_logits, self.value_head(pooled).squeeze(-1),
@@ -505,5 +508,5 @@ class NativeCognitiveCore(nn.Module):
             image_video_alignment_logits, graph_output.node_embeddings if graph_output is not None else None,
             semantic_memory_attention, decision_context_attention,
             predicted_action_outcomes, predicted_action_values, predicted_action_uncertainties,
-            risk_aversion,
+            risk_aversion, conservative_action_values, predicted_action_confidences,
         )

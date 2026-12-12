@@ -228,3 +228,19 @@ def test_policy_metrics_expose_context_risk_and_risk_adjustment():
     metrics = cognitive_training_loss(model, batch)
     assert 0.0 < metrics["action_risk_aversion_mean"].item() < 0.5
     assert metrics["action_outcome_risk_adjustment_mean"].item() > 0.0
+
+
+def test_policy_exposes_rankable_risk_adjusted_action_forecasts():
+    model = _model()
+    output = model(torch.tensor([[1, 4, 7, 2], [1, 3, 5, 2]]))
+    assert output.predicted_action_utilities is not None
+    assert output.predicted_action_confidences is not None
+    assert output.predicted_action_utilities.shape == (2, 5)
+    assert output.predicted_action_confidences.shape == (2, 5)
+    expected = (
+        output.predicted_action_values
+        - output.action_risk_aversion.unsqueeze(-1) * output.predicted_action_uncertainties
+    )
+    assert torch.allclose(output.predicted_action_utilities, expected)
+    assert torch.all(output.predicted_action_confidences > 0)
+    assert torch.all(output.predicted_action_confidences <= 1)
