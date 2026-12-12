@@ -93,7 +93,8 @@ class CorrectionReplayBuffer:
             # The rejected output remains in the audit record but is not a target.
             text = (
                 f"Question: {item.prompt}\n"
-                f"Correct answer: {item.corrected_output}"
+                f"Previous answer: {item.incorrect_output}\n"
+                f"Verified correction: {item.corrected_output}"
             )
             digest = hashlib.sha256(" ".join(text.split()).encode("utf-8")).hexdigest()
             result.append(TextExample(

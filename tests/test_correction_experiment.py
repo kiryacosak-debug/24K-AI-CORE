@@ -72,7 +72,7 @@ def test_correction_experiment_rejects_empty_replay():
     ])
     with pytest.raises(ValueError, match="verified correction"):
         run_correction_replay_experiment(
-            model, CorrectionReplayBuffer(), NativeBPETokenizer(),
+            model, replay, NativeBPETokenizer(),
             benchmark, device=torch.device("cpu"),
         )
 
@@ -96,6 +96,17 @@ def test_correction_export_does_not_train_on_incorrect_answer():
 
 
 def test_correction_experiment_rejects_non_finite_learning_rate():
+    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    prediction = Prediction("p-nan", "native", "wrong", now, "recall")
+    outcome = PredictionOutcome(
+        "o-nan", "p-nan", "right", now + timedelta(seconds=1),
+        "independent-test", True, "verified-benchmark",
+    )
+    replay = CorrectionReplayBuffer()
+    replay.add(
+        prediction, outcome, prompt="Question?", source="24K original",
+        license_id="24K-OWNED", rights_verified=True,
+    )
     model = NativeCognitiveCore(
         vocab_size=280, width=32, depth=1, heads=4,
         max_sequence_length=128, num_actions=4, pad_token_id=256,
