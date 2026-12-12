@@ -1,0 +1,120 @@
+"""Concrete adapters that expose loaded model pipelines through the Engine contract.
+
+Adapters do not download checkpoints. The deployment supplies compatible,
+already-loaded pipelines, authorized reference resolvers and private asset sinks.
+"""
+from __future__ import annotations
+import re
+from typing import Any, Callable, Mapping, Protocol
+from core24k.contracts import Engine, GenerationRequest, GenerationResult, ModelInfo, TaskType
+
+class ImageAssetSink(Protocol):
+    def store_generated_image(self, image: Any, request: GenerationRequest, model_id: str) -> str: ...
+
+class EditReferenceResolver(Protocol):
+    def resolve_edit_inputs(self, request: GenerationRequest) -> Mapping[str, Any]: ...
+
+class FlowDiTImageEngine:
+    """Engine adapter for the native 24K Flow-DiT image pipeline."""
+    _ALLOWED_EDIT_INPUTS = {
+        "source_images", "edit_mask", "visual_contexts", "visual_masks", "visual_inputs",
+    }
+
+    def __init__(
+        self,
+        info: ModelInfo,
+        pipeline: Any,
+        asset_sink: ImageAssetSink,
+        *,
+        edit_resolver: EditReferenceResolver | None = None,
+    ) -> None:
+        if info.modality.value != "image":
+            raise ValueError("FlowDiT image adapter requires image modality")
+        supported = {TaskType.TEXT_TO_IMAGE, TaskType.IMAGE_EDIT}
+        if not info.tasks or not set(info.tasks).issubset(supported):
+            raise ValueError("FlowDiT image adapter only supports text-to-image and image-edit")
+        if not callable(getattr(pipeline, "generate", None)):
+            raise TypeError("pipeline must expose generate()")
+        if not callable(getattr(asset_sink, "store_generated_image", None)):
+            raise TypeError("asset sink must expose store_generated_image()")
+        if TaskType.IMAGE_EDIT in info.tasks and edit_resolver is None:
+            raise ValueError("image-edit task requires an authorized edit reference resolver")
+        self._info = info
+        self.pipeline = pipeline
+        self.asset_sink = asset_sink
+        self.edit_resolver = edit_resolver
+
+    @property
+    def info(self) -> ModelInfo:
+        return self._info
+
+    def supports(self, task: TaskType) -> bool:
+        return task in self._info.tasks
+
+    def generate(self, request: GenerationRequest) -> GenerationResult:
+        request.validate()
+        if not self.supports(request.task):
+            raise ValueError("engine does not support requested task")
+        kwargs: dict[str, Any] = {}
+        if request.task is TaskType.IMAGE_EDIT:
+            if self.edit_resolver is None:
+                raise RuntimeError("edit resolver is unavailable")
+            resolved = dict(self.edit_resolver.resolve_edit_inputs(request))
+            if set(resolved) - self._ALLOWED_EDIT_INPUTS:
+                raise ValueError("edit resolver returned unsupported pipeline inputs")
+            if "source_images" not in resolved or "edit_mask" not in resolved:
+                raise ValueError("edit resolver must provide source_images and edit_mask")
+            kwargs.update(resolved)
+        steps = request.parameters.get("steps", 30)
+        if isinstance(steps, bool) or not isinstance(steps, int) or not 1 <= steps <= 200:
+            raise ValueError("steps must be an integer between 1 and 200")
+        result = self.pipeline.generate(
+            [request.prompt], height=request.height, width=request.width,
+            steps=steps, seed=request.seed if request.seed is not None else 0,
+            **kwargs,
+        )
+        if getattr(result, "images", None) is None or len(result.images) != 1:
+            raise RuntimeError("image pipeline must return exactly one image")
+        asset_id = self.asset_sink.store_generated_image(result.images[0], request, self.info.model_id)
+        if not isinstance(asset_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,200}", asset_id):
+            raise RuntimeError("asset sink must return an opaque private asset identifier")
+        return GenerationResult(
+            request_id=f"24k-{asset_id[:24]}",
+            model_id=self.info.model_id,
+            status="succeeded",
+            artifacts=(asset_id,),
+            metadata={
+                "width": request.width,
+                "height": request.height,
+                "task": request.task.value,
+                "pipeline": "flow_dit_image",
+            },
+        )
+
+class EngineAdapterFactory:
+    """Explicit architecture-to-adapter registry; no dynamic imports or downloads."""
+    def __init__(self) -> None:
+        self._builders: dict[str, Callable[..., Engine]] = {}
+
+    def register(self, architecture_id: str, builder: Callable[..., Engine]) -> None:
+        key = architecture_id.strip().lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{1,63}", key):
+            raise ValueError("invalid architecture_id")
+        if key in self._builders:
+            raise ValueError("architecture adapter is already registered")
+        if not callable(builder):
+            raise TypeError("adapter builder must be callable")
+        self._builders[key] = builder
+
+    def build(self, architecture_id: str, **components: Any) -> Engine:
+        key = architecture_id.strip().lower()
+        builder = self._builders.get(key)
+        if builder is None:
+            raise LookupError("architecture adapter is not installed")
+        engine = builder(**components)
+        if not callable(getattr(engine, "generate", None)) or not callable(getattr(engine, "supports", None)):
+            raise TypeError("adapter builder did not return an Engine-compatible object")
+        info = engine.info
+        if not isinstance(info, ModelInfo):
+            raise TypeError("adapter engine info must be ModelInfo")
+        return engine
