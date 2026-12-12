@@ -22,12 +22,7 @@ def ingest_verified_plan_experience(
     attention_mask: Tensor | None = None, visual_inputs: Any = None,
     salience: float = 0.8, confidence: float = 1.0, support_count: int = 1,
 ):
-    """Persist a verified success or failure as a correctly labeled experience.
-
-    Positive value target (1.0) requires both goal achievement and exact planned
-    action execution. Verified failures/deviations are valid negative experiences
-    (0.0), never mislabeled as successes. Unverified observations are rejected.
-    """
+    """Persist verified successes and failures with non-ambiguous value labels."""
     if not isinstance(cycle, CognitiveCycle):
         raise TypeError("cycle must be a CognitiveCycle")
     if not isinstance(corpus, CognitiveExperienceCorpus):
@@ -51,10 +46,6 @@ def ingest_verified_plan_experience(
         raise PermissionError("only verified completed plan outcomes can be learned")
     if not outcome.verified or not outcome.provenance:
         raise PermissionError("verified outcome provenance is required")
-    if observation.expected_actions != observation.observed_actions and observation.action_sequence_match:
-        raise PermissionError("observation action-match flag is inconsistent")
-    if observation.action_sequence_match != (observation.observed_actions == observation.expected_actions):
-        raise PermissionError("observation action-match flag is inconsistent")
     if not observation.expected_actions:
         raise ValueError("plan experience must contain at least one planned action")
     if example.action_id != observation.expected_actions[0]:
@@ -66,11 +57,7 @@ def ingest_verified_plan_experience(
     if not example.rights_verified or not example.license_id.strip():
         raise PermissionError("verified usage rights and license are required")
 
-    positive = (
-        assessment.status is FeedbackStatus.MATCH
-        and observation.goal_achieved
-        and observation.action_sequence_match
-    )
+    positive = assessment.status is FeedbackStatus.MATCH
     expected_target = 1.0 if positive else 0.0
     if example.value_target != expected_target:
         raise ValueError(

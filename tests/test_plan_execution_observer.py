@@ -25,18 +25,32 @@ def build_plan():
     return plan, done
 
 
-def test_observer_records_verified_success_even_if_execution_uses_alternative_actions():
+def test_observer_records_verified_success_only_when_goal_and_exact_trace_match():
     plan, goal = build_plan()
     observer = PlanExecutionObserver()
     observer.record_plan("p1", "planner-v1", plan, created_at=NOW)
     observation = observer.observe(
-        "p1", outcome_id="o1", observed_actions=("manual-completion",),
+        "p1", outcome_id="o1", observed_actions=("complete-task",),
         final_state=WorldState(frozenset({proposition_fact(goal)})),
         observed_at=NOW, source="execution-monitor", verified=True, provenance="signed-run-1",
     )
     assert observation.goal_achieved
-    assert not observation.action_sequence_match
+    assert observation.action_sequence_match
     assert observation.assessment.status is FeedbackStatus.MATCH
+
+
+def test_goal_achieved_by_alternative_actions_is_a_verified_mismatch():
+    plan, goal = build_plan()
+    observer = PlanExecutionObserver()
+    observer.record_plan("p1-alt", "planner-v1", plan, created_at=NOW)
+    observation = observer.observe(
+        "p1-alt", outcome_id="o1-alt", observed_actions=("manual-completion",),
+        final_state=WorldState(frozenset({proposition_fact(goal)})),
+        observed_at=NOW, source="execution-monitor", verified=True, provenance="signed-run-alt",
+    )
+    assert observation.goal_achieved
+    assert not observation.action_sequence_match
+    assert observation.assessment.status is FeedbackStatus.MISMATCH
 
 
 def test_observer_records_verified_failure_for_unachieved_goal():
@@ -94,7 +108,7 @@ def test_verified_failed_plan_can_create_explicit_revision_proposal():
     observer.observe(
         "p6", outcome_id="o6", observed_actions=("complete-task",),
         final_state=WorldState(frozenset()), observed_at=NOW,
-        source="signed-monitor", verified=True, provenance="signed-trace-6",
+        source="execution-monitor", verified=True, provenance="signed-trace-6",
     )
     revisions = ReasoningRevisionLedger()
     proposal = observer.propose_revision(
@@ -119,7 +133,7 @@ def test_unverified_or_successful_plan_cannot_create_revision_proposal():
         final_state=WorldState(frozenset({proposition_fact(goal)})),
         observed_at=NOW, source="monitor", verified=True, provenance="signed-7",
     )
-    with pytest.raises(ValueError, match="verified plan-goal mismatch"):
+    with pytest.raises(ValueError, match="verified plan-goal or action-sequence mismatch"):
         observer.propose_revision(
             "p7", ReasoningRevisionLedger(), proposal_id="r7",
             error_kind="execution", diagnosis="x", revised_conclusion="y",
@@ -133,9 +147,24 @@ def test_unverified_or_successful_plan_cannot_create_revision_proposal():
         final_state=WorldState(frozenset()), observed_at=NOW,
         source="unverified-monitor",
     )
-    with pytest.raises(ValueError, match="verified plan-goal mismatch"):
+    with pytest.raises(ValueError, match="verified plan-goal or action-sequence mismatch"):
         observer2.propose_revision(
             "p8", ReasoningRevisionLedger(), proposal_id="r8",
             error_kind="execution", diagnosis="x", revised_conclusion="y",
             created_at=NOW,
         )
+
+
+def test_observation_trace_cannot_be_forged_after_ledger_recording():
+    from dataclasses import replace
+    plan, goal = build_plan()
+    observer = PlanExecutionObserver()
+    observer.record_plan("p9", "planner-v1", plan, created_at=NOW)
+    observation = observer.observe(
+        "p9", outcome_id="o9", observed_actions=("manual-completion",),
+        final_state=WorldState(frozenset({proposition_fact(goal)})),
+        observed_at=NOW, source="monitor", verified=True, provenance="signed-9",
+    )
+    forged = replace(observation, observed_actions=("complete-task",), action_sequence_match=True)
+    with pytest.raises(PermissionError, match="canonical recorded execution trace"):
+        observer.validate_observation(forged)

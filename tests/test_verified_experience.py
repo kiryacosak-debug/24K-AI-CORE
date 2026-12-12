@@ -97,18 +97,15 @@ def test_verified_failure_or_action_deviation_becomes_negative_experience(kwargs
     assert store.load(context=context()).examples() == (negative,)
 
 
-def test_unverified_execution_never_enters_learning(kwargs=None, tmp_path=None):
-    import tempfile
-    from pathlib import Path
-    with tempfile.TemporaryDirectory() as directory:
-        cycle, observation = setup_observation(verified=False)
-        corpus, memory = CognitiveExperienceCorpus(), FakeDurableMemory()
-        store = SQLiteCognitiveExperienceStore(Path(directory) / "experiences.sqlite3")
-        with pytest.raises(PermissionError):
-            ingest(cycle, observation, corpus, memory, experience_store=store)
-        assert memory.calls == []
-        assert corpus.examples() == ()
-        assert store.count(context=context()) == 0
+def test_unverified_execution_never_enters_learning(tmp_path):
+    cycle, observation = setup_observation(verified=False)
+    corpus, memory = CognitiveExperienceCorpus(), FakeDurableMemory()
+    store = SQLiteCognitiveExperienceStore(tmp_path / "experiences.sqlite3")
+    with pytest.raises(PermissionError):
+        ingest(cycle, observation, corpus, memory, experience_store=store)
+    assert memory.calls == []
+    assert corpus.examples() == ()
+    assert store.count(context=context()) == 0
 
 
 def test_forged_plan_or_outcome_reference_is_rejected():
@@ -119,6 +116,9 @@ def test_forged_plan_or_outcome_reference_is_rejected():
         ingest(cycle, forged, CognitiveExperienceCorpus(), FakeDurableMemory())
     forged = replace(observation, outcome_id="other-outcome")
     with pytest.raises(PermissionError, match="canonical ledger outcome"):
+        ingest(cycle, forged, CognitiveExperienceCorpus(), FakeDurableMemory())
+    forged = replace(observation, observed_actions=("manual",), action_sequence_match=False)
+    with pytest.raises(PermissionError, match="canonical recorded execution trace"):
         ingest(cycle, forged, CognitiveExperienceCorpus(), FakeDurableMemory())
 
 

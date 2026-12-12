@@ -1,8 +1,8 @@
 """Observed plan execution feedback; records outcomes without executing actions.
 
 A planner proposes a sequence. This observer compares an externally supplied
-execution trace and final symbolic state with the requested goal, then records
-a verified or unverified outcome in the append-only LearningLedger.
+execution trace and final symbolic state with both the requested goal and the
+planned action sequence, then records a verified or unverified outcome.
 """
 from __future__ import annotations
 
@@ -35,6 +35,13 @@ class PlanExecutionObserver:
         self.ledger = ledger if ledger is not None else LearningLedger()
         self._plans: dict[str, tuple[GroundedPlan, str]] = {}
 
+    @staticmethod
+    def _goal_ids(plan: GroundedPlan) -> list[str]:
+        return [
+            item.subject + "/" + item.attribute + "/" + item.value
+            for item in plan.requested_goals
+        ]
+
     def record_plan(self, plan_id: str, strategy_id: str, plan: GroundedPlan, *,
                     created_at: datetime, context_ref: str | None = None) -> Prediction:
         for name, value in (("plan_id", plan_id), ("strategy_id", strategy_id)):
@@ -45,8 +52,7 @@ class PlanExecutionObserver:
         if plan_id in self._plans:
             raise ValueError(f"duplicate plan_id: {plan_id}")
         expected = json.dumps(
-            {"goal": [item.subject + "/" + item.attribute + "/" + item.value for item in plan.requested_goals],
-             "achieved": True},
+            {"goal": self._goal_ids(plan), "actions": list(plan.plan.actions), "achieved": True},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"),
         )
         prediction = Prediction(plan_id, strategy_id, expected, created_at, context_ref)
@@ -72,8 +78,7 @@ class PlanExecutionObserver:
         )
         achieved = final_state.satisfies(goal_facts)
         observed = json.dumps(
-            {"goal": [item.subject + "/" + item.attribute + "/" + item.value for item in plan.requested_goals],
-             "achieved": achieved},
+            {"goal": self._goal_ids(plan), "actions": list(observed_actions), "achieved": achieved},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"),
         )
         outcome = PredictionOutcome(
@@ -90,12 +95,7 @@ class PlanExecutionObserver:
         )
 
     def validate_observation(self, observation: PlanObservation) -> FeedbackAssessment:
-        """Reconcile a supplied observation with this observer's canonical plan and ledger.
-
-        PlanObservation is a public immutable data object, not a proof token.
-        This check prevents callers from fabricating plan IDs, action traces,
-        or outcome IDs and presenting them as observed execution.
-        """
+        """Reconcile the observation with this observer's canonical plan and ledger."""
         if not isinstance(observation, PlanObservation):
             raise TypeError("observation must be a PlanObservation")
         stored = self._plans.get(observation.prediction_id)
@@ -107,27 +107,20 @@ class PlanExecutionObserver:
         assessment = self.ledger.assess(observation.prediction_id)
         if assessment.outcome is None or assessment.outcome.outcome_id != observation.outcome_id:
             raise PermissionError("observation outcome does not match the canonical ledger outcome")
-        canonical = self.observe_state_from_assessment(observation, plan, assessment)
-        if observation.goal_achieved != canonical:
-            raise PermissionError("observation goal result differs from the canonical outcome")
+        try:
+            payload = json.loads(assessment.outcome.observed_outcome)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            raise PermissionError("canonical outcome payload is malformed") from None
+        expected_payload = {
+            "goal": self._goal_ids(plan),
+            "actions": list(observation.observed_actions),
+            "achieved": observation.goal_achieved,
+        }
+        if payload != expected_payload:
+            raise PermissionError("observation differs from the canonical recorded execution trace")
         if observation.action_sequence_match != (observation.observed_actions == plan.plan.actions):
             raise PermissionError("observation action-match flag is inconsistent")
         return assessment
-
-    @staticmethod
-    def observe_state_from_assessment(observation: PlanObservation, plan: GroundedPlan,
-                                      assessment: FeedbackAssessment) -> bool:
-        # The canonical outcome string is produced by observe() from the final
-        # state and the recorded requested goals; parse only that exact schema.
-        try:
-            payload = json.loads(assessment.outcome.observed_outcome)
-            expected_goal = [
-                item.subject + "/" + item.attribute + "/" + item.value
-                for item in plan.requested_goals
-            ]
-            return payload == {"achieved": bool(payload["achieved"]), "goal": expected_goal} and payload["achieved"] is True
-        except (TypeError, KeyError, ValueError, json.JSONDecodeError):
-            raise PermissionError("canonical outcome payload is malformed") from None
 
     def propose_revision(self, plan_id: str, revisions, *, proposal_id: str, error_kind,
                         diagnosis: str, revised_conclusion: str, created_at: datetime,
@@ -138,7 +131,7 @@ class PlanExecutionObserver:
             raise TypeError("revisions must be a ReasoningRevisionLedger")
         assessment = self.ledger.assess(plan_id)
         if assessment.status.value != "mismatch" or assessment.outcome is None:
-            raise ValueError("revision requires a verified plan-goal mismatch")
+            raise ValueError("revision requires a verified plan-goal or action-sequence mismatch")
         if not assessment.outcome.verified or not assessment.outcome.provenance:
             raise ValueError("revision requires a verified outcome with provenance")
         if not isinstance(supporting_evidence_ids, tuple):
