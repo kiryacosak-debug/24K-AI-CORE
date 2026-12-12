@@ -24,4 +24,4 @@ def test_neural_scores_enter_grounded_plan_and_plan_is_recorded():
  result=a.reason('task ready',known_propositions=(ready,done),goals=(done,),actions=(finish,wait),plan_id='p1',strategy_id='agent',created_at=NOW)
  assert result.plan.plan.reached_goal and result.selected_action_id=='finish'
  assert abs(sum(v for _,v in result.action_probabilities)-1)<1e-5
- assert c.learning_ledger.plan('p1') is not None
+ assert any(p.prediction_id == 'p1' for p in c.learning_ledger.predictions())
