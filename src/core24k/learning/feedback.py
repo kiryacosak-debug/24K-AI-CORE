@@ -60,7 +60,7 @@ class StrategyPerformance:
         return None if self.verified_count==0 else self.matches/self.verified_count
 
 class LearningLedger:
-    """Append-only ledger. Performance queries are isolated to an exact context."""
+    """Append-only ledger. An explicit context filters to an exact match; omitted context aggregates all contexts."""
     def __init__(self):
         self._predictions={}
         self._outcomes={}
@@ -91,7 +91,8 @@ class LearningLedger:
             raise ValueError("context_ref must be a non-empty string or None")
         matches=mismatches=0
         for prediction in self._predictions.values():
-            if prediction.strategy_id!=strategy_id or prediction.context_ref!=context_ref: continue
+            if prediction.strategy_id!=strategy_id: continue
+            if context_ref is not None and prediction.context_ref!=context_ref: continue
             status=self.assess(prediction.prediction_id).status
             if status is FeedbackStatus.MATCH: matches+=1
             elif status is FeedbackStatus.MISMATCH: mismatches+=1

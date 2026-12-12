@@ -1,9 +1,8 @@
 # Context-Conditioned Learning Guidance
 
 Predictions may carry an optional stable `context_ref`. The ledger computes
-verified strategy performance only within an exact context match. A query for
-one context never falls back to global or other-context history. A contextless
-query sees only contextless predictions.
+verified strategy performance only within an exact context match. An explicit context query uses only that exact context and never falls back to
+global or other-context history. A query without a context aggregates all contexts.
 
 `LearningGuidedPlanner.plan(..., context_ref=...)` uses isolated statistics
 to order equal-depth planner branches. The minimum verified sample threshold

@@ -39,7 +39,7 @@ def test_context_history_isolated_and_no_global_fallback():
     assert a.result.actions==("a_unproven","finish_bad")
     assert b.result.actions==("a_unproven","finish_bad")
     assert dict(a.evidence_counts)["z_reliable"]==0 and dict(b.evidence_counts)["z_reliable"]==4
-    assert l.performance("z_reliable").verified_count==4
+    assert l.performance("z_reliable").verified_count==8
     assert l.performance("z_reliable",context_ref="ctx-a").verified_count==0
 
 def test_context_validation():
