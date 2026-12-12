@@ -1,6 +1,7 @@
 """Integrated evidence-to-decision-to-feedback cognitive cycle."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Iterable, Mapping, Any
 
@@ -17,6 +18,16 @@ from core24k.learning.induction import (
     observations_from_episodes,
 )
 from core24k.learning.planner_guidance import LearningGuidedPlanner
+
+
+@dataclass(frozen=True)
+class NativeExperimentSelection:
+    """Evidence-backed next-step decision; selection never executes or activates."""
+    recommendation: Any
+    allowed: bool
+    reason: str
+    learning_guidance_action: str | None
+    requires_human_approval: bool = True
 
 
 class CognitiveCycle:
@@ -220,11 +231,64 @@ class CognitiveCycle:
         )
 
 
+    def select_next_native_experiment(
+        self, *, context: Any, model_id: str, benchmark_sha256: str,
+        current_parameters: Mapping[str, Any],
+        learning_guidance: Any | None = None,
+        minimum_samples: int = 3,
+    ) -> NativeExperimentSelection:
+        """Combine persistent cycle guidance with matched causal evidence.
+
+        Regressions and already-registered candidates take priority over another
+        experiment. Only a repeated, benchmark-matched causal recommendation can
+        pass this selector. It never trains, promotes, or activates a candidate.
+        """
+        recommendation = self.recommend_causal_experiment(
+            context=context, model_id=model_id,
+            benchmark_sha256=benchmark_sha256,
+            current_parameters=current_parameters,
+            minimum_samples=minimum_samples,
+        )
+        action = (
+            getattr(learning_guidance, "action", None)
+            if learning_guidance is not None else None
+        )
+        blocked = {
+            "retain_active_and_investigate":
+                "The latest learning cycle was rejected; investigate it before another experiment.",
+            "pause_and_review_regressions":
+                "Regressions outnumber improvements on this benchmark; pause new experiments.",
+            "submit_registered_candidate_for_review":
+                "A registered candidate already awaits review; evaluate it before creating another.",
+        }
+        if action in blocked:
+            return NativeExperimentSelection(
+                recommendation, False, blocked[action], action, True,
+            )
+        if action is not None and action not in {
+            "collect_more_evidence", "retain_active_and_collect_evidence",
+        }:
+            return NativeExperimentSelection(
+                recommendation, False,
+                "Unknown learning guidance; fail closed and retain the active model.",
+                action, True,
+            )
+        if recommendation.proposed_parameters is None:
+            return NativeExperimentSelection(
+                recommendation, False, recommendation.recommendation, action, True,
+            )
+        return NativeExperimentSelection(
+            recommendation, True,
+            "Repeated matched causal evidence supports one isolated candidate experiment. "
+            "Explicit human approval and held-out evaluation remain mandatory.",
+            action, True,
+        )
+
     def execute_recommended_native_experiment(
         self, *, context: Any, model_id: str, cycle_id: str,
         active_model: Any, corpus: Any, ontology: Any, device: Any,
         current_config: Any, approved: bool, minimum_samples: int = 3,
-        promotion_policy: Any = None,
+        promotion_policy: Any = None, learning_guidance: Any | None = None,
     ):
         """Close the causal-learning loop through isolated native training.
 
@@ -249,13 +313,15 @@ class CognitiveCycle:
         benchmark_sha256 = examples_fingerprint(
             corpus.split(seed=current_config.split_seed)["test"]
         )
-        recommendation = self.recommend_causal_experiment(
+        selection = self.select_next_native_experiment(
             context=context, model_id=model_id,
             benchmark_sha256=benchmark_sha256,
             current_parameters=asdict(current_config),
+            learning_guidance=learning_guidance,
             minimum_samples=minimum_samples,
         )
-        if recommendation.proposed_parameters is None:
+        recommendation = selection.recommendation
+        if not selection.allowed:
             return recommendation, None
 
         evidence = recommendation.evidence
