@@ -7,6 +7,7 @@ from core24k.training.causal_memory import (
     intervention_fingerprint,
     make_intervention_record,
     summarize_precedents,
+    propose_controlled_experiment,
 )
 
 
@@ -106,3 +107,61 @@ def test_invalid_parameters_and_metrics_are_rejected():
             baseline_sha256="b" * 64, candidate_sha256="c" * 64,
             outcome="improved", action_accuracy_delta=float("inf"),
         )
+
+
+def test_controlled_proposal_requires_repeated_success_and_changes_one_parameter():
+    memory = InMemoryCausalLearningMemory()
+    baseline = {"epochs": 3, "learning_rate": 0.001, "replay": 16}
+    candidate = {"epochs": 4, "learning_rate": 0.001, "replay": 16}
+    for cycle, delta in (("cycle-a", 0.04), ("cycle-b", 0.06)):
+        memory.append(make_intervention_record(
+            context=context(), model_id="native-core", cycle_id=cycle,
+            benchmark_sha256="a" * 64, intervention_parameters=candidate,
+            baseline_sha256="b" * 64, candidate_sha256="c" * 64,
+            outcome="improved", action_accuracy_delta=delta,
+        ), context=context())
+    proposal = propose_controlled_experiment(
+        baseline, memory.for_benchmark(
+            context=context(), model_id="native-core", benchmark_sha256="a" * 64,
+        ),
+    )
+    assert proposal.proposed_parameters == candidate
+    assert proposal.changed_parameter == "epochs"
+    assert proposal.matching_cycles == 2
+    assert proposal.improved == 2
+    assert proposal.requires_human_approval is True
+
+
+def test_controlled_proposal_rejects_mixed_outcomes_or_multiple_parameter_changes():
+    baseline = {"epochs": 3, "learning_rate": 0.001}
+    records = tuple(make_intervention_record(
+        context=context(), model_id="native-core", cycle_id=f"cycle-{i}",
+        benchmark_sha256="a" * 64,
+        intervention_parameters={"epochs": 4, "learning_rate": 0.002},
+        baseline_sha256="b" * 64, candidate_sha256="c" * 64,
+        outcome=outcome, action_accuracy_delta=delta,
+    ) for i, (outcome, delta) in enumerate((
+        ("improved", 0.1), ("improved", 0.1), ("regression", -0.02),
+    )))
+    proposal = propose_controlled_experiment(baseline, records)
+    assert proposal.proposed_parameters is None
+    assert proposal.requires_human_approval is True
+
+
+def test_controlled_proposal_is_deterministic_and_does_not_infer_across_benchmarks():
+    memory = InMemoryCausalLearningMemory()
+    for i in range(2):
+        memory.append(make_intervention_record(
+            context=context(), model_id="native-core", cycle_id=f"cycle-{i}",
+            benchmark_sha256="d" * 64,
+            intervention_parameters={"epochs": 5, "learning_rate": 0.001},
+            baseline_sha256="b" * 64, candidate_sha256="c" * 64,
+            outcome="improved", action_accuracy_delta=0.1,
+        ), context=context())
+    records = memory.for_benchmark(
+        context=context(), model_id="native-core", benchmark_sha256="a" * 64,
+    )
+    proposal = propose_controlled_experiment(
+        {"epochs": 3, "learning_rate": 0.001}, records,
+    )
+    assert proposal.proposed_parameters is None

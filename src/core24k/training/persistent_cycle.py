@@ -35,7 +35,8 @@ from .regression_diagnostics import (
 )
 from .causal_memory import (
     CausalLearningMemory, InterventionPrecedent, intervention_fingerprint,
-    make_intervention_record, summarize_precedents,
+    make_intervention_record, summarize_precedents, propose_controlled_experiment,
+    ControlledExperimentProposal,
 )
 
 
@@ -51,6 +52,7 @@ class PersistentLearningCycleResult:
     longitudinal_comparison: LongitudinalComparison | None = None
     regression_diagnosis: RegressionDiagnosis | None = None
     prior_intervention_precedent: InterventionPrecedent | None = None
+    next_experiment_proposal: ControlledExperimentProposal | None = None
 
 
 def run_persistent_learning_cycle(
@@ -110,6 +112,12 @@ def run_persistent_learning_cycle(
             intervention_sha256=intervention_sha256,
         )
         prior_intervention_precedent = summarize_precedents(prior_records)
+        benchmark_records = causal_memory.for_benchmark(
+            context=context, model_id=model_id, benchmark_sha256=benchmark_sha256,
+        )
+        next_experiment_proposal = propose_controlled_experiment(
+            intervention_parameters, benchmark_records,
+        )
     if history and history[-1].dataset_sha256 == dataset_sha256:
         return PersistentLearningCycleResult(
             corpus_examples=corpus_examples,
@@ -238,4 +246,5 @@ def run_persistent_learning_cycle(
         longitudinal_comparison=comparison,
         regression_diagnosis=diagnosis,
         prior_intervention_precedent=prior_intervention_precedent,
+        next_experiment_proposal=next_experiment_proposal,
     )

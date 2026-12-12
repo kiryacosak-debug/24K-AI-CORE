@@ -82,6 +82,8 @@ class CausalLearningMemory(Protocol):
     def append(self, record: LearningInterventionRecord, *, context: PrincipalContext) -> None: ...
     def similar(self, *, context: PrincipalContext, model_id: str,
                 benchmark_sha256: str, intervention_sha256: str) -> tuple[LearningInterventionRecord, ...]: ...
+    def for_benchmark(self, *, context: PrincipalContext, model_id: str,
+                      benchmark_sha256: str) -> tuple[LearningInterventionRecord, ...]: ...
 
 
 def make_intervention_record(
@@ -152,6 +154,73 @@ def summarize_precedents(records: tuple[LearningInterventionRecord, ...]) -> Int
     return InterventionPrecedent(len(records), improved, regressed, stable, mean, interpretation)
 
 
+@dataclass(frozen=True)
+class ControlledExperimentProposal:
+    proposed_parameters: Mapping[str, Any] | None
+    changed_parameter: str | None
+    matching_cycles: int
+    improved: int
+    regressed: int
+    mean_action_accuracy_delta: float | None
+    requires_human_approval: bool
+    recommendation: str
+
+
+def propose_controlled_experiment(
+    current_parameters: Mapping[str, Any],
+    records: tuple[LearningInterventionRecord, ...],
+    *,
+    minimum_repeated_improvements: int = 2,
+) -> ControlledExperimentProposal:
+    """Suggest one previously tested, single-variable change; never applies it."""
+    if not isinstance(current_parameters, Mapping) or not current_parameters:
+        raise ValueError("current parameters must be a non-empty mapping")
+    if type(minimum_repeated_improvements) is not int or minimum_repeated_improvements < 2:
+        raise ValueError("minimum repeated improvements must be at least two")
+    current = _canonical(current_parameters)
+    grouped: dict[str, list[LearningInterventionRecord]] = {}
+    for record in records:
+        if record.outcome not in {"improved", "regression", "stable"}:
+            continue
+        if intervention_fingerprint(record.intervention_parameters) == intervention_fingerprint(current):
+            continue
+        grouped.setdefault(record.intervention_sha256, []).append(record)
+
+    candidates = []
+    for fingerprint, items in grouped.items():
+        parameters = _canonical(items[0].intervention_parameters)
+        if any(_canonical(item.intervention_parameters) != parameters for item in items):
+            continue
+        changed = [key for key in set(current) | set(parameters) if current.get(key) != parameters.get(key)]
+        if len(changed) != 1:
+            continue
+        improved = sum(item.outcome == "improved" for item in items)
+        regressed = sum(item.outcome == "regression" for item in items)
+        deltas = [item.action_accuracy_delta for item in items if item.action_accuracy_delta is not None]
+        mean_delta = sum(deltas) / len(deltas) if deltas else None
+        if improved < minimum_repeated_improvements or regressed or mean_delta is None or mean_delta <= 0:
+            continue
+        candidates.append((improved, mean_delta, fingerprint, parameters, changed[0], items))
+
+    if not candidates:
+        return ControlledExperimentProposal(
+            None, None, 0, 0, 0, None, True,
+            "Insufficient repeated, benchmark-matched evidence for a safe single-variable proposal.",
+        )
+    candidates.sort(key=lambda item: (-item[0], -item[1], item[2]))
+    improved, mean_delta, _, parameters, changed_key, items = candidates[0]
+    return ControlledExperimentProposal(
+        proposed_parameters=parameters, changed_parameter=changed_key,
+        matching_cycles=len(items), improved=improved, regressed=0,
+        mean_action_accuracy_delta=mean_delta, requires_human_approval=True,
+        recommendation=(
+            "Consider testing this single-variable change in an isolated candidate. "
+            "Repeat the same benchmark evaluation; do not activate automatically. "
+            "Repeated association is not proof of causation."
+        ),
+    )
+
+
 class InMemoryCausalLearningMemory:
     """Tenant-isolated deterministic adapter for tests and local development."""
     def __init__(self) -> None:
@@ -171,6 +240,21 @@ class InMemoryCausalLearningMemory:
             ):
                 raise ValueError("intervention event or cycle already exists")
             self._records[key] = record
+
+
+    def for_benchmark(self, *, context: PrincipalContext, model_id: str,
+                      benchmark_sha256: str) -> tuple[LearningInterventionRecord, ...]:
+        if not isinstance(context, PrincipalContext):
+            raise TypeError("authenticated PrincipalContext is required")
+        if not _ID.fullmatch(model_id) or not _HEX.fullmatch(benchmark_sha256):
+            raise ValueError("model_id or benchmark fingerprint is invalid")
+        with self._lock:
+            return tuple(sorted(
+                (record for (tenant, _), record in self._records.items()
+                 if tenant == context.tenant.tenant_id and record.model_id == model_id
+                 and record.benchmark_sha256 == benchmark_sha256),
+                key=lambda item: (item.created_at, item.event_id),
+            ))
 
     def similar(self, *, context: PrincipalContext, model_id: str,
                 benchmark_sha256: str, intervention_sha256: str) -> tuple[LearningInterventionRecord, ...]:
@@ -221,6 +305,42 @@ class PostgresCausalLearningMemory:
                          record.replay_examples, record.created_by,
                          datetime.fromisoformat(record.created_at)),
                     )
+
+
+    def for_benchmark(self, *, context: PrincipalContext, model_id: str,
+                      benchmark_sha256: str) -> tuple[LearningInterventionRecord, ...]:
+        if not isinstance(context, PrincipalContext):
+            raise TypeError("authenticated PrincipalContext is required")
+        if not _ID.fullmatch(model_id) or not _HEX.fullmatch(benchmark_sha256):
+            raise ValueError("model_id or benchmark fingerprint is invalid")
+        with self._connection_factory() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT set_config('app.tenant_id', %s, true)", (context.tenant.tenant_id,))
+                    cursor.execute(
+                        """SELECT event_id, tenant_id, model_id, cycle_id, benchmark_sha256,
+                        intervention_sha256, intervention_parameters, baseline_sha256,
+                        candidate_sha256, outcome, action_accuracy_delta, value_mae_delta,
+                        value_rmse_delta, action_deltas, new_examples, replay_examples,
+                        created_by, created_at
+                        FROM core_learning_intervention_memory
+                        WHERE tenant_id=%s AND model_id=%s AND benchmark_sha256=%s
+                        ORDER BY created_at, event_id""",
+                        (context.tenant.tenant_id, model_id, benchmark_sha256),
+                    )
+                    rows = cursor.fetchall()
+        def decode(value):
+            return value if isinstance(value, dict) else json.loads(value)
+        return tuple(LearningInterventionRecord(
+            event_id=str(row[0]), tenant_id=str(row[1]), model_id=str(row[2]),
+            cycle_id=str(row[3]), benchmark_sha256=str(row[4]).strip(),
+            intervention_sha256=str(row[5]).strip(), intervention_parameters=decode(row[6]),
+            baseline_sha256=str(row[7]).strip(), candidate_sha256=str(row[8]).strip(),
+            outcome=str(row[9]), action_accuracy_delta=row[10], value_mae_delta=row[11],
+            value_rmse_delta=row[12], action_deltas=decode(row[13]),
+            new_examples=int(row[14]), replay_examples=int(row[15]),
+            created_by=str(row[16]), created_at=row[17].isoformat(),
+        ) for row in rows)
 
     def similar(self, *, context: PrincipalContext, model_id: str,
                 benchmark_sha256: str, intervention_sha256: str) -> tuple[LearningInterventionRecord, ...]:
