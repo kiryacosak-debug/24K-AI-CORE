@@ -10,7 +10,7 @@ from ..models.cognitive_core import NativeCognitiveCore
 
 def adaptive_video_transition_loss(
     predicted: Tensor, observed: Tensor, *,
-    minimum_weight: float = 0.5, maximum_weight: float = 2.0,
+    minimum_weight: float = 0.25, maximum_weight: float = 2.0,
 ) -> tuple[Tensor, Tensor, Tensor]:
     """Prioritize difficult clip transitions without allowing unbounded weights.
 
@@ -33,7 +33,6 @@ def adaptive_video_transition_loss(
     per_example = F.smooth_l1_loss(predicted, observed.detach(), reduction="none").mean(dim=(1, 2))
     relative = per_example.detach() / per_example.detach().mean().clamp_min(1e-8)
     weights = relative.clamp(min=minimum_weight, max=maximum_weight)
-    weights = weights / weights.mean().clamp_min(1e-8)
     loss = (per_example * weights).mean()
     return loss, weights.detach(), per_example.detach()
 
