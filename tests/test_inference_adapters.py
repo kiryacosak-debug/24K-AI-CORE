@@ -170,3 +170,39 @@ def test_verified_factory_rejects_non_native_architecture_before_loading():
             autoencoder=object(), text_encoder=object(),
             compatibility=compatibility, asset_sink=Sink(),
         )
+
+
+class VisualResolver:
+    def __init__(self): self.requests=[]
+    def resolve_visual_inputs(self,request):
+        self.requests.append(request)
+        return {"visual_inputs":{"pose":"pose_tensor","identity":"face_tensor"}}
+
+def test_pose_and_face_references_are_resolved_and_forwarded():
+    pipeline=Pipeline()
+    resolver=VisualResolver()
+    engine=FlowDiTImageEngine(info(),pipeline,Sink(),visual_reference_resolver=resolver)
+    request=GenerationRequest(
+        TaskType.TEXT_TO_IMAGE,"portrait",pose_reference_id="pose_ref123",
+        face_reference_id="face_ref123",width=512,height=512,
+    )
+    engine.generate(request)
+    assert resolver.requests == [request]
+    assert pipeline.calls[0][1]["visual_inputs"] == {"pose":"pose_tensor","identity":"face_tensor"}
+
+def test_visual_references_fail_closed_without_resolver():
+    engine=FlowDiTImageEngine(info(),Pipeline(),Sink())
+    request=GenerationRequest(TaskType.TEXT_TO_IMAGE,"portrait",face_reference_id="face_ref123")
+    with pytest.raises(ValueError,match="visual reference resolver"):
+        engine.generate(request)
+
+def test_image_edit_requires_source_reference():
+    engine=FlowDiTImageEngine(info((TaskType.IMAGE_EDIT,)),Pipeline(),Sink(),edit_resolver=Resolver())
+    with pytest.raises(ValueError,match="source reference"):
+        engine.generate(GenerationRequest(TaskType.IMAGE_EDIT,"change coat"))
+
+def test_generic_image_reference_fails_closed_without_resolver():
+    engine=FlowDiTImageEngine(info(),Pipeline(),Sink())
+    request=GenerationRequest(TaskType.TEXT_TO_IMAGE,"portrait",reference_ids=("asset_ref123",))
+    with pytest.raises(ValueError,match="visual reference resolver"):
+        engine.generate(request)

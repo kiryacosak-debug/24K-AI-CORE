@@ -14,11 +14,15 @@ class ImageAssetSink(Protocol):
 class EditReferenceResolver(Protocol):
     def resolve_edit_inputs(self, request: GenerationRequest) -> Mapping[str, Any]: ...
 
+class VisualReferenceResolver(Protocol):
+    def resolve_visual_inputs(self, request: GenerationRequest) -> Mapping[str, Any]: ...
+
 class FlowDiTImageEngine:
     """Engine adapter for the native 24K Flow-DiT image pipeline."""
     _ALLOWED_EDIT_INPUTS = {
         "source_images", "edit_mask", "visual_contexts", "visual_masks", "visual_inputs",
     }
+    _ALLOWED_VISUAL_INPUTS = {"visual_contexts", "visual_masks", "visual_inputs"}
 
     def __init__(
         self,
@@ -27,6 +31,7 @@ class FlowDiTImageEngine:
         asset_sink: ImageAssetSink,
         *,
         edit_resolver: EditReferenceResolver | None = None,
+        visual_reference_resolver: VisualReferenceResolver | None = None,
     ) -> None:
         if info.modality.value != "image":
             raise ValueError("FlowDiT image adapter requires image modality")
@@ -43,6 +48,7 @@ class FlowDiTImageEngine:
         self.pipeline = pipeline
         self.asset_sink = asset_sink
         self.edit_resolver = edit_resolver
+        self.visual_reference_resolver = visual_reference_resolver
 
     @property
     def info(self) -> ModelInfo:
@@ -62,7 +68,10 @@ class FlowDiTImageEngine:
         if request.negative_prompt.strip():
             raise ValueError("native FlowDiT pipeline does not implement negative-prompt conditioning")
         kwargs: dict[str, Any] = {}
+        has_visual_refs = bool(request.reference_ids or request.pose_reference_id or request.face_reference_id)
         if request.task is TaskType.IMAGE_EDIT:
+            if not request.reference_ids:
+                raise ValueError("image-edit requires at least one authorized source reference")
             if self.edit_resolver is None:
                 raise RuntimeError("edit resolver is unavailable")
             resolved = dict(self.edit_resolver.resolve_edit_inputs(request))
@@ -71,6 +80,13 @@ class FlowDiTImageEngine:
             if "source_images" not in resolved or "edit_mask" not in resolved:
                 raise ValueError("edit resolver must provide source_images and edit_mask")
             kwargs.update(resolved)
+        elif has_visual_refs:
+            if self.visual_reference_resolver is None:
+                raise ValueError("image references require an authorized visual reference resolver")
+            visual = dict(self.visual_reference_resolver.resolve_visual_inputs(request))
+            if not visual or set(visual) - self._ALLOWED_VISUAL_INPUTS:
+                raise ValueError("visual reference resolver returned invalid inputs")
+            kwargs.update(visual)
         steps = request.parameters.get("steps", 30)
         if isinstance(steps, bool) or not isinstance(steps, int) or not 1 <= steps <= 200:
             raise ValueError("steps must be an integer between 1 and 200")
@@ -136,6 +152,7 @@ class EngineAdapterFactory:
             compatibility: Any,
             asset_sink: ImageAssetSink,
             edit_resolver: EditReferenceResolver | None = None,
+            visual_reference_resolver: VisualReferenceResolver | None = None,
         ) -> Engine:
             from core24k.pipeline.image import ImageGenerationPipeline
 
@@ -143,7 +160,8 @@ class EngineAdapterFactory:
                 model, autoencoder, text_encoder, compatibility
             )
             return FlowDiTImageEngine(
-                info, pipeline, asset_sink, edit_resolver=edit_resolver
+                info, pipeline, asset_sink, edit_resolver=edit_resolver,
+                visual_reference_resolver=visual_reference_resolver,
             )
 
         self.register("24k-flow-dit", build_native)
@@ -161,6 +179,7 @@ class EngineAdapterFactory:
         compatibility: Any,
         asset_sink: ImageAssetSink,
         edit_resolver: EditReferenceResolver | None = None,
+        visual_reference_resolver: VisualReferenceResolver | None = None,
         loader: Any = None,
         enabled: bool = True,
     ) -> tuple[Any, Any]:
@@ -190,6 +209,7 @@ class EngineAdapterFactory:
             compatibility=compatibility,
             asset_sink=asset_sink,
             edit_resolver=edit_resolver,
+            visual_reference_resolver=visual_reference_resolver,
         )
         validate_engine_pipeline_binding(
             engine,
