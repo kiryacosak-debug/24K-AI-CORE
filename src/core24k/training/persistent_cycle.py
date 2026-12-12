@@ -6,6 +6,7 @@ Activation remains a separate compare-and-swap operation after review.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from typing import Any
 
 import torch
@@ -36,6 +37,8 @@ class PersistentLearningCycleResult:
     registered_version: CognitiveModelVersion | None
     cycle_record: LearningCycleRecord | None
     skipped_unchanged_dataset: bool = False
+    incremental_new_examples: int = 0
+    replay_examples: int = 0
 
 
 def run_persistent_learning_cycle(
@@ -87,9 +90,34 @@ def run_persistent_learning_cycle(
             skipped_unchanged_dataset=True,
         )
 
+    training_example_ids = None
+    incremental_new_examples = 0
+    replay_examples = 0
+    if history and history[-1].example_ids:
+        previous_ids = set(history[-1].example_ids)
+        current_ids = {item.example_id for item in corpus.examples()}
+        new_ids = current_ids - previous_ids
+        split = corpus.split(seed=config.split_seed)
+        train_ids = {item.example_id for item in split["train"]}
+        new_train_ids = new_ids & train_ids
+        if not new_train_ids:
+            raise ValueError(
+                "new experiences contain no examples in the deterministic training split; "
+                "add more independent experience groups before training"
+            )
+        old_train_ids = train_ids & previous_ids
+        replay_ids = frozenset(sorted(
+            old_train_ids,
+            key=lambda item: hashlib.sha256(f"24k-replay-v1:{item}".encode("utf-8")).hexdigest(),
+        )[:config.replay_examples])
+        training_example_ids = frozenset(new_train_ids | set(replay_ids))
+        incremental_new_examples = len(new_train_ids)
+        replay_examples = len(replay_ids)
+
     learning = learn_and_promote(
         active_model, corpus, ontology=ontology, device=device,
         config=config, promotion_policy=promotion_policy,
+        training_example_ids=training_example_ids,
     )
     registered = None
     if learning.promotion.promoted:
@@ -108,4 +136,6 @@ def run_persistent_learning_cycle(
         learning=learning,
         registered_version=registered,
         cycle_record=record,
+        incremental_new_examples=incremental_new_examples,
+        replay_examples=replay_examples,
     )

@@ -22,6 +22,7 @@ class LearningCycleRecord:
     model_id: str
     candidate_version: str
     dataset_sha256: str
+    example_ids: tuple[str, ...]
     examples: int
     status: str
     baseline_sha256: str
@@ -89,7 +90,9 @@ def make_learning_cycle_record(
     return LearningCycleRecord(
         cycle_id=str(uuid4()), tenant_id=context.tenant.tenant_id,
         model_id=model_id, candidate_version=candidate_version,
-        dataset_sha256=corpus_fingerprint(corpus), examples=examples,
+        dataset_sha256=corpus_fingerprint(corpus),
+        example_ids=tuple(item.example_id for item in corpus.examples()),
+        examples=examples,
         status="candidate_registered" if promotion.promoted else "candidate_rejected",
         baseline_sha256=promotion.baseline_sha256,
         candidate_sha256=promotion.candidate_sha256,
@@ -156,15 +159,15 @@ class PostgresLearningCycleLedger:
                         (cycle_id, tenant_id, model_id, candidate_version, dataset_sha256,
                          examples, status, baseline_sha256, candidate_sha256,
                          baseline_metrics, candidate_metrics, rejection_reasons,
-                         registered_artifact_ref, created_by, created_at)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s)""",
+                         registered_artifact_ref, created_by, created_at, example_ids)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s,%s)""",
                         (record.cycle_id, record.tenant_id, record.model_id,
                          record.candidate_version, record.dataset_sha256, record.examples,
                          record.status, record.baseline_sha256, record.candidate_sha256,
                          json.dumps(dict(record.baseline_metrics)),
                          json.dumps(dict(record.candidate_metrics)),
                          list(record.rejection_reasons), record.registered_artifact_ref,
-                         record.created_by, record.created_at),
+                         record.created_by, record.created_at, list(record.example_ids)),
                     )
 
     def list(self, *, context: PrincipalContext, model_id: str | None = None) -> tuple[LearningCycleRecord, ...]:
@@ -202,4 +205,5 @@ class PostgresLearningCycleLedger:
             rejection_reasons=tuple(row[11]), registered_artifact_ref=row[12],
             created_by=str(row[13]),
             created_at=row[14].isoformat() if hasattr(row[14], "isoformat") else str(row[14]),
+            example_ids=tuple(row[15] or ()),
         ) for row in rows)

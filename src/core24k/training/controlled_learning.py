@@ -25,6 +25,7 @@ class ControlledLearningConfig:
     weight_decay: float = 0.01
     split_seed: str = "24k-controlled-learning-v1"
     loader_seed: int = 24
+    replay_examples: int = 256
     training: CognitiveTrainingConfig = CognitiveTrainingConfig(
         value_weight=1.0, action_weight=1.0,
     )
@@ -36,6 +37,8 @@ class ControlledLearningConfig:
             raise ValueError("max_length must be an integer >= 2")
         if type(self.batch_size) is not int or self.batch_size < 1:
             raise ValueError("batch_size must be a positive integer")
+        if type(self.replay_examples) is not int or self.replay_examples < 0:
+            raise ValueError("replay_examples must be a non-negative integer")
         if self.learning_rate <= 0 or self.weight_decay < 0:
             raise ValueError("invalid optimizer configuration")
         if not isinstance(self.split_seed, str) or not self.split_seed:
@@ -58,6 +61,7 @@ def learn_and_promote(
     device: torch.device,
     config: ControlledLearningConfig = ControlledLearningConfig(),
     promotion_policy: PromotionPolicy = PromotionPolicy(),
+    training_example_ids: frozenset[str] | None = None,
 ) -> ControlledLearningResult:
     """Train a private candidate from verified corpus splits and gate on test data."""
     if not isinstance(corpus, CognitiveExperienceCorpus):
@@ -67,13 +71,23 @@ def learn_and_promote(
     if any(counts[name] == 0 for name in ("train", "validation", "test")):
         raise ValueError("train, validation, and test splits must all be non-empty")
     tokenizer = corpus.train_tokenizer(splits, vocab_size=config.vocab_size)
+    train_examples = splits["train"]
+    if training_example_ids is not None:
+        if not isinstance(training_example_ids, frozenset) or not training_example_ids:
+            raise ValueError("training_example_ids must be a non-empty frozenset")
+        available = {item.example_id for item in train_examples}
+        if not training_example_ids <= available:
+            raise ValueError("incremental training IDs must belong to the train split")
+        train_examples = tuple(item for item in train_examples if item.example_id in training_example_ids)
+        if not train_examples:
+            raise ValueError("incremental training selection is empty")
     if active_model.vocab_size < tokenizer.vocab_size:
         raise ValueError(
             "active model vocabulary is smaller than the train-only tokenizer; "
             "initialize a compatible native architecture before training"
         )
     train_loader = build_cognitive_dataloader(
-        splits["train"], tokenizer, ontology, max_length=config.max_length,
+        train_examples, tokenizer, ontology, max_length=config.max_length,
         batch_size=config.batch_size, seed=config.loader_seed, shuffle=True,
     )
     validation_loader = build_cognitive_dataloader(

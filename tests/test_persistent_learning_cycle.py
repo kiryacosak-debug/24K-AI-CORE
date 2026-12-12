@@ -161,3 +161,46 @@ def test_persistent_cycle_skips_identical_dataset_without_retraining_or_checkpoi
     assert second.cycle_record is first.cycle_record
     assert calls == [True]
     assert ledger.list(context=make_context(), model_id="core") == (first.cycle_record,)
+
+
+
+def test_persistent_cycle_trains_new_examples_with_bounded_deterministic_replay(tmp_path, monkeypatch):
+    store = SQLiteCognitiveExperienceStore(tmp_path / "incremental.sqlite3")
+    add_experience(store)
+    ledger = InMemoryLearningCycleLedger()
+    promotion = make_promotion(False)
+    learning = ControlledLearningResult(
+        splits={"train": 1, "validation": 1, "test": 1},
+        tokenizer_vocab_size=259, training_history=(), promotion=promotion,
+    )
+    calls = []
+    def learn(*args, **kwargs):
+        calls.append(kwargs)
+        return learning
+    monkeypatch.setattr(persistent_cycle, "learn_and_promote", learn)
+    first = persistent_cycle.run_persistent_learning_cycle(
+        make_model(), store, context=make_context(),
+        ontology=ActionOntology("actions", ("observe",)),
+        device=torch.device("cpu"), model_id="core", version="v6",
+        checkpoint_store=object(), version_registry=object(), cycle_ledger=ledger,
+    )
+    store.append(CognitiveTrainingExample(
+        example_id="experience-2", group_id="new-group-0", text="A newly observed owned event.",
+        action_id="observe", value_target=0.5, source="owned",
+        license_id="license:owned", rights_verified=True,
+    ), context=make_context())
+    second = persistent_cycle.run_persistent_learning_cycle(
+        make_model(), store, context=make_context(),
+        ontology=ActionOntology("actions", ("observe",)),
+        device=torch.device("cpu"), model_id="core", version="v7",
+        checkpoint_store=object(), version_registry=object(), cycle_ledger=ledger,
+    )
+    assert len(calls) == 2
+    selected = calls[1]["training_example_ids"]
+    assert selected is not None
+    assert "experience-2" in selected
+    assert second.incremental_new_examples == 1
+    assert second.replay_examples <= 256
+    assert second.skipped_unchanged_dataset is False
+    assert first.cycle_record.example_ids == ("experience-1",)
+    assert second.cycle_record.example_ids == ("experience-1", "experience-2")

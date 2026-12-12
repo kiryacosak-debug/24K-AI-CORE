@@ -51,6 +51,7 @@ def test_learning_cycle_history_records_rejection_without_artifact():
         corpus=corpus(), learning=learning(False), registered_artifact_ref=None,
     )
     assert record.status == "candidate_rejected"
+    assert record.example_ids == ("experience-1",)
     assert record.rejection_reasons == ("no measurable gain",)
     ledger = InMemoryLearningCycleLedger()
     ledger.append(record, context=context())
@@ -81,3 +82,18 @@ def test_learning_cycle_history_rejects_tenant_mismatch_and_duplicate_id():
     with pytest.raises(ValueError, match="already exists"):
         ledger.append(record, context=context())
     assert ledger.list(context=context("tenant-b")) == ()
+
+
+
+def test_learning_cycle_record_keeps_sorted_experience_ids_for_incremental_replay():
+    dataset = corpus()
+    dataset.add(CognitiveTrainingExample(
+        example_id="experience-2", group_id="group-2", text="Second owned event.",
+        action_id="observe", value_target=0.25, source="owned",
+        license_id="license:owned", rights_verified=True,
+    ))
+    record = make_learning_cycle_record(
+        context=context(), model_id="core", candidate_version="v3",
+        corpus=dataset, learning=learning(False), registered_artifact_ref=None,
+    )
+    assert record.example_ids == ("experience-1", "experience-2")
