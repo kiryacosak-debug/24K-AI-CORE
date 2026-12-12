@@ -5,8 +5,9 @@ import torch
 
 from core24k.auth.session import PrincipalContext, TenantScope
 from core24k.profiles.access import ProfilePrincipal
-from core24k.data.cognitive_experiences import ActionOntology, CognitiveExperienceCorpus, CognitiveTrainingExample
+from core24k.data.cognitive_experiences import ActionOntology, CognitiveTrainingExample
 from core24k.data.persistent_experiences import SQLiteCognitiveExperienceStore
+from core24k.models.cognitive_core import NativeCognitiveCore
 from core24k.training import persistent_learning
 
 
@@ -15,6 +16,13 @@ def make_context():
         principal=ProfilePrincipal("tenant-a"),
         tenant=TenantScope("tenant-a"), issuer="https://issuer.example",
         audience="24k-tests", expires_at=2_000_000_000,
+    )
+
+
+def make_model():
+    return NativeCognitiveCore(
+        vocab_size=300, width=16, depth=1, heads=4,
+        max_sequence_length=32, num_actions=1,
     )
 
 
@@ -33,15 +41,14 @@ def test_non_promoted_candidate_is_not_checkpointed_or_registered(tmp_path, monk
     context = make_context()
     store = SQLiteCognitiveExperienceStore(tmp_path / "experiences.sqlite3")
     populate(store, context)
-    promotion = SimpleNamespace(promoted=False)
-    training = SimpleNamespace(promotion=promotion)
+    training = SimpleNamespace(promotion=SimpleNamespace(promoted=False))
     monkeypatch.setattr(persistent_learning, "learn_and_promote", lambda *a, **k: training)
-    def unexpected_save(**kwargs):
-        raise AssertionError("unpromoted candidate must never be checkpointed")
-    monkeypatch.setattr(persistent_learning, "save_promoted_cognitive_checkpoint", unexpected_save)
-
+    monkeypatch.setattr(
+        persistent_learning, "save_promoted_cognitive_checkpoint",
+        lambda **kwargs: pytest.fail("unpromoted candidate must never be checkpointed"),
+    )
     result = persistent_learning.train_from_persistent_experiences(
-        store=store, context=context, active_model=object(),
+        store=store, context=context, active_model=make_model(),
         ontology=ActionOntology("actions-v1", ("inspect",)),
         device=torch.device("cpu"), model_id="24k-core",
         candidate_version="candidate-1", checkpoint_store=object(),
@@ -49,6 +56,32 @@ def test_non_promoted_candidate_is_not_checkpointed_or_registered(tmp_path, monk
     )
     assert result.experience_count == 3
     assert result.registered_version is None
+
+
+def test_promoted_candidate_is_registered_but_not_activated(tmp_path, monkeypatch):
+    context = make_context()
+    store = SQLiteCognitiveExperienceStore(tmp_path / "experiences.sqlite3")
+    populate(store, context)
+    promotion = SimpleNamespace(promoted=True)
+    training = SimpleNamespace(promotion=promotion)
+    monkeypatch.setattr(persistent_learning, "learn_and_promote", lambda *a, **k: training)
+    calls = []
+    record = object()
+    def save(**kwargs):
+        calls.append(kwargs)
+        return record
+    monkeypatch.setattr(persistent_learning, "save_promoted_cognitive_checkpoint", save)
+
+    result = persistent_learning.train_from_persistent_experiences(
+        store=store, context=context, active_model=make_model(),
+        ontology=ActionOntology("actions-v1", ("inspect",)),
+        device=torch.device("cpu"), model_id="24k-core",
+        candidate_version="candidate-2", checkpoint_store="private-store",
+        version_registry="version-registry",
+    )
+    assert result.registered_version is record
+    assert calls[0]["promotion"] is promotion
+    assert calls[0]["version"] == "candidate-2"
 
 
 def test_too_few_independent_experiences_does_not_start_training(tmp_path, monkeypatch):
@@ -64,7 +97,7 @@ def test_too_few_independent_experiences_does_not_start_training(tmp_path, monke
     )
     with pytest.raises(ValueError, match="three independent"):
         persistent_learning.train_from_persistent_experiences(
-            store=store, context=make_context(), active_model=object(),
+            store=store, context=make_context(), active_model=make_model(),
             ontology=ActionOntology("actions-v1", ("inspect",)),
             device=torch.device("cpu"), model_id="24k-core",
             candidate_version="candidate-1", checkpoint_store=object(),
