@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS core_generation_jobs (
     CONSTRAINT core_generation_jobs_owner_tenant_match CHECK (owner_subject = tenant_id),
     CONSTRAINT core_generation_jobs_same_tenant_profile_fk
         FOREIGN KEY (tenant_id, profile_id)
-        REFERENCES core_profiles(tenant_id, profile_id) ON DELETE SET NULL
+        REFERENCES core_profiles(tenant_id, profile_id) ON DELETE RESTRICT
 );
 
 CREATE INDEX IF NOT EXISTS core_generation_jobs_tenant_created_idx
