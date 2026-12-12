@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS core_profiles (
     is_system_template BOOLEAN NOT NULL DEFAULT FALSE CHECK (is_system_template = FALSE),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT core_profiles_owner_tenant_match CHECK (owner_subject = tenant_id)
+    CONSTRAINT core_profiles_owner_tenant_match CHECK (owner_subject = tenant_id),
+    CONSTRAINT core_profiles_tenant_profile_unique UNIQUE (tenant_id, profile_id)
 );
 
 CREATE INDEX IF NOT EXISTS core_profiles_tenant_owner_idx
@@ -25,14 +26,17 @@ CREATE INDEX IF NOT EXISTS core_profiles_public_idx
 CREATE TABLE IF NOT EXISTS core_profile_assets (
     asset_id UUID PRIMARY KEY,
     tenant_id TEXT NOT NULL,
-    profile_id UUID NOT NULL REFERENCES core_profiles(profile_id) ON DELETE CASCADE,
+    profile_id UUID NOT NULL,
     object_key TEXT NOT NULL UNIQUE,
     asset_kind TEXT NOT NULL CHECK (asset_kind IN ('face_reference', 'pose_reference', 'body_reference', 'other')),
     content_sha256 CHAR(64) NOT NULL,
     media_type TEXT NOT NULL,
     byte_size BIGINT NOT NULL CHECK (byte_size > 0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT core_profile_assets_object_tenant_unique UNIQUE (tenant_id, object_key)
+    CONSTRAINT core_profile_assets_object_tenant_unique UNIQUE (tenant_id, object_key),
+    CONSTRAINT core_profile_assets_same_tenant_profile_fk
+        FOREIGN KEY (tenant_id, profile_id)
+        REFERENCES core_profiles(tenant_id, profile_id) ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS core_profile_assets_tenant_profile_idx
@@ -42,14 +46,17 @@ CREATE TABLE IF NOT EXISTS core_generation_jobs (
     job_id UUID PRIMARY KEY,
     tenant_id TEXT NOT NULL,
     owner_subject TEXT NOT NULL,
-    profile_id UUID REFERENCES core_profiles(profile_id) ON DELETE SET NULL,
+    profile_id UUID,
     status TEXT NOT NULL DEFAULT 'queued'
         CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
     request_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
     result_object_key TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT core_generation_jobs_owner_tenant_match CHECK (owner_subject = tenant_id)
+    CONSTRAINT core_generation_jobs_owner_tenant_match CHECK (owner_subject = tenant_id),
+    CONSTRAINT core_generation_jobs_same_tenant_profile_fk
+        FOREIGN KEY (tenant_id, profile_id)
+        REFERENCES core_profiles(tenant_id, profile_id) ON DELETE SET NULL
 );
 
 CREATE INDEX IF NOT EXISTS core_generation_jobs_tenant_created_idx
