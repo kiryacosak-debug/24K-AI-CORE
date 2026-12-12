@@ -54,13 +54,14 @@ class PostgresAssetMetadataRepository:
                     cursor.execute(
                         """
                         INSERT INTO core_profile_assets (
-                            asset_id, tenant_id, profile_id, object_key, asset_kind,
+                            asset_id, tenant_id, owner_subject, profile_id, object_key, asset_kind,
                             content_sha256, media_type, byte_size
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """,
                         (
                             metadata.asset_id,
                             metadata.tenant_id,
+                            metadata.owner_subject,
                             metadata.profile_id,
                             metadata.object_key,
                             metadata.asset_kind.value,
@@ -77,12 +78,12 @@ class PostgresAssetMetadataRepository:
                     self._install_tenant(cursor, context)
                     cursor.execute(
                         """
-                        SELECT asset_id, tenant_id, %s, profile_id, object_key,
+                        SELECT asset_id, tenant_id, owner_subject, profile_id, object_key,
                                asset_kind, content_sha256, media_type, byte_size
                         FROM core_profile_assets
                         WHERE asset_id = %s
                         """,
-                        (context.principal.user_id, asset_id),
+                        (asset_id,),
                     )
                     row = cursor.fetchone()
                     if row is None:
@@ -105,10 +106,10 @@ class PostgresAssetMetadataRepository:
                         """
                         DELETE FROM core_profile_assets
                         WHERE asset_id = %s
-                        RETURNING asset_id, tenant_id, %s, profile_id, object_key,
+                        RETURNING asset_id, tenant_id, owner_subject, profile_id, object_key,
                                   asset_kind, content_sha256, media_type, byte_size
                         """,
-                        (asset_id, context.principal.user_id),
+                        (asset_id,),
                     )
                     row = cursor.fetchone()
                     if row is None:

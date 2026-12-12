@@ -1,6 +1,4 @@
 from contextlib import contextmanager
-from uuid import UUID
-
 import pytest
 
 from core24k.auth.session import PrincipalContext, TenantScope
@@ -121,6 +119,8 @@ def test_get_returns_metadata_inside_verified_tenant_transaction():
     assert result == metadata()
     assert connection.statements[0][0].startswith("SELECT set_config")
     assert "WHERE asset_id = %s" in connection.statements[1][0]
+    assert "owner_subject" in connection.statements[1][0]
+    assert connection.statements[1][1] == (metadata().asset_id,)
 
 
 def test_get_hides_missing_or_rls_filtered_rows():
@@ -136,6 +136,8 @@ def test_delete_returns_deleted_metadata_and_is_tenant_scoped():
     result = repository.delete(metadata().asset_id, ctx())
     assert result == metadata()
     assert "DELETE FROM core_profile_assets" in connection.statements[1][0]
+    assert "owner_subject" in connection.statements[1][0]
+    assert connection.statements[1][1] == (metadata().asset_id,)
 
 
 def test_delete_hides_rows_filtered_by_rls():

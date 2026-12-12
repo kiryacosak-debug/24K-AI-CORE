@@ -26,6 +26,7 @@ CREATE INDEX IF NOT EXISTS core_profiles_public_idx
 CREATE TABLE IF NOT EXISTS core_profile_assets (
     asset_id UUID PRIMARY KEY,
     tenant_id TEXT NOT NULL,
+    owner_subject TEXT NOT NULL,
     profile_id UUID NOT NULL,
     object_key TEXT NOT NULL UNIQUE,
     asset_kind TEXT NOT NULL CHECK (asset_kind IN ('face_reference', 'pose_reference', 'body_reference', 'other')),
@@ -33,6 +34,7 @@ CREATE TABLE IF NOT EXISTS core_profile_assets (
     media_type TEXT NOT NULL,
     byte_size BIGINT NOT NULL CHECK (byte_size > 0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT core_profile_assets_owner_tenant_match CHECK (owner_subject = tenant_id),
     CONSTRAINT core_profile_assets_object_tenant_unique UNIQUE (tenant_id, object_key),
     CONSTRAINT core_profile_assets_same_tenant_profile_fk
         FOREIGN KEY (tenant_id, profile_id)
