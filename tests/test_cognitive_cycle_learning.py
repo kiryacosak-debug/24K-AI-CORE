@@ -3,17 +3,17 @@ from datetime import datetime, timedelta, timezone
 from core24k.cognition.beliefs import Evidence, Proposition
 from core24k.cognition.cycle import CognitiveCycle
 from core24k.cognition.projection import proposition_fact
-from core24k.cognition.symbolic import ActionOperator, WorldState
+from core24k.cognition.symbolic import ActionOperator
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=timezone.utc)
 
 
-def _actions():
+def _actions(start, goal):
     return (
-        ActionOperator("route_a", frozenset({"start"}), frozenset({"via_a"})),
-        ActionOperator("route_b", frozenset({"start"}), frozenset({"via_b"})),
-        ActionOperator("finish_a", frozenset({"via_a"}), frozenset({"goal"})),
-        ActionOperator("finish_b", frozenset({"via_b"}), frozenset({"goal"})),
+        ActionOperator("route_a", frozenset({start}), frozenset({"via_a"})),
+        ActionOperator("route_b", frozenset({start}), frozenset({"via_b"})),
+        ActionOperator("finish_a", frozenset({"via_a"}), frozenset({goal})),
+        ActionOperator("finish_b", frozenset({"via_b"}), frozenset({goal})),
     )
 
 
@@ -54,7 +54,7 @@ def test_verified_action_feedback_changes_future_plan_tie_break_only():
     plan = cycle.plan(
         known_propositions=(start, goal),
         goals=(goal,),
-        actions=_actions(),
+        actions=_actions(proposition_fact(start), proposition_fact(goal)),
         context_ref="ctx-a",
     )
     assert plan.plan.reached_goal
@@ -70,7 +70,7 @@ def test_unverified_or_other_context_feedback_never_guides_current_plan():
     plan = cycle.plan(
         known_propositions=(start, goal),
         goals=(goal,),
-        actions=_actions(),
+        actions=_actions(proposition_fact(start), proposition_fact(goal)),
         context_ref="ctx-a",
     )
     assert plan.plan.reached_goal
