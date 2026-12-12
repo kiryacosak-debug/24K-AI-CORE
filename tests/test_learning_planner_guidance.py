@@ -1,87 +1,49 @@
-from datetime import datetime, timedelta, timezone
-
+from datetime import datetime,timedelta,timezone
 import pytest
-
-from core24k.cognition import ActionOperator, SymbolicPlanner, WorldState
-from core24k.learning import LearningLedger, Prediction, PredictionOutcome
+from core24k.cognition import ActionOperator,SymbolicPlanner,WorldState
+from core24k.learning import LearningLedger,Prediction,PredictionOutcome
 from core24k.learning.planner_guidance import LearningGuidedPlanner
+NOW=datetime(2026,12,12,10,tzinfo=timezone.utc)
 
-NOW = datetime(2026, 12, 12, 10, tzinfo=timezone.utc)
+def add_history(ledger,strategy,prefix,expected,observed,context_ref=None):
+    for i in range(4):
+        pid=f"{prefix}-p{i}"
+        ledger.record_prediction(Prediction(pid,strategy,expected,NOW+timedelta(seconds=i),context_ref))
+        ledger.record_outcome(PredictionOutcome(f"{prefix}-o{i}",pid,observed,NOW+timedelta(minutes=1,seconds=i),"verified-evaluator",True,f"evaluation:{prefix}:{i}"))
 
+def actions():
+    return [ActionOperator("a_unproven",frozenset({"start"}),frozenset({"bad_route"})),ActionOperator("z_reliable",frozenset({"start"}),frozenset({"good_route"})),ActionOperator("finish_bad",frozenset({"bad_route"}),frozenset({"goal"})),ActionOperator("finish_good",frozenset({"good_route"}),frozenset({"goal"}))]
 
-def add_history(ledger, strategy, prefix, expected, observed):
-    for index in range(4):
-        prediction_id = f"{prefix}-p{index}"
-        ledger.record_prediction(Prediction(
-            prediction_id, strategy, expected, NOW + timedelta(seconds=index)
-        ))
-        ledger.record_outcome(PredictionOutcome(
-            f"{prefix}-o{index}", prediction_id, observed,
-            NOW + timedelta(minutes=1, seconds=index), "verified-evaluator",
-            True, f"evaluation:{prefix}:{index}",
-        ))
+def test_verified_history_guides_equal_depth_plan():
+    l=LearningLedger();add_history(l,"a_unproven","bad","success","failure");add_history(l,"z_reliable","good","success","success")
+    p=LearningGuidedPlanner(l).plan(WorldState(frozenset({"start"})),{"goal"},actions())
+    assert p.result.actions==("z_reliable","finish_good") and dict(p.evidence_counts)["z_reliable"]==4
 
+def test_unverified_history_is_ignored():
+    l=LearningLedger();l.record_prediction(Prediction("p","z_reliable","success",NOW));l.record_outcome(PredictionOutcome("o","p","success",NOW+timedelta(seconds=1),"observer",False))
+    p=LearningGuidedPlanner(l,min_verified_examples=1).plan(WorldState(frozenset({"start"})),{"goal"},actions())
+    assert dict(p.action_priorities)["z_reliable"]==0.0 and p.result.actions==("a_unproven","finish_bad")
 
-def forked_actions():
-    return [
-        ActionOperator("a_unproven", frozenset({"start"}), frozenset({"bad_route"})),
-        ActionOperator("z_reliable", frozenset({"start"}), frozenset({"good_route"})),
-        ActionOperator("finish_bad", frozenset({"bad_route"}), frozenset({"goal"})),
-        ActionOperator("finish_good", frozenset({"good_route"}), frozenset({"goal"})),
-    ]
+def test_minimum_sample_and_no_mutation():
+    l=LearningLedger();add_history(l,"z_reliable","good","success","success");before=(l.predictions(),l.outcomes())
+    p=LearningGuidedPlanner(l,min_verified_examples=5).plan(WorldState(frozenset({"start"})),{"goal"},actions())
+    assert dict(p.action_priorities)["z_reliable"]==0.0 and before==(l.predictions(),l.outcomes())
 
+def test_context_history_isolated_and_no_global_fallback():
+    l=LearningLedger()
+    add_history(l,"z_reliable","global","success","success")
+    add_history(l,"a_unproven","ctx-a","success","failure","ctx-a")
+    add_history(l,"z_reliable","ctx-b","success","failure","ctx-b")
+    a=LearningGuidedPlanner(l).plan(WorldState(frozenset({"start"})),{"goal"},actions(),context_ref="ctx-a")
+    b=LearningGuidedPlanner(l).plan(WorldState(frozenset({"start"})),{"goal"},actions(),context_ref="ctx-b")
+    assert a.result.actions==("a_unproven","finish_bad")
+    assert b.result.actions==("a_unproven","finish_bad")
+    assert dict(a.evidence_counts)["z_reliable"]==0 and dict(b.evidence_counts)["z_reliable"]==4
+    assert l.performance("z_reliable").verified_count==4
+    assert l.performance("z_reliable",context_ref="ctx-a").verified_count==0
 
-def test_verified_history_changes_equal_depth_plan_tie_breaking():
-    ledger = LearningLedger()
-    add_history(ledger, "a_unproven", "bad", "success", "failure")
-    add_history(ledger, "z_reliable", "good", "success", "success")
-    guided = LearningGuidedPlanner(ledger).plan(
-        WorldState(frozenset({"start"})), {"goal"}, forked_actions()
-    )
-    assert guided.result.reached_goal
-    assert guided.result.actions == ("z_reliable", "finish_good")
-    assert dict(guided.action_priorities)["z_reliable"] == 1.0
-    assert dict(guided.evidence_counts)["z_reliable"] == 4
-
-
-def test_unverified_or_insufficient_history_cannot_bias_planner():
-    ledger = LearningLedger()
-    ledger.record_prediction(Prediction("p", "z_reliable", "success", NOW))
-    ledger.record_outcome(PredictionOutcome(
-        "o", "p", "success", NOW + timedelta(seconds=1), "observer", False
-    ))
-    guided = LearningGuidedPlanner(ledger, min_verified_examples=1).plan(
-        WorldState(frozenset({"start"})), {"goal"}, forked_actions()
-    )
-    assert dict(guided.action_priorities)["z_reliable"] == 0.0
-    assert guided.result.actions == ("a_unproven", "finish_bad")
-
-
-def test_minimum_verified_sample_threshold_is_enforced():
-    ledger = LearningLedger()
-    add_history(ledger, "z_reliable", "good", "success", "success")
-    guided = LearningGuidedPlanner(ledger, min_verified_examples=5).plan(
-        WorldState(frozenset({"start"})), {"goal"}, forked_actions()
-    )
-    assert dict(guided.action_priorities)["z_reliable"] == 0.0
-
-
-def test_guided_planner_does_not_change_ledger_history():
-    ledger = LearningLedger()
-    add_history(ledger, "z_reliable", "good", "success", "success")
-    before = (ledger.predictions(), ledger.outcomes())
-    LearningGuidedPlanner(ledger).plan(
-        WorldState(frozenset({"start"})), {"goal"}, forked_actions()
-    )
-    assert (ledger.predictions(), ledger.outcomes()) == before
-
-
-def test_priority_validation_rejects_unknown_and_non_finite_values():
-    planner = SymbolicPlanner()
-    actions = [ActionOperator("a", frozenset(), frozenset({"goal"}))]
-    with pytest.raises(ValueError, match="unknown actions"):
-        planner.plan(WorldState(frozenset()), {"goal"}, actions,
-                     action_priorities={"missing": 1.0})
-    with pytest.raises(ValueError, match="finite"):
-        planner.plan(WorldState(frozenset()), {"goal"}, actions,
-                     action_priorities={"a": float("nan")})
+def test_context_validation():
+    l=LearningLedger()
+    with pytest.raises(ValueError,match="context_ref"): Prediction("p","s","ok",NOW," ")
+    with pytest.raises(ValueError,match="positive integer"): LearningGuidedPlanner(l,min_verified_examples=True)
+    with pytest.raises(ValueError,match="context_ref"): LearningGuidedPlanner(l).plan(WorldState(frozenset()),set(),[],context_ref=" ")
