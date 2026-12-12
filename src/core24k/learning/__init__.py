@@ -6,15 +6,16 @@ from .feedback import (
     persist_verified_feedback_examples,
 )
 from .persistent_feedback import SQLiteLearningLedgerStore
+from .forecast_calibration import ActionForecastCalibrator, ForecastRecord, SQLiteActionForecastStore
 from .correction import CorrectionExample, CorrectionReplayBuffer
 from .induction import ConceptInductionEngine, InductionObservation, RelationProposal, observations_from_episodes
 from .hypothesis import HypothesisEvaluation, HypothesisEvaluator, HypothesisStatus
 
 __all__ = [
-    "ConceptInductionEngine", "CorrectionExample", "CorrectionReplayBuffer",
+    "ActionForecastCalibrator", "ConceptInductionEngine", "CorrectionExample", "CorrectionReplayBuffer",
     "FeedbackAssessment", "FeedbackStatus", "HypothesisEvaluation",
     "HypothesisEvaluator", "HypothesisStatus", "InductionObservation",
     "LearningLedger", "Prediction", "PredictionOutcome", "RelationProposal",
     "FeedbackTrainingSpec", "SQLiteLearningLedgerStore", "persist_verified_feedback_examples",
-    "StrategyPerformance", "observations_from_episodes",
+    "SQLiteActionForecastStore", "ForecastRecord", "StrategyPerformance", "observations_from_episodes",
 ]
