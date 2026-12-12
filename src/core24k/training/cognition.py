@@ -8,6 +8,36 @@ from torch.optim import Optimizer
 from ..models.cognitive_core import NativeCognitiveCore
 
 
+def adaptive_video_transition_loss(
+    predicted: Tensor, observed: Tensor, *,
+    minimum_weight: float = 0.5, maximum_weight: float = 2.0,
+) -> tuple[Tensor, Tensor, Tensor]:
+    """Prioritize difficult clip transitions without allowing unbounded weights.
+
+    Weights are computed from detached per-example prediction errors, normalized
+    to mean one, and clipped. This is a self-supervised training heuristic, not
+    evidence that a predicted event occurred in the external world.
+    """
+    if not isinstance(predicted, Tensor) or not isinstance(observed, Tensor):
+        raise TypeError("predicted and observed states must be tensors")
+    if predicted.shape != observed.shape or predicted.ndim != 3:
+        raise ValueError("video states must have matching [batch, transitions, width] shapes")
+    if predicted.shape[0] == 0 or predicted.shape[1] == 0 or predicted.shape[2] == 0:
+        raise ValueError("video state dimensions must be non-empty")
+    if predicted.device != observed.device:
+        raise ValueError("predicted and observed states must share a device")
+    if not bool(torch.isfinite(predicted).all()) or not bool(torch.isfinite(observed).all()):
+        raise ValueError("video states must be finite")
+    if not (0 < minimum_weight <= 1 <= maximum_weight):
+        raise ValueError("weight bounds must satisfy 0 < minimum <= 1 <= maximum")
+    per_example = F.smooth_l1_loss(predicted, observed.detach(), reduction="none").mean(dim=(1, 2))
+    relative = per_example.detach() / per_example.detach().mean().clamp_min(1e-8)
+    weights = relative.clamp(min=minimum_weight, max=maximum_weight)
+    weights = weights / weights.mean().clamp_min(1e-8)
+    loss = (per_example * weights).mean()
+    return loss, weights.detach(), per_example.detach()
+
+
 def _visual_inputs(batch: Mapping[str, Tensor]) -> dict[str, Tensor] | None:
     branches = {
         "visual_image": "image", "visual_identity": "identity", "visual_pose": "pose",
@@ -77,6 +107,8 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         )
     temporal_order_loss = language_loss.new_zeros(())
     next_state_loss = language_loss.new_zeros(())
+    video_difficulty_weight_mean = language_loss.new_ones(())
+    video_difficulty_weight_max = language_loss.new_ones(())
     if output.video_frame_embeddings is not None:
         frames = output.video_frame_embeddings
         if frames.shape[1] < 2:
@@ -93,7 +125,11 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         predicted_next = output.predicted_video_next_states
         if predicted_next is None:
             raise RuntimeError("video transition predictor is missing from cognitive output")
-        next_state_loss = F.smooth_l1_loss(predicted_next, frames[:, 1:].detach())
+        next_state_loss, difficulty_weights, _ = adaptive_video_transition_loss(
+            predicted_next, frames[:, 1:],
+        )
+        video_difficulty_weight_mean = difficulty_weights.mean()
+        video_difficulty_weight_max = difficulty_weights.max()
         temporal_order_loss = F.cross_entropy(
             temporal_logits.reshape(-1, 2), pair_labels.reshape(-1),
         )
@@ -110,6 +146,8 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         "action_loss": action_loss, "alignment_loss": alignment_loss,
         "temporal_order_loss": temporal_order_loss,
         "next_state_prediction_loss": next_state_loss,
+        "video_difficulty_weight_mean": video_difficulty_weight_mean,
+        "video_difficulty_weight_max": video_difficulty_weight_max,
     }
 
 
