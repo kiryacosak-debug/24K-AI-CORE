@@ -1,7 +1,8 @@
 """Train a candidate from the authenticated durable experience corpus.
 
-This workflow never activates a candidate. Only a promotion-approved model is
-checkpointed and registered; activation remains an explicit separate operation.
+Newly admitted experiences can be trained incrementally with bounded replay.
+Every attempt can be appended to the tenant-scoped learning-cycle ledger.
+Candidates are never activated automatically.
 """
 from __future__ import annotations
 
@@ -21,6 +22,9 @@ from core24k.registry.versions import CognitiveModelVersion, CognitiveModelVersi
 from core24k.training.controlled_learning import (
     ControlledLearningConfig, ControlledLearningResult, learn_and_promote,
 )
+from core24k.training.learning_history import (
+    LearningCycleLedger, LearningCycleRecord, make_learning_cycle_record,
+)
 from core24k.training.promotion import PromotionPolicy
 
 
@@ -30,6 +34,7 @@ class PersistentLearningCycleResult:
     split_counts: dict[str, int]
     training: ControlledLearningResult
     registered_version: CognitiveModelVersion | None
+    cycle_record: LearningCycleRecord | None = None
 
 
 def train_from_persistent_experiences(
@@ -45,11 +50,17 @@ def train_from_persistent_experiences(
     version_registry: CognitiveModelVersionRepository,
     config: ControlledLearningConfig = ControlledLearningConfig(),
     promotion_policy: PromotionPolicy = PromotionPolicy(),
+    training_example_ids: frozenset[str] | None = None,
+    cycle_ledger: LearningCycleLedger | None = None,
 ) -> PersistentLearningCycleResult:
-    """Load tenant-owned verified experiences, train/evaluate, and register promotion.
+    """Train from a tenant snapshot, optionally replaying prior train examples.
 
-    An unsuccessful or inconclusive candidate leaves the active model and version
-    registry untouched. This function intentionally does not activate a version.
+    If training_example_ids is supplied, only those newly admitted train-split
+    examples plus the configured deterministic replay sample are optimized.
+    Validation and test partitions remain isolated. A promoted candidate is
+    checkpointed and registered, but never activated by this operation.
+    When cycle_ledger is supplied, both accepted and rejected attempts are
+    recorded with corpus, benchmark, model-state and evaluation fingerprints.
     """
     if not isinstance(store, CognitiveExperienceStore):
         raise TypeError("store must implement CognitiveExperienceStore")
@@ -65,6 +76,14 @@ def train_from_persistent_experiences(
         raise ValueError("model_id must be non-empty")
     if not isinstance(candidate_version, str) or not candidate_version.strip():
         raise ValueError("candidate_version must be non-empty")
+    if training_example_ids is not None and (
+        not isinstance(training_example_ids, frozenset)
+        or not training_example_ids
+        or any(not isinstance(value, str) or not value for value in training_example_ids)
+    ):
+        raise ValueError("training_example_ids must be a non-empty frozenset of IDs")
+    if cycle_ledger is not None and not callable(getattr(cycle_ledger, "append", None)):
+        raise TypeError("cycle_ledger must provide append(record, context=...)")
 
     count = store.count(context=context)
     corpus = store.load(context=context)
@@ -84,6 +103,7 @@ def train_from_persistent_experiences(
     training = learn_and_promote(
         active_model, corpus, ontology=ontology, device=device,
         config=config, promotion_policy=promotion_policy,
+        training_example_ids=training_example_ids,
     )
     registered = None
     if training.promotion.promoted:
@@ -92,7 +112,21 @@ def train_from_persistent_experiences(
             promotion=training.promotion, store=checkpoint_store,
             registry=version_registry, context=context,
         )
+
+    cycle_record = None
+    if cycle_ledger is not None:
+        cycle_record = make_learning_cycle_record(
+            context=context, model_id=model_id,
+            candidate_version=candidate_version, corpus=corpus,
+            learning=training,
+            registered_artifact_ref=(
+                registered.artifact_ref if registered is not None else None
+            ),
+        )
+        cycle_ledger.append(cycle_record, context=context)
+
     return PersistentLearningCycleResult(
         experience_count=count, split_counts=split_counts,
         training=training, registered_version=registered,
+        cycle_record=cycle_record,
     )
