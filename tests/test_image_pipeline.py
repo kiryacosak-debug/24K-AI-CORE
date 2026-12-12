@@ -110,3 +110,17 @@ def test_runtime_encoding_identity_is_checked_again_after_pipeline_load():
     pipeline.text_encoder = DriftingText()
     with pytest.raises(ValueError, match="runtime text encoding identity"):
         pipeline.generate(["portrait"], height=32, width=32, steps=1)
+
+def test_rejects_checkpoint_model_identity_mismatch():
+    model, vae, text, spec = components()
+    model.checkpoint_model_id = "different-model"
+    model.checkpoint_model_version = spec.model_version
+    with pytest.raises(ValueError, match="checkpoint identity mismatch"):
+        ImageGenerationPipeline(model, vae, text, spec)
+
+def test_rejects_checkpoint_model_version_mismatch():
+    model, vae, text, spec = components()
+    model.checkpoint_model_id = spec.model_id
+    model.checkpoint_model_version = "99"
+    with pytest.raises(ValueError, match="checkpoint version mismatch"):
+        ImageGenerationPipeline(model, vae, text, spec)

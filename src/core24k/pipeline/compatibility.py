@@ -50,6 +50,10 @@ def validate_image_stack(model: object, autoencoder: object, text_encoder: objec
         errors.append("model architecture revision mismatch")
     if getattr(model, "checkpoint_sha256", None) != expected.checkpoint_sha256:
         errors.append("loaded model checkpoint checksum mismatch")
+    if getattr(model, "checkpoint_model_id", None) != expected.model_id:
+        errors.append("loaded model checkpoint identity mismatch")
+    if getattr(model, "checkpoint_model_version", None) != expected.model_version:
+        errors.append("loaded model checkpoint version mismatch")
     actual_latents = getattr(autoencoder, "spec", None)
     if actual_latents != expected.latent_spec:
         actual = getattr(actual_latents, "fingerprint", "missing")
