@@ -55,6 +55,8 @@ class LearningInterventionRecord:
     benchmark_sha256: str
     intervention_sha256: str
     intervention_parameters: Mapping[str, Any]
+    baseline_parameters: Mapping[str, Any]
+    protocol_sha256: str
     baseline_sha256: str
     candidate_sha256: str
     outcome: str
@@ -89,6 +91,8 @@ class CausalLearningMemory(Protocol):
 def make_intervention_record(
     *, context: PrincipalContext, model_id: str, cycle_id: str,
     benchmark_sha256: str, intervention_parameters: Mapping[str, Any],
+    baseline_parameters: Mapping[str, Any] | None = None,
+    protocol_sha256: str | None = None,
     baseline_sha256: str, candidate_sha256: str, outcome: str,
     action_accuracy_delta: float | None = None,
     value_mae_delta: float | None = None,
@@ -111,7 +115,12 @@ def make_intervention_record(
     if type(new_examples) is not int or new_examples < 0 or type(replay_examples) is not int or replay_examples < 0:
         raise ValueError("example counts must be non-negative integers")
     parameters = _canonical(intervention_parameters)
+    baseline_config = _canonical(baseline_parameters or {})
     fingerprint = intervention_fingerprint(parameters)
+    if protocol_sha256 is None:
+        protocol_sha256 = hashlib.sha256(json.dumps({"benchmark_sha256": benchmark_sha256, "evaluator": "core24k-evaluation-v1"}, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    if not isinstance(protocol_sha256, str) or not _HEX.fullmatch(protocol_sha256):
+        raise ValueError("protocol_sha256 must be a SHA-256 digest")
     deltas: dict[str, float] = {}
     for action, value in (action_deltas or {}).items():
         if not isinstance(action, str) or not action:
@@ -131,6 +140,7 @@ def make_intervention_record(
         event_id=str(uuid4()), tenant_id=context.tenant.tenant_id,
         model_id=model_id, cycle_id=cycle_id, benchmark_sha256=benchmark_sha256,
         intervention_sha256=fingerprint, intervention_parameters=parameters,
+        baseline_parameters=baseline_config, protocol_sha256=protocol_sha256,
         baseline_sha256=baseline_sha256, candidate_sha256=candidate_sha256,
         outcome=outcome, action_accuracy_delta=scalar_deltas["action_accuracy_delta"],
         value_mae_delta=scalar_deltas["value_mae_delta"],
@@ -291,15 +301,16 @@ class PostgresCausalLearningMemory:
                     cursor.execute(
                         """INSERT INTO core_learning_intervention_memory
                         (event_id, tenant_id, model_id, cycle_id, benchmark_sha256,
-                         intervention_sha256, intervention_parameters, baseline_sha256,
-                         candidate_sha256, outcome, action_accuracy_delta, value_mae_delta,
+                         intervention_sha256, intervention_parameters, baseline_parameters,
+                         protocol_sha256, baseline_sha256, candidate_sha256, outcome, action_accuracy_delta, value_mae_delta,
                          value_rmse_delta, action_deltas, new_examples, replay_examples,
                          created_by, created_at)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s)""",
+                        VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s)""",
                         (record.event_id, record.tenant_id, record.model_id, record.cycle_id,
                          record.benchmark_sha256, record.intervention_sha256,
-                         json.dumps(dict(record.intervention_parameters)), record.baseline_sha256,
-                         record.candidate_sha256, record.outcome, record.action_accuracy_delta,
+                         json.dumps(dict(record.intervention_parameters)),
+                         json.dumps(dict(record.baseline_parameters)), record.protocol_sha256,
+                         record.baseline_sha256, record.candidate_sha256, record.outcome, record.action_accuracy_delta,
                          record.value_mae_delta, record.value_rmse_delta,
                          json.dumps(dict(record.action_deltas)), record.new_examples,
                          record.replay_examples, record.created_by,
@@ -319,8 +330,8 @@ class PostgresCausalLearningMemory:
                     cursor.execute("SELECT set_config('app.tenant_id', %s, true)", (context.tenant.tenant_id,))
                     cursor.execute(
                         """SELECT event_id, tenant_id, model_id, cycle_id, benchmark_sha256,
-                        intervention_sha256, intervention_parameters, baseline_sha256,
-                        candidate_sha256, outcome, action_accuracy_delta, value_mae_delta,
+                        intervention_sha256, intervention_parameters, baseline_parameters,
+                        protocol_sha256, baseline_sha256, candidate_sha256, outcome, action_accuracy_delta, value_mae_delta,
                         value_rmse_delta, action_deltas, new_examples, replay_examples,
                         created_by, created_at
                         FROM core_learning_intervention_memory
@@ -335,11 +346,12 @@ class PostgresCausalLearningMemory:
             event_id=str(row[0]), tenant_id=str(row[1]), model_id=str(row[2]),
             cycle_id=str(row[3]), benchmark_sha256=str(row[4]).strip(),
             intervention_sha256=str(row[5]).strip(), intervention_parameters=decode(row[6]),
-            baseline_sha256=str(row[7]).strip(), candidate_sha256=str(row[8]).strip(),
-            outcome=str(row[9]), action_accuracy_delta=row[10], value_mae_delta=row[11],
-            value_rmse_delta=row[12], action_deltas=decode(row[13]),
-            new_examples=int(row[14]), replay_examples=int(row[15]),
-            created_by=str(row[16]), created_at=row[17].isoformat(),
+            baseline_parameters=decode(row[7]), protocol_sha256=str(row[8]).strip(),
+            baseline_sha256=str(row[9]).strip(), candidate_sha256=str(row[10]).strip(),
+            outcome=str(row[11]), action_accuracy_delta=row[12], value_mae_delta=row[13],
+            value_rmse_delta=row[14], action_deltas=decode(row[15]),
+            new_examples=int(row[16]), replay_examples=int(row[17]),
+            created_by=str(row[18]), created_at=row[19].isoformat(),
         ) for row in rows)
 
     def similar(self, *, context: PrincipalContext, model_id: str,

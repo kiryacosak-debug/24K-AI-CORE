@@ -122,6 +122,7 @@ def execute_controlled_experiment(
         context=context, model_id=model_id, cycle_id=cycle_id,
         benchmark_sha256=benchmark_sha256,
         intervention_parameters=proposal.proposed_parameters,
+        baseline_parameters=current_parameters,
         baseline_sha256=result.baseline_sha256,
         candidate_sha256=result.candidate_sha256,
         outcome=outcome, action_accuracy_delta=action_delta,
