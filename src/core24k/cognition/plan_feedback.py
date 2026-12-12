@@ -1,0 +1,120 @@
+"""Observed plan execution feedback; records outcomes without executing actions.
+
+A planner proposes a sequence. This observer compares an externally supplied
+execution trace and final symbolic state with the requested goal, then records
+a verified or unverified outcome in the append-only LearningLedger.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime
+
+from core24k.learning.feedback import (
+    FeedbackAssessment,
+    LearningLedger,
+    Prediction,
+    PredictionOutcome,
+)
+from .planning import GroundedPlan
+from .symbolic import WorldState
+
+
+@dataclass(frozen=True)
+class PlanObservation:
+    prediction_id: str
+    outcome_id: str
+    expected_actions: tuple[str, ...]
+    observed_actions: tuple[str, ...]
+    action_sequence_match: bool
+    goal_achieved: bool
+    assessment: FeedbackAssessment
+
+
+class PlanExecutionObserver:
+    """Bridge planned goals to observed outcomes; never performs the plan."""
+
+    def __init__(self, ledger: LearningLedger | None = None) -> None:
+        self.ledger = ledger if ledger is not None else LearningLedger()
+        self._plans: dict[str, tuple[GroundedPlan, str]] = {}
+
+    def record_plan(
+        self,
+        plan_id: str,
+        strategy_id: str,
+        plan: GroundedPlan,
+        *,
+        created_at: datetime,
+        context_ref: str | None = None,
+    ) -> Prediction:
+        for name, value in (("plan_id", plan_id), ("strategy_id", strategy_id)):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+        if not isinstance(plan, GroundedPlan) or not plan.plan.reached_goal:
+            raise ValueError("only a plan that reached its declared goal can be observed")
+        if plan_id in self._plans:
+            raise ValueError(f"duplicate plan_id: {plan_id}")
+        expected = json.dumps(
+            {"goal": [item.subject + "/" + item.attribute + "/" + item.value for item in plan.requested_goals],
+             "achieved": True},
+            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        )
+        prediction = Prediction(plan_id, strategy_id, expected, created_at, context_ref)
+        self.ledger.record_prediction(prediction)
+        self._plans[plan_id] = (plan, expected)
+        return prediction
+
+    def observe(
+        self,
+        plan_id: str,
+        *,
+        outcome_id: str,
+        observed_actions: tuple[str, ...],
+        final_state: WorldState,
+        observed_at: datetime,
+        source: str,
+        verified: bool = False,
+        provenance: str | None = None,
+    ) -> PlanObservation:
+        if plan_id not in self._plans:
+            raise KeyError(f"unknown plan_id: {plan_id}")
+        if not isinstance(observed_actions, tuple) or any(
+            not isinstance(item, str) or not item.strip() for item in observed_actions
+        ):
+            raise ValueError("observed_actions must be a tuple of non-empty action IDs")
+        if not isinstance(final_state, WorldState):
+            raise TypeError("final_state must be a WorldState")
+        plan, expected = self._plans[plan_id]
+        if len(set(observed_actions)) != len(observed_actions):
+            # Repeated actions can be valid in real execution; duplicates are allowed.
+            pass
+        goal_facts = tuple(
+            json.dumps([item.subject, item.attribute, item.value], ensure_ascii=False, separators=(",", ":"))
+            for item in plan.requested_goals
+        )
+        achieved = final_state.satisfies(goal_facts)
+        observed = json.dumps(
+            {"goal": [item.subject + "/" + item.attribute + "/" + item.value for item in plan.requested_goals],
+             "achieved": achieved},
+            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        )
+        outcome = PredictionOutcome(
+            outcome_id=outcome_id,
+            prediction_id=plan_id,
+            observed_outcome=observed,
+            observed_at=observed_at,
+            source=source,
+            verified=verified,
+            provenance=provenance,
+        )
+        self.ledger.record_outcome(outcome)
+        assessment = self.ledger.assess(plan_id)
+        return PlanObservation(
+            prediction_id=plan_id,
+            outcome_id=outcome_id,
+            expected_actions=plan.plan.actions,
+            observed_actions=observed_actions,
+            action_sequence_match=observed_actions == plan.plan.actions,
+            goal_achieved=achieved,
+            assessment=assessment,
+        )

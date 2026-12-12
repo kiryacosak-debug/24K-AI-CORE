@@ -3,6 +3,7 @@ from .beliefs import BeliefAssessment, BeliefLedger, BeliefStatus, Evidence, Pro
 from .decision import (CandidateAudit, ClaimAudit, DecisionCandidate, DecisionEngine, DecisionResult)
 from .projection import BeliefProjection, project_supported_beliefs, proposition_fact
 from .planning import EvidenceGroundedPlanner, GroundedPlan
+from .plan_feedback import PlanExecutionObserver, PlanObservation
 from .revision import (
     ReasoningErrorKind, ReasoningRevisionLedger, RevisionDecision,
     RevisionProposal, RevisionStatus,
@@ -15,6 +16,6 @@ __all__ = [
     "BeliefStatus", "Evidence", "PlanResult", "Proposition", "ReasoningErrorKind",
     "ReasoningRevisionLedger", "RevisionDecision", "RevisionProposal",
     "RevisionStatus", "SymbolicPlanner", "WorldState", "project_supported_beliefs",
-    "EvidenceGroundedPlanner", "GroundedPlan",
+    "EvidenceGroundedPlanner", "GroundedPlan", "PlanExecutionObserver", "PlanObservation",
     "proposition_fact",
 ]
