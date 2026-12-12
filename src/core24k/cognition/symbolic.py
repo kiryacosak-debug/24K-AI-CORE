@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import Iterable
+from math import isfinite
+from typing import Iterable, Mapping
 
 
 def _facts(values: Iterable[str], field: str) -> frozenset[str]:
@@ -73,8 +74,8 @@ class PlanResult:
 class SymbolicPlanner:
     """Deterministic breadth-first planner with explicit search bounds.
 
-    Actions are treated as unit-cost for search ordering. The declared action
-    cost is retained for downstream scoring but is not yet used by this BFS.
+    Actions are treated as unit-cost for search ordering. Optional action
+    priorities affect tie-breaking only; they never override BFS depth ordering.
     """
 
     def __init__(self, *, max_expansions: int = 10_000, max_depth: int = 64) -> None:
@@ -88,12 +89,27 @@ class SymbolicPlanner:
         initial: WorldState,
         goals: Iterable[str],
         actions: Iterable[ActionOperator],
+        *,
+        action_priorities: Mapping[str, float] | None = None,
     ) -> PlanResult:
         target = _facts(goals, "goals")
-        operators = tuple(sorted(actions, key=lambda item: item.action_id))
+        supplied_priorities = dict(action_priorities or {})
+        if any(not isinstance(key, str) or not key.strip() for key in supplied_priorities):
+            raise ValueError("action priority keys must be non-empty action IDs")
+        for value in supplied_priorities.values():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
+                raise ValueError("action priorities must be finite numbers")
+        operators = tuple(actions)
         ids = [item.action_id for item in operators]
         if len(ids) != len(set(ids)):
             raise ValueError("action_id values must be unique")
+        unknown = set(supplied_priorities) - set(ids)
+        if unknown:
+            raise ValueError(f"priorities reference unknown actions: {sorted(unknown)}")
+        operators = tuple(sorted(
+            operators,
+            key=lambda item: (-float(supplied_priorities.get(item.action_id, 0.0)), item.action_id),
+        ))
         if initial.satisfies(target):
             return PlanResult((), True, 0, "goal_already_satisfied")
 
