@@ -49,8 +49,9 @@ def _visual_inputs(batch: Mapping[str, Tensor]) -> dict[str, Tensor] | None:
 def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tensor], *,
                             value_weight: float = 1.0, action_weight: float = 1.0,
                             alignment_weight: float = 0.0,
-                            temporal_order_weight: float = 0.25) -> dict[str, Tensor]:
-    if min(value_weight, action_weight, alignment_weight, temporal_order_weight) < 0:
+                            temporal_order_weight: float = 0.25,
+                            next_state_prediction_weight: float = 0.25) -> dict[str, Tensor]:
+    if min(value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight) < 0:
         raise ValueError("loss weights must be non-negative")
     input_ids = batch["input_ids"]
     attention_mask = batch.get("attention_mask")
@@ -138,7 +139,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         language_loss + value_weight * value_loss
         + action_weight * action_loss + alignment_weight * alignment_loss
         + temporal_order_weight * temporal_order_loss
-        + 0.25 * next_state_loss
+        + next_state_prediction_weight * next_state_loss
     )
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
@@ -153,7 +154,8 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
 def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor], optimizer: Optimizer, *,
                          max_grad_norm: float = 1.0, value_weight: float = 1.0,
                          action_weight: float = 1.0, alignment_weight: float = 0.0,
-                         temporal_order_weight: float = 0.25) -> dict[str, float]:
+                         temporal_order_weight: float = 0.25,
+                         next_state_prediction_weight: float = 0.25) -> dict[str, float]:
     if max_grad_norm <= 0:
         raise ValueError("max_grad_norm must be positive")
     model.train()
@@ -162,6 +164,7 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
         model, batch, value_weight=value_weight, action_weight=action_weight,
         alignment_weight=alignment_weight,
         temporal_order_weight=temporal_order_weight,
+        next_state_prediction_weight=next_state_prediction_weight,
     )
     metrics["loss"].backward()
     nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)

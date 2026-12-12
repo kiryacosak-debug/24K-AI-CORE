@@ -18,6 +18,7 @@ class CognitiveTrainingConfig:
     value_weight: float = 0.0
     action_weight: float = 0.0
     alignment_weight: float = 0.0
+    next_state_prediction_weight: float = 0.25
     seed: int = 24
 
     def validate(self) -> None:
@@ -25,8 +26,10 @@ class CognitiveTrainingConfig:
             raise ValueError("epochs must be a positive integer")
         if self.max_grad_norm <= 0:
             raise ValueError("max_grad_norm must be positive")
-        if min(self.value_weight, self.action_weight, self.alignment_weight) < 0:
+        if min(self.value_weight, self.action_weight, self.alignment_weight, self.next_state_prediction_weight) < 0:
             raise ValueError("auxiliary loss weights must be non-negative")
+        if self.next_state_prediction_weight > 2.0:
+            raise ValueError("next_state_prediction_weight must be <= 2.0")
         if type(self.seed) is not int:
             raise ValueError("seed must be an integer")
 
@@ -62,13 +65,15 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
     config.validate()
     model.to(device)
     totals = {"loss": 0.0, "language_loss": 0.0, "value_loss": 0.0,
-              "action_loss": 0.0, "alignment_loss": 0.0}
+              "action_loss": 0.0, "alignment_loss": 0.0,
+              "next_state_prediction_loss": 0.0}
     count = 0
     for batch in batches:
         metrics = train_cognitive_step(
             model, _move_batch(batch, device), optimizer,
             max_grad_norm=config.max_grad_norm, value_weight=config.value_weight,
             action_weight=config.action_weight, alignment_weight=config.alignment_weight,
+            next_state_prediction_weight=config.next_state_prediction_weight,
         )
         for name in totals:
             totals[name] += metrics[name]
@@ -95,6 +100,7 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
                 model, _move_batch(batch, device),
                 value_weight=config.value_weight, action_weight=config.action_weight,
                 alignment_weight=config.alignment_weight,
+                next_state_prediction_weight=config.next_state_prediction_weight,
             )
             for name in totals:
                 totals[name] += float(metrics[name])

@@ -108,7 +108,13 @@ def make_learning_cycle_record(
         baseline_sha256=promotion.baseline_sha256,
         candidate_sha256=promotion.candidate_sha256,
         baseline_metrics=_metrics(promotion.baseline),
-        candidate_metrics=_metrics(promotion.candidate),
+        candidate_metrics=_metrics(promotion.candidate) | {
+            "training_next_state_loss": (
+                sum(float(row["train_next_state_prediction_loss"]) for row in learning.training_history
+                    if "train_next_state_prediction_loss" in row)
+                / max(1, sum("train_next_state_prediction_loss" in row for row in learning.training_history))
+            ),
+        },
         rejection_reasons=tuple(promotion.reasons),
         registered_artifact_ref=registered_artifact_ref,
         created_by=context.principal.user_id,

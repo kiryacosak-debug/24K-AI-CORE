@@ -6,7 +6,7 @@ Candidates are never activated automatically.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Mapping
 
 import torch
@@ -117,6 +117,27 @@ def train_from_persistent_experiences(
         if not isinstance(visual_store, SQLiteVisualFeatureStore):
             raise TypeError("visual_store must be a SQLiteVisualFeatureStore")
         visual_records = visual_store.load(context=context)
+
+    if cycle_ledger is not None:
+        prior_records = cycle_ledger.list(context=context, model_id=model_id)
+        benchmark = examples_fingerprint(splits["test"])
+        prior_losses = [
+            float(record.candidate_metrics["training_next_state_loss"])
+            for record in prior_records
+            if record.benchmark_sha256 == benchmark
+            and isinstance(record.candidate_metrics, Mapping)
+            and isinstance(record.candidate_metrics.get("training_next_state_loss"), (int, float))
+        ]
+        if len(prior_losses) >= 2:
+            previous, latest = prior_losses[-2], prior_losses[-1]
+            weight = config.training.next_state_prediction_weight
+            if latest > previous * 1.02:
+                weight = min(0.5, weight * 1.10)
+            elif latest < previous * 0.98:
+                weight = max(0.1, weight * 0.95)
+            config = replace(config, training=replace(
+                config.training, next_state_prediction_weight=weight,
+            ))
 
     training = learn_and_promote(
         active_model, corpus, ontology=ontology, device=device,
