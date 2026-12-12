@@ -64,6 +64,13 @@ def test_memory_rejects_cross_tenant_append_and_duplicate_event():
     memory.append(item, context=context())
     with pytest.raises(ValueError, match="already exists"):
         memory.append(item, context=context())
+    duplicate_cycle = make_intervention_record(
+        context=context(), model_id="native-core", cycle_id="cycle-1",
+        benchmark_sha256="a" * 64, intervention_parameters={"epochs": 2},
+        baseline_sha256="b" * 64, candidate_sha256="c" * 64, outcome="stable",
+    )
+    with pytest.raises(ValueError, match="cycle already exists"):
+        memory.append(duplicate_cycle, context=context())
 
 
 def test_precedent_summary_is_observational_not_causal():

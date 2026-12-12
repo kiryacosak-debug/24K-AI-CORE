@@ -165,8 +165,11 @@ class InMemoryCausalLearningMemory:
             raise PermissionError("intervention memory tenant mismatch")
         with self._lock:
             key = (record.tenant_id, record.event_id)
-            if key in self._records:
-                raise ValueError("intervention event already exists")
+            if key in self._records or any(
+                tenant == record.tenant_id and existing.cycle_id == record.cycle_id
+                for (tenant, _), existing in self._records.items()
+            ):
+                raise ValueError("intervention event or cycle already exists")
             self._records[key] = record
 
     def similar(self, *, context: PrincipalContext, model_id: str,
