@@ -255,7 +255,7 @@ class InMemoryGenerationJobRepository:
                 if job.tenant_id != context.tenant.tenant_id:
                     continue
                 if job.status is JobStatus.RUNNING and job.lease_expires_at is not None and job.lease_expires_at <= now:
-                    status = JobStatus.QUEUED if retryable and job.attempt_count < job.max_attempts else JobStatus.FAILED
+                    status = JobStatus.QUEUED if job.attempt_count < job.max_attempts else JobStatus.FAILED
                     updated = replace(
                         job, status=status, lease_owner=None, lease_token=None, lease_expires_at=None,
                         error_code="lease_expired", available_at=now, updated_at=now,
@@ -333,7 +333,7 @@ class InMemoryGenerationJobRepository:
             raise ValueError("a bounded error code and retry delay between 0 and 86400 seconds are required")
         with self._lock:
             job = self._leased(job_id, lease_token, context, now)
-            status = JobStatus.QUEUED if job.attempt_count < job.max_attempts else JobStatus.FAILED
+            status = JobStatus.QUEUED if retryable and job.attempt_count < job.max_attempts else JobStatus.FAILED
             updated = replace(
                 job, status=status, error_code=error_code, updated_at=now,
                 available_at=now + retry_delay if status is JobStatus.QUEUED else now,
