@@ -7,12 +7,13 @@ Candidates are never activated automatically.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping
 
 import torch
 
 from core24k.auth.session import PrincipalContext
 from core24k.data.persistent_experiences import CognitiveExperienceStore
+from core24k.data.persistent_visual_features import SQLiteVisualFeatureStore
 from core24k.data.cognitive_experiences import ActionOntology
 from core24k.models.cognitive_core import NativeCognitiveCore
 from core24k.registry.cognitive_checkpoints import (
@@ -56,6 +57,8 @@ def train_from_persistent_experiences(
     promotion_policy: PromotionPolicy = PromotionPolicy(),
     training_example_ids: frozenset[str] | None = None,
     cycle_ledger: LearningCycleLedger | None = None,
+    visual_store: SQLiteVisualFeatureStore | None = None,
+    visual_input_dims: Mapping[str, int] | None = None,
 ) -> PersistentLearningCycleResult:
     """Train from a tenant snapshot, optionally replaying prior train examples.
 
@@ -107,10 +110,19 @@ def train_from_persistent_experiences(
             f"independent experience groups (split counts: {split_counts})"
         )
 
+    if (visual_store is None) != (visual_input_dims is None):
+        raise ValueError("visual_store and visual_input_dims must be supplied together")
+    visual_records = None
+    if visual_store is not None:
+        if not isinstance(visual_store, SQLiteVisualFeatureStore):
+            raise TypeError("visual_store must be a SQLiteVisualFeatureStore")
+        visual_records = visual_store.load(context=context)
+
     training = learn_and_promote(
         active_model, corpus, ontology=ontology, device=device,
         config=config, promotion_policy=promotion_policy,
         training_example_ids=training_example_ids,
+        visual_records=visual_records, visual_input_dims=visual_input_dims,
     )
     registered = None
     if training.promotion.promoted:
