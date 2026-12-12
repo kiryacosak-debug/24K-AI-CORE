@@ -58,3 +58,115 @@ def test_steps_are_bounded():
     engine=FlowDiTImageEngine(info(),Pipeline(),Sink())
     with pytest.raises(ValueError):
         engine.generate(GenerationRequest(TaskType.TEXT_TO_IMAGE,"portrait",parameters={"steps":999}))
+
+
+def test_native_flow_dit_factory_builds_pipeline_from_exact_components(monkeypatch):
+    from core24k.pipeline import image as image_module
+    from core24k.inference.adapters import FlowDiTImageEngine
+
+    class FakePipeline:
+        def __init__(self, model, autoencoder, text_encoder, compatibility):
+            self.model = model
+            self.autoencoder = autoencoder
+            self.text_encoder = text_encoder
+            self.compatibility = compatibility
+        def generate(self, *args, **kwargs):
+            return SimpleNamespace(images=["pixels"])
+
+    monkeypatch.setattr(image_module, "ImageGenerationPipeline", FakePipeline)
+    model, vae, encoder, compatibility = object(), object(), object(), object()
+    factory = EngineAdapterFactory()
+    factory.register_native_flow_dit()
+    engine = factory.build(
+        "24k-flow-dit", info=info(), model=model, autoencoder=vae,
+        text_encoder=encoder, compatibility=compatibility, asset_sink=Sink(),
+    )
+    assert isinstance(engine, FlowDiTImageEngine)
+    assert engine.pipeline.model is model
+    assert engine.pipeline.autoencoder is vae
+    assert engine.pipeline.text_encoder is encoder
+    assert engine.pipeline.compatibility is compatibility
+
+
+def test_verified_factory_registration_loads_then_builds_then_registers(tmp_path, monkeypatch):
+    import hashlib
+    from types import SimpleNamespace
+    from core24k.pipeline import image as image_module
+    from core24k.pipeline import compatibility as compatibility_module
+    from core24k.contracts import ComponentLicense, TaskType
+    from core24k.factory.manifest import ModelManifest
+    from core24k.registry.checkpoints import CheckpointLoadReport
+    from core24k.registry.models import VerifiedModelRegistry
+
+    class FakePipeline:
+        def __init__(self, model, autoencoder, text_encoder, compatibility):
+            self.model = model
+            self.autoencoder = autoencoder
+            self.text_encoder = text_encoder
+            self.compatibility = compatibility
+        def generate(self, *args, **kwargs):
+            return SimpleNamespace(images=["pixels"])
+
+    class FakeLoader:
+        def __init__(self):
+            self.called = False
+        def load_flow_dit(self, path, *, model, manifest):
+            self.called = True
+            return CheckpointLoadReport(
+                manifest.model_id, manifest.version, "24k-flow-dit", "1",
+                manifest.checkpoint_sha256, 8, 1, 1,
+            )
+
+    monkeypatch.setattr(image_module, "ImageGenerationPipeline", FakePipeline)
+    monkeypatch.setattr(compatibility_module, "validate_image_stack", lambda *args: None)
+    checkpoint = tmp_path / "weights.pt"
+    checkpoint.write_bytes(b"approved weights")
+    digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+    license = ComponentLicense(
+        "approved", "1", "MIT", "https://example.invalid/license",
+        "weights", True, True,
+    )
+    manifest = ModelManifest(
+        "native-demo", "1", (TaskType.TEXT_TO_IMAGE,),
+        license, license, checkpoint_sha256=digest,
+    )
+    model, vae, encoder = object(), object(), object()
+    compatibility = SimpleNamespace(
+        architecture_id="24k-flow-dit", model_id="native-demo",
+        model_version="1", checkpoint_sha256=digest,
+    )
+    model_info = ModelInfo(
+        "native-demo", "1", (TaskType.TEXT_TO_IMAGE,), Modality.IMAGE,
+        license, license, enabled=True,
+    )
+    loader = FakeLoader()
+    factory = EngineAdapterFactory()
+    factory.register_native_flow_dit()
+    registry = VerifiedModelRegistry()
+    registered, report = factory.register_verified_flow_dit(
+        registry, manifest, str(checkpoint),
+        info=model_info, model=model, autoencoder=vae,
+        text_encoder=encoder, compatibility=compatibility,
+        asset_sink=Sink(), loader=loader,
+    )
+    assert loader.called
+    assert report.model_id == "native-demo"
+    assert registered.engine.pipeline.model is model
+    assert registry.resolve("native-demo", TaskType.TEXT_TO_IMAGE) is registered.engine
+
+
+def test_verified_factory_rejects_non_native_architecture_before_loading():
+    from types import SimpleNamespace
+    factory = EngineAdapterFactory()
+    factory.register_native_flow_dit()
+    compatibility = SimpleNamespace(
+        architecture_id="other", model_id="x", model_version="1",
+        checkpoint_sha256="0" * 64,
+    )
+    manifest = SimpleNamespace(model_id="x", version="1", checkpoint_sha256="0" * 64)
+    with pytest.raises(ValueError, match="native registration"):
+        factory.register_verified_flow_dit(
+            object(), manifest, "unused", info=info(), model=object(),
+            autoencoder=object(), text_encoder=object(),
+            compatibility=compatibility, asset_sink=Sink(),
+        )

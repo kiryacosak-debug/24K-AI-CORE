@@ -119,6 +119,84 @@ class EngineAdapterFactory:
             raise TypeError("adapter engine info must be ModelInfo")
         return engine
 
+    def register_native_flow_dit(self) -> None:
+        """Install the reviewed native image adapter builder."""
+        def build_native(
+            *,
+            info: ModelInfo,
+            model: Any,
+            autoencoder: Any,
+            text_encoder: Any,
+            compatibility: Any,
+            asset_sink: ImageAssetSink,
+            edit_resolver: EditReferenceResolver | None = None,
+        ) -> Engine:
+            from core24k.pipeline.image import ImageGenerationPipeline
+
+            pipeline = ImageGenerationPipeline(
+                model, autoencoder, text_encoder, compatibility
+            )
+            return FlowDiTImageEngine(
+                info, pipeline, asset_sink, edit_resolver=edit_resolver
+            )
+
+        self.register("24k-flow-dit", build_native)
+
+    def register_verified_flow_dit(
+        self,
+        registry: Any,
+        manifest: Any,
+        checkpoint_path: str,
+        *,
+        info: ModelInfo,
+        model: Any,
+        autoencoder: Any,
+        text_encoder: Any,
+        compatibility: Any,
+        asset_sink: ImageAssetSink,
+        edit_resolver: EditReferenceResolver | None = None,
+        loader: Any = None,
+        enabled: bool = True,
+    ) -> tuple[Any, Any]:
+        """Verify and load a native stack, build its adapter, then register it."""
+        from core24k.pipeline.compatibility import validate_image_stack
+        from core24k.registry.checkpoints import VerifiedCheckpointLoader
+        from core24k.registry.models import validate_engine_pipeline_binding
+
+        if compatibility.architecture_id != "24k-flow-dit":
+            raise ValueError("native registration requires the 24k-flow-dit architecture")
+        if compatibility.model_id != manifest.model_id:
+            raise ValueError("compatibility model identity does not match manifest")
+        if compatibility.model_version != manifest.version:
+            raise ValueError("compatibility model version does not match manifest")
+        if compatibility.checkpoint_sha256.lower() != manifest.checkpoint_sha256.lower():
+            raise ValueError("compatibility checksum does not match manifest")
+        report = (loader or VerifiedCheckpointLoader()).load_flow_dit(
+            checkpoint_path, model=model, manifest=manifest
+        )
+        validate_image_stack(model, autoencoder, text_encoder, compatibility)
+        engine = self.build(
+            compatibility.architecture_id,
+            info=info,
+            model=model,
+            autoencoder=autoencoder,
+            text_encoder=text_encoder,
+            compatibility=compatibility,
+            asset_sink=asset_sink,
+            edit_resolver=edit_resolver,
+        )
+        validate_engine_pipeline_binding(
+            engine,
+            model=model,
+            autoencoder=autoencoder,
+            text_encoder=text_encoder,
+            compatibility=compatibility,
+        )
+        registered = registry.register(
+            manifest, checkpoint_path, engine, enabled=enabled
+        )
+        return registered, report
+
 
 class VideoAssetSink(Protocol):
     def store_generated_video(self, video: Any, request: GenerationRequest, model_id: str) -> str: ...
