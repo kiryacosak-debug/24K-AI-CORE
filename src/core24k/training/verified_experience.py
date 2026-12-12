@@ -76,11 +76,33 @@ def ingest_verified_plan_experience(
     if not callable(accept):
         raise TypeError("durable_memory must expose accept_experience")
     lifecycle_store = experience_store if all(callable(getattr(experience_store, name, None)) for name in ("stage", "mark_memory_committed", "mark_ready_for_training")) else None
+    memory_entry_id = f"plan:{observation.prediction_id}"
     if lifecycle_store is not None:
-        lifecycle_store.stage(example, context=context)
+        if visual_inputs is not None:
+            raise ValueError(
+                "PostgreSQL recovery currently accepts text-only memory events; "
+                "multimodal recovery requires a durable visual artifact reference"
+            )
+        payload = {
+            "format_version": 1,
+            "entry_id": memory_entry_id,
+            "input_ids": input_ids.detach().to(device="cpu", dtype=torch.long).tolist(),
+            "attention_mask": (
+                None if attention_mask is None
+                else attention_mask.detach().to(device="cpu", dtype=torch.bool).tolist()
+            ),
+            "source": outcome.source,
+            "license_id": example.license_id,
+            "salience": float(salience),
+            "confidence": float(confidence),
+            "support_count": int(support_count),
+            "occurred_at": occurred_at.isoformat(),
+            "visual_inputs": None,
+        }
+        lifecycle_store.stage(example, context=context, memory_payload=payload)
 
     memory_result = accept(
-        model=model, context=context, entry_id=f"plan:{observation.prediction_id}",
+        model=model, context=context, entry_id=memory_entry_id,
         input_ids=input_ids, source=outcome.source, license_id=example.license_id,
         rights_verified=True, salience=salience, confidence=confidence,
         support_count=support_count, occurred_at=occurred_at,

@@ -45,7 +45,7 @@ class FakeCursor:
         if "set_config" in normalized:
             self.database.tenant = params[0]
         elif normalized.startswith("INSERT INTO core_cognitive_experiences"):
-            tenant, example_id, group_id, text, digest, action, target, source, license_id, rights = params
+            tenant, example_id, group_id, text, digest, action, target, source, license_id, rights, *payload = params
             key = (tenant, example_id)
             if key in self.database.records or (tenant, digest) in self.database.digests:
                 raise ValueError("duplicate key violates unique constraint")
@@ -55,6 +55,9 @@ class FakeCursor:
             self.database.digests.add((tenant, digest))
             self.database.states[key] = (
                 "pending_memory" if "'pending_memory'" in normalized else "ready_for_training"
+            )
+            self.database.payloads[key] = (
+                __import__("json").loads(payload[0]) if payload else {}
             )
         elif normalized.startswith("SELECT 1 FROM core_cognitive_experiences"):
             tenant, example_id, digest = params
@@ -70,6 +73,12 @@ class FakeCursor:
                 self.rowcount = 1
             else:
                 self.rowcount = 0
+        elif normalized.startswith("SELECT example_id, memory_payload, ingestion_state"):
+            self.rows = [
+                (key[1], self.database.payloads[key], state)
+                for key, state in sorted(self.database.states.items())
+                if key[0] == params[0] and state in ("pending_memory", "memory_committed")
+            ]
         elif normalized.startswith("SELECT example_id, group_id, text") and "ingestion_state IN ('pending_memory','memory_committed')" in normalized:
             self.rows = [
                 (*record, self.database.states[(tenant, record[0])])
@@ -125,6 +134,7 @@ class FakeDatabase:
         self.records = {}
         self.digests = set()
         self.states = {}
+        self.payloads = {}
         self.tenant = None
 
     def connect(self):
@@ -214,3 +224,48 @@ def test_recovery_resumes_after_memory_commit_without_repeating_callback():
         raise AssertionError("memory already committed; reconciliation must not repeat")
     assert store.recover_pending(context=context, reconcile_memory=must_not_run) == ("pg-1",)
     assert store.count(context=context) == 1
+
+
+
+def test_recovery_replays_persisted_text_payload_through_native_memory():
+    database = FakeDatabase()
+    store = PostgresCognitiveExperienceStore(database.connect)
+    context = make_context()
+    example = make_example()
+    payload = {
+        "format_version": 1, "entry_id": "plan:prediction-7",
+        "input_ids": [[11, 12, 13]], "attention_mask": [[True, True, True]],
+        "source": "owned-source", "license_id": "license:owned",
+        "salience": 0.8, "confidence": 0.9, "support_count": 1,
+        "occurred_at": "2026-12-12T12:00:00+00:00", "visual_inputs": None,
+    }
+    store.stage(example, context=context, memory_payload=payload)
+    calls = []
+    class MemoryResult:
+        action = type("Action", (), {"value": "retained"})()
+    class Memory:
+        def accept_experience(self, **kwargs):
+            calls.append(kwargs)
+            return MemoryResult()
+    recovered = store.recover_pending_with_memory(
+        context=context, model=object(), durable_memory=Memory()
+    )
+    assert recovered == ("pg-1",)
+    assert len(calls) == 1
+    assert calls[0]["entry_id"] == "plan:prediction-7"
+    assert calls[0]["input_ids"].tolist() == [[11, 12, 13]]
+    assert calls[0]["attention_mask"].tolist() == [[True, True, True]]
+    assert calls[0]["visual_inputs"] is None
+    assert store.count(context=context) == 1
+
+
+def test_recovery_leaves_legacy_or_incomplete_outbox_payload_staged():
+    database = FakeDatabase()
+    store = PostgresCognitiveExperienceStore(database.connect)
+    context = make_context()
+    store.stage(make_example(), context=context)
+    assert store.recover_pending_with_memory(
+        context=context, model=object(), durable_memory=object()
+    ) == ()
+    assert store.count(context=context) == 0
+    assert store.pending_recovery(context=context) == (("pg-1", "pending_memory"),)

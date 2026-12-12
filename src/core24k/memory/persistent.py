@@ -48,6 +48,17 @@ class PersistentAssociativeMemory:
         now = now.astimezone(timezone.utc)
         score = self._score(candidate, now)
         existing = self.repository.entries_for_tenant(candidate.tenant_id, context)
+        prior = next((entry for entry in existing if entry.entry_id == candidate.entry_id), None)
+        if prior is not None:
+            same_vectors = torch.equal(prior.key, candidate.key.detach().to(device="cpu", dtype=torch.float32)) and torch.equal(
+                prior.value, candidate.value.detach().to(device="cpu", dtype=torch.float32)
+            )
+            if not same_vectors or prior.source != candidate.source or prior.license_id != candidate.license_id:
+                raise ValueError("memory entry_id already exists with a different immutable payload")
+            return ConsolidationResult(
+                ConsolidationAction.RETAINED, score, prior.entry_id,
+                "idempotent replay: the exact verified memory entry is already durable",
+            )
         if existing:
             keys = torch.stack([entry.key for entry in existing])
             query = candidate.key.detach().to(device="cpu", dtype=torch.float32)

@@ -6,6 +6,7 @@ Production multi-instance deployments should use a transactional shared database
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import sqlite3
 import unicodedata
@@ -245,10 +246,24 @@ class PostgresCognitiveExperienceStore:
                     )
                     return cursor.fetchone() is not None
 
-    def stage(self, example: CognitiveTrainingExample, *, context: PrincipalContext) -> None:
-        """Durably register a verified experience, not yet eligible for training."""
+    def stage(
+        self, example: CognitiveTrainingExample, *, context: PrincipalContext,
+        memory_payload: dict | None = None,
+    ) -> None:
+        """Durably register a verified experience and its replayable text-memory event."""
         tenant_id = self._tenant(context)
         values = self._values(example, tenant_id)
+        if memory_payload is not None:
+            if not isinstance(memory_payload, dict):
+                raise TypeError("memory_payload must be a JSON object")
+            try:
+                payload_json = json.dumps(memory_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("memory_payload must contain finite JSON-compatible values") from exc
+            if len(payload_json.encode("utf-8")) > 256_000:
+                raise ValueError("memory_payload exceeds the 256 KB recovery limit")
+        else:
+            payload_json = "{}"
         try:
             with self._connection_factory() as connection:
                 with connection.transaction():
@@ -257,9 +272,9 @@ class PostgresCognitiveExperienceStore:
                         cursor.execute(
                             """INSERT INTO core_cognitive_experiences
                             (tenant_id, example_id, group_id, text, text_sha256, action_id,
-                             value_target, source, license_id, rights_verified, ingestion_state)
-                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending_memory')""",
-                            values,
+                             value_target, source, license_id, rights_verified, ingestion_state, memory_payload)
+                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending_memory',%s::jsonb)""",
+                            (*values, payload_json),
                         )
         except Exception as exc:
             if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
@@ -305,6 +320,71 @@ class PostgresCognitiveExperienceStore:
                     )
                     rows = cursor.fetchall()
         return tuple((self._row(row[:8]), str(row[8])) for row in rows)
+
+    def recover_pending_with_memory(
+        self, *, context: PrincipalContext, model, durable_memory,
+    ) -> tuple[str, ...]:
+        """Replay staged text-only events through native 24K weights, then release for training.
+
+        Visual tensors are intentionally not serialized into this outbox. Multimodal
+        replay requires a separately durable, rights-checked artifact reference.
+        """
+        import torch
+        from datetime import datetime
+
+        accept = getattr(durable_memory, "accept_experience", None)
+        if not callable(accept):
+            raise TypeError("durable_memory must expose accept_experience")
+        tenant_id = self._tenant(context)
+        with self._connection_factory() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    self._install_tenant(cursor, context)
+                    cursor.execute(
+                        """SELECT example_id, memory_payload, ingestion_state
+                        FROM core_cognitive_experiences
+                        WHERE tenant_id=%s AND ingestion_state IN ('pending_memory','memory_committed')
+                        ORDER BY created_at, example_id""",
+                        (tenant_id,),
+                    )
+                    events = cursor.fetchall()
+        recovered = []
+        for example_id, raw_payload, state in events:
+            if str(state) == "pending_memory":
+                payload = raw_payload
+                if isinstance(payload, str):
+                    payload = json.loads(payload)
+                if not isinstance(payload, dict) or payload.get("format_version") != 1:
+                    continue
+                required = ("entry_id", "input_ids", "source", "license_id",
+                            "salience", "confidence", "support_count", "occurred_at")
+                if any(key not in payload for key in required):
+                    continue
+                if payload.get("visual_inputs") is not None:
+                    continue
+                input_ids = torch.tensor(payload["input_ids"], dtype=torch.long)
+                attention = payload.get("attention_mask")
+                attention_mask = None if attention is None else torch.tensor(attention, dtype=torch.bool)
+                try:
+                    occurred_at = datetime.fromisoformat(payload["occurred_at"])
+                except (TypeError, ValueError):
+                    continue
+                result = accept(
+                    model=model, context=context, entry_id=str(payload["entry_id"]),
+                    input_ids=input_ids, source=str(payload["source"]),
+                    license_id=str(payload["license_id"]), rights_verified=True,
+                    salience=float(payload["salience"]), confidence=float(payload["confidence"]),
+                    support_count=int(payload["support_count"]), occurred_at=occurred_at,
+                    attention_mask=attention_mask, visual_inputs=None,
+                )
+                action = getattr(getattr(result, "action", None), "value",
+                                 getattr(result, "action", None))
+                if action == "deferred":
+                    continue
+                self.mark_memory_committed(str(example_id), context=context)
+            self.mark_ready_for_training(str(example_id), context=context)
+            recovered.append(str(example_id))
+        return tuple(recovered)
 
     def recover_pending(
         self, *, context: PrincipalContext,

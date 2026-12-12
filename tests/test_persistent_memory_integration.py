@@ -79,3 +79,25 @@ def test_cross_tenant_candidate_is_rejected():
 def test_empty_memory_returns_no_model_inputs():
     context, repo = setup()
     assert PersistentAssociativeMemory(repo,width=3).model_inputs(torch.tensor([1.,0.,0.]),context=context) is None
+
+
+
+def test_replaying_same_memory_entry_is_idempotent_without_reinforcement():
+    context, repo = setup()
+    service = PersistentAssociativeMemory(repo, width=3)
+    original = candidate(entry_id="plan:p-1")
+    first = service.consolidate(original, context=context)
+    second = service.consolidate(original, context=context)
+    assert first.action is ConsolidationAction.RETAINED
+    assert second.action is ConsolidationAction.RETAINED
+    assert second.matched_entry_id == "plan:p-1"
+    assert repo.support == {}
+
+
+def test_replaying_memory_entry_id_with_different_vectors_fails_closed():
+    context, repo = setup()
+    service = PersistentAssociativeMemory(repo, width=3)
+    service.consolidate(candidate(entry_id="plan:p-1"), context=context)
+    changed = candidate(entry_id="plan:p-1", key=torch.tensor([0., 1., 0.]))
+    with pytest.raises(ValueError, match="different immutable payload"):
+        service.consolidate(changed, context=context)
