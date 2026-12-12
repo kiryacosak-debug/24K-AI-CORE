@@ -97,7 +97,9 @@ class ReasoningRevisionLedger:
             raise ValueError("revision proposals require verified outcome provenance")
 
         supporting = _evidence_ids(supporting_evidence_ids, "supporting_evidence_ids")
-        contradicting = _evidence_ids(contradicting_evidence_ids, "contradicting_evidence_ids")
+        contradicting = _evidence_ids(
+            contradicting_evidence_ids, "contradicting_evidence_ids", allow_empty=True
+        )
         if assessment.outcome.outcome_id not in supporting:
             raise ValueError("supporting evidence must include the verified outcome ID")
         if set(supporting) & set(contradicting):
@@ -180,8 +182,10 @@ class ReasoningRevisionLedger:
         return tuple(sorted(self._decisions.values(), key=lambda item: (item.decided_at, item.decision_id)))
 
 
-def _evidence_ids(values: tuple[str, ...], field: str) -> tuple[str, ...]:
-    if not isinstance(values, tuple) or not values:
+def _evidence_ids(
+    values: tuple[str, ...], field: str, *, allow_empty: bool = False
+) -> tuple[str, ...]:
+    if not isinstance(values, tuple) or (not values and not allow_empty):
         raise ValueError(f"{field} must be a non-empty tuple of evidence IDs")
     if any(not isinstance(value, str) or not value.strip() for value in values):
         raise ValueError(f"{field} must contain non-empty strings")
