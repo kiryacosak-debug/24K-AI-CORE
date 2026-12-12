@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import io
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
@@ -59,20 +59,35 @@ class VerifiedCheckpointLoader:
         if not checkpoint_path.is_file():
             raise ValueError("checkpoint path must identify a regular file")
         with checkpoint_path.open("rb") as stream:
-            payload_bytes = stream.read(self.max_checkpoint_bytes + 1)
-        if not payload_bytes:
-            raise ValueError("checkpoint is empty")
-        if len(payload_bytes) > self.max_checkpoint_bytes:
-            raise ValueError("checkpoint exceeds configured maximum size")
+            file_stat = __import__("os").fstat(stream.fileno())
+            if not stat.S_ISREG(file_stat.st_mode):
+                raise ValueError("checkpoint must be a regular file")
+            checkpoint_bytes = file_stat.st_size
+            if checkpoint_bytes <= 0:
+                raise ValueError("checkpoint is empty")
+            if checkpoint_bytes > self.max_checkpoint_bytes:
+                raise ValueError("checkpoint exceeds configured maximum size")
 
-        actual_digest = hashlib.sha256(payload_bytes).hexdigest()
-        if not hmac.compare_digest(actual_digest.lower(), manifest.checkpoint_sha256.lower()):
-            raise PermissionError("checkpoint checksum does not match approved manifest")
+            def digest_open_file() -> str:
+                digest = hashlib.sha256()
+                stream.seek(0)
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+                return digest.hexdigest()
 
-        try:
-            payload = torch.load(io.BytesIO(payload_bytes), map_location="cpu", weights_only=True)
-        except Exception as exc:
-            raise ValueError("checkpoint could not be decoded by the restricted weights-only loader") from exc
+            actual_digest = digest_open_file()
+            if not hmac.compare_digest(actual_digest.lower(), manifest.checkpoint_sha256.lower()):
+                raise PermissionError("checkpoint checksum does not match approved manifest")
+
+            try:
+                stream.seek(0)
+                payload = torch.load(stream, map_location="cpu", weights_only=True)
+            except Exception as exc:
+                raise ValueError("checkpoint could not be decoded by the restricted weights-only loader") from exc
+
+            # Re-hash the same open file descriptor to detect mutation during deserialization.
+            if not hmac.compare_digest(digest_open_file(), actual_digest):
+                raise PermissionError("checkpoint changed while it was being loaded")
 
         if isinstance(payload, Mapping) and "model" in payload:
             state = payload["model"]
@@ -122,7 +137,7 @@ class VerifiedCheckpointLoader:
             architecture_id=architecture_id,
             architecture_revision=architecture_revision,
             checkpoint_sha256=actual_digest,
-            checkpoint_bytes=len(payload_bytes),
+            checkpoint_bytes=checkpoint_bytes,
             tensor_count=tensor_count,
             parameter_count=parameter_count,
         )

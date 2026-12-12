@@ -1,4 +1,5 @@
 import hashlib
+import argparse
 import pytest
 torch = pytest.importorskip("torch")
 
@@ -95,10 +96,8 @@ def test_rejects_nan_weights(tmp_path):
         )
 
 def test_rejects_unsafe_pickle_object(tmp_path):
-    class Unsafe:
-        pass
     checkpoint = tmp_path / "unsafe.pt"
-    torch.save({"model": {"unsafe": Unsafe()}}, checkpoint)
+    torch.save({"model": {"unsafe": argparse.Namespace(value="not-a-tensor")}}, checkpoint)
     with pytest.raises((ValueError, PermissionError)):
         VerifiedCheckpointLoader().load_flow_dit(
             checkpoint, model=model(), manifest=manifest_for(checkpoint)
