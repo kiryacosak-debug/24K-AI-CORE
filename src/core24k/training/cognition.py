@@ -63,6 +63,11 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         video_clips=batch.get("video_clip"),
         memory_keys=batch.get("memory_keys"), memory_values=batch.get("memory_values"),
         memory_mask=batch.get("memory_mask"),
+        semantic_node_features=batch.get("semantic_node_features"),
+        semantic_edge_index=batch.get("semantic_edge_index"),
+        semantic_relation_ids=batch.get("semantic_relation_ids"),
+        semantic_node_mask=batch.get("semantic_node_mask"),
+        semantic_edge_mask=batch.get("semantic_edge_mask"),
     )
     if input_ids.shape[1] < 2:
         raise ValueError("next-token training requires at least two tokens")

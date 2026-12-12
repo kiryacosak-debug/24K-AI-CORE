@@ -207,52 +207,6 @@ class NativeCognitiveCore(nn.Module):
                                     else torch.ones(tokens.shape[:2], device=input_ids.device, dtype=torch.bool))
         elif visual_inputs is not None and len(visual_inputs) == 0:
             raise ValueError("visual_inputs cannot be an empty mapping")
-        # Keep the perception prefix distinct from memory for alignment loss.
-        alignment_prefix_length = sum(tokens.shape[1] for tokens in visual_tokens)
-        graph_inputs = (
-            semantic_node_features, semantic_edge_index, semantic_relation_ids,
-        )
-        if any(item is not None for item in graph_inputs):
-            if any(item is None for item in graph_inputs):
-                raise ValueError(
-                    "semantic_node_features, semantic_edge_index and semantic_relation_ids "
-                    "must be supplied together"
-                )
-            graph_output = self.semantic_graph_encoder(
-                semantic_node_features, semantic_edge_index, semantic_relation_ids,
-                node_mask=semantic_node_mask, edge_mask=semantic_edge_mask,
-            )
-            visual_tokens.append(graph_output.node_embeddings)
-            visual_masks.append(graph_output.node_mask)
-        elif semantic_node_mask is not None or semantic_edge_mask is not None:
-            raise ValueError("semantic masks cannot be supplied without semantic graph inputs")
-        # Retrieved durable memories are causal prefix tokens: every text position
-        # can attend to them, so they influence language as well as action/value.
-        if (memory_keys is None) != (memory_values is None):
-            raise ValueError("memory_keys and memory_values must be supplied together")
-        if memory_values is not None:
-            if memory_values.ndim != 3 or memory_values.shape[0] != batch_size or memory_values.shape[2] != self.width:
-                raise ValueError("memory_values must have shape [batch, slots, model_width]")
-            if memory_values.shape[1] == 0:
-                raise ValueError("memory bank must contain at least one slot")
-            if memory_values.device != input_ids.device or memory_keys.device != input_ids.device:
-                raise ValueError("memory tensors must be on the same device as input_ids")
-            if not bool(torch.isfinite(memory_values).all()) or not bool(torch.isfinite(memory_keys).all()):
-                raise ValueError("memory tensors must be finite")
-            if memory_mask is None:
-                memory_valid = torch.ones(
-                    memory_values.shape[:2], device=input_ids.device, dtype=torch.bool,
-                )
-            else:
-                if memory_mask.shape != memory_values.shape[:2]:
-                    raise ValueError("memory_mask must match [batch, memory slots]")
-                memory_valid = memory_mask.to(device=input_ids.device, dtype=torch.bool)
-                if not bool(memory_valid.any(dim=1).all()):
-                    raise ValueError("each batch item must have at least one valid memory slot")
-            visual_tokens.append(memory_values)
-            visual_masks.append(memory_valid)
-        elif memory_mask is not None:
-            raise ValueError("memory_mask cannot be supplied without memory keys and values")
         prefix_length = sum(tokens.shape[1] for tokens in visual_tokens)
         total_length = prefix_length + text_length
         if total_length > self.max_sequence_length:
@@ -338,6 +292,51 @@ class NativeCognitiveCore(nn.Module):
                 )
         elif visual_inputs is not None and len(visual_inputs) == 0:
             raise ValueError("visual_inputs cannot be an empty mapping")
+        # Keep perception tokens separate from graph and memory context for alignment.
+        alignment_prefix_length = sum(tokens.shape[1] for tokens in visual_tokens)
+        graph_inputs = (
+            semantic_node_features, semantic_edge_index, semantic_relation_ids,
+        )
+        if any(item is not None for item in graph_inputs):
+            if any(item is None for item in graph_inputs):
+                raise ValueError(
+                    "semantic_node_features, semantic_edge_index and semantic_relation_ids "
+                    "must be supplied together"
+                )
+            graph_output = self.semantic_graph_encoder(
+                semantic_node_features, semantic_edge_index, semantic_relation_ids,
+                node_mask=semantic_node_mask, edge_mask=semantic_edge_mask,
+            )
+            visual_tokens.append(graph_output.node_embeddings)
+            visual_masks.append(graph_output.node_mask)
+        elif semantic_node_mask is not None or semantic_edge_mask is not None:
+            raise ValueError("semantic masks cannot be supplied without semantic graph inputs")
+        # Retrieved durable memories become prefix tokens available to all text positions.
+        if (memory_keys is None) != (memory_values is None):
+            raise ValueError("memory_keys and memory_values must be supplied together")
+        if memory_values is not None:
+            if memory_values.ndim != 3 or memory_values.shape[0] != batch_size or memory_values.shape[2] != self.width:
+                raise ValueError("memory_values must have shape [batch, slots, model_width]")
+            if memory_values.shape[1] == 0:
+                raise ValueError("memory bank must contain at least one slot")
+            if memory_values.device != input_ids.device or memory_keys.device != input_ids.device:
+                raise ValueError("memory tensors must be on the same device as input_ids")
+            if not bool(torch.isfinite(memory_values).all()) or not bool(torch.isfinite(memory_keys).all()):
+                raise ValueError("memory tensors must be finite")
+            if memory_mask is None:
+                memory_valid = torch.ones(
+                    memory_values.shape[:2], device=input_ids.device, dtype=torch.bool,
+                )
+            else:
+                if memory_mask.shape != memory_values.shape[:2]:
+                    raise ValueError("memory_mask must match [batch, memory slots]")
+                memory_valid = memory_mask.to(device=input_ids.device, dtype=torch.bool)
+                if not bool(memory_valid.any(dim=1).all()):
+                    raise ValueError("each batch item must have at least one valid memory slot")
+            visual_tokens.append(memory_values)
+            visual_masks.append(memory_valid)
+        elif memory_mask is not None:
+            raise ValueError("memory_mask cannot be supplied without memory keys and values")
         prefix_length = sum(tokens.shape[1] for tokens in visual_tokens)
         total_length = prefix_length + text_length
         if total_length > self.max_sequence_length:
