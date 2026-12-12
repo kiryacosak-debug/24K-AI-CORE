@@ -14,10 +14,12 @@ class DemoEngine:
         self.calls=[]
     @property
     def info(self):
-        return ModelInfo("demo","1",self.tasks,Modality.IMAGE,LICENSE,LICENSE,enabled=True)
+        modality = Modality.VIDEO if self.tasks and self.tasks[0] in (TaskType.TEXT_TO_VIDEO,TaskType.IMAGE_TO_VIDEO) else Modality.IMAGE
+        return ModelInfo("demo","1",self.tasks,modality,LICENSE,LICENSE,enabled=True)
     @property
     def capabilities(self):
-        return EngineCapabilities("demo-test-engine",Modality.IMAGE,tuple(self.tasks))
+        modality = Modality.VIDEO if self.tasks and self.tasks[0] in (TaskType.TEXT_TO_VIDEO,TaskType.IMAGE_TO_VIDEO) else Modality.IMAGE
+        return EngineCapabilities("demo-test-engine",modality,tuple(self.tasks))
     def supports(self,task):
         return task in self.capabilities.tasks
     def generate(self,request):
@@ -45,14 +47,17 @@ def test_generate_job_routes_to_verified_engine(tmp_path):
     assert engine.calls[0].task is TaskType.TEXT_TO_IMAGE
 
 def test_edit_and_video_operation_mapping(tmp_path):
-    engine=DemoEngine()
-    runtime=InferenceRuntime(registry(tmp_path,engine))
+    image_engine=DemoEngine((TaskType.TEXT_TO_IMAGE,TaskType.IMAGE_EDIT))
+    image_runtime=InferenceRuntime(registry(tmp_path/"image",image_engine))
     edit=job(JobOperation.EDIT,{"prompt":"change jacket","model_id":"demo","reference_ids":["asset_reference1"]})
+    assert image_runtime.backend(JobOperation.EDIT).execute(edit,Ctx())=="asset_12345678"
+    assert image_engine.calls[0].task is TaskType.IMAGE_EDIT
+
+    video_engine=DemoEngine((TaskType.TEXT_TO_VIDEO,TaskType.IMAGE_TO_VIDEO))
+    video_runtime=InferenceRuntime(registry(tmp_path/"video",video_engine))
     video=job(JobOperation.VIDEO,{"prompt":"animate","model_id":"demo","frames":24,"fps":24})
-    assert runtime.backend(JobOperation.EDIT).execute(edit,Ctx())=="asset_12345678"
-    assert runtime.backend(JobOperation.VIDEO).execute(video,Ctx())=="asset_12345678"
-    assert engine.calls[0].task is TaskType.IMAGE_EDIT
-    assert engine.calls[1].task is TaskType.TEXT_TO_VIDEO
+    assert video_runtime.backend(JobOperation.VIDEO).execute(video,Ctx())=="asset_12345678"
+    assert video_engine.calls[0].task is TaskType.TEXT_TO_VIDEO
 
 def test_unknown_payload_fields_fail_closed(tmp_path):
     engine=DemoEngine()
