@@ -32,6 +32,7 @@ class CognitiveCycle:
         planner: EvidenceGroundedPlanner | None = None,
         observer: PlanExecutionObserver | None = None,
         revisions: ReasoningRevisionLedger | None = None,
+        associative_memory: Any | None = None,
     ) -> None:
         if memory is not None and not isinstance(getattr(memory, "beliefs", None), BeliefLedger):
             raise TypeError("memory must expose a BeliefLedger as .beliefs")
@@ -40,6 +41,7 @@ class CognitiveCycle:
         if observer is not None and learning_ledger is not None and observer.ledger is not learning_ledger:
             raise ValueError("observer and cycle must share the same LearningLedger")
         self.memory = memory
+        self.associative_memory = associative_memory
         self.beliefs = (
             memory.beliefs if memory is not None
             else beliefs if beliefs is not None
@@ -60,6 +62,24 @@ class CognitiveCycle:
         self.induction_engine = induction_engine if induction_engine is not None else ConceptInductionEngine()
         self.hypothesis_evaluator = hypothesis_evaluator if hypothesis_evaluator is not None else HypothesisEvaluator()
         self.revisions = revisions if revisions is not None else ReasoningRevisionLedger()
+
+    def consolidate_memory(self, candidate: Any, *, context: Any, now: datetime | None = None):
+        """Persist a policy-approved experience through configured durable memory."""
+        if self.associative_memory is None:
+            raise RuntimeError("durable associative memory is not configured")
+        return self.associative_memory.consolidate(candidate, context=context, now=now)
+
+    def retrieve_memory(self, query: Any, *, context: Any, limit: int = 8):
+        """Retrieve tenant-scoped durable memories for a caller-supplied native query vector."""
+        if self.associative_memory is None:
+            raise RuntimeError("durable associative memory is not configured")
+        return self.associative_memory.retrieve(query, context=context, limit=limit)
+
+    def memory_model_inputs(self, query: Any, *, context: Any, limit: int = 8):
+        """Build memory_keys/values/mask for NativeCognitiveCore.forward."""
+        if self.associative_memory is None:
+            raise RuntimeError("durable associative memory is not configured")
+        return self.associative_memory.model_inputs(query, context=context, limit=limit)
 
     def decide(self, candidates: Iterable[DecisionCandidate]) -> DecisionResult:
         return self.decision_engine.decide(candidates, beliefs=self.beliefs)

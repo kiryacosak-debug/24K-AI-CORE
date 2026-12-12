@@ -1,0 +1,84 @@
+"""Authenticated bridge from cognitive memory policy to durable storage."""
+from __future__ import annotations
+from datetime import datetime, timezone
+from typing import Any
+import math
+import torch
+from torch import Tensor
+from core24k.auth.session import PrincipalContext, require_same_tenant
+from core24k.memory.consolidation import ConsolidationAction, ConsolidationResult, MemoryCandidate
+from core24k.memory.neural import NeuralMemoryBatch, NeuralMemoryEntry
+
+
+class PersistentAssociativeMemory:
+    """Apply retention/deduplication against a tenant-scoped durable repository."""
+    def __init__(self, repository: Any, *, width: int, retain_threshold: float = 0.55,
+                 duplicate_threshold: float = 0.97, recency_half_life_days: float = 30.0) -> None:
+        if type(width) is not int or not 1 <= width <= 8192:
+            raise ValueError("width must be an integer in [1, 8192]")
+        for name, value in (("retain_threshold", retain_threshold), ("duplicate_threshold", duplicate_threshold)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or not 0 <= value <= 1:
+                raise ValueError(f"{name} must be finite and in [0, 1]")
+        if isinstance(recency_half_life_days, bool) or not isinstance(recency_half_life_days, (int, float)) or not math.isfinite(float(recency_half_life_days)) or recency_half_life_days <= 0:
+            raise ValueError("recency_half_life_days must be positive and finite")
+        if any(not callable(getattr(repository, name, None)) for name in ("add", "entries_for_tenant", "retrieve", "reinforce")):
+            raise TypeError("repository does not implement the durable neural memory contract")
+        self.repository, self.width = repository, width
+        self.retain_threshold, self.duplicate_threshold = float(retain_threshold), float(duplicate_threshold)
+        self.recency_half_life_days = float(recency_half_life_days)
+
+    def _score(self, candidate: MemoryCandidate, now: datetime) -> float:
+        age = max(0.0, (now - candidate.occurred_at).total_seconds() / 86400.0)
+        recency = 2.0 ** (-age / self.recency_half_life_days)
+        repetition = 1.0 - math.exp(-candidate.support_count / 3.0)
+        return 0.35*candidate.salience + 0.25*candidate.confidence + 0.20*repetition + 0.20*recency
+
+    def consolidate(self, candidate: MemoryCandidate, *, context: PrincipalContext,
+                    now: datetime | None = None) -> ConsolidationResult:
+        if not isinstance(candidate, MemoryCandidate):
+            raise TypeError("candidate must be a MemoryCandidate")
+        require_same_tenant(candidate.tenant_id, context)
+        if candidate.rights_verified is not True:
+            raise PermissionError("persistent memory requires verified usage rights")
+        if candidate.key.numel() != self.width:
+            raise ValueError("candidate width does not match persistent memory")
+        now = now or datetime.now(timezone.utc)
+        if not isinstance(now, datetime) or now.tzinfo is None:
+            raise ValueError("now must be timezone-aware")
+        now = now.astimezone(timezone.utc)
+        score = self._score(candidate, now)
+        existing = self.repository.entries_for_tenant(candidate.tenant_id, context)
+        if existing:
+            keys = torch.stack([entry.key for entry in existing])
+            query = candidate.key.detach().to(device="cpu", dtype=torch.float32)
+            similarities = torch.nn.functional.cosine_similarity(keys, query.unsqueeze(0), dim=-1)
+            index = int(torch.argmax(similarities).item())
+            if float(similarities[index]) >= self.duplicate_threshold:
+                matched = existing[index]
+                count = self.repository.reinforce(matched.entry_id, amount=candidate.support_count, context=context)
+                return ConsolidationResult(ConsolidationAction.REINFORCED, score, matched.entry_id,
+                                           f"durable support count is now {count}; original vectors unchanged")
+        if candidate.protected or score >= self.retain_threshold:
+            self.repository.add(NeuralMemoryEntry(
+                entry_id=candidate.entry_id, tenant_id=candidate.tenant_id, key=candidate.key,
+                value=candidate.value, source=candidate.source, license_id=candidate.license_id,
+                rights_verified=True,
+            ), context)
+            return ConsolidationResult(ConsolidationAction.RETAINED, score, None,
+                                       "unique verified experience persisted in authenticated tenant")
+        return ConsolidationResult(ConsolidationAction.DEFERRED, score, None,
+                                   "verified experience did not meet durable retention threshold")
+
+    def retrieve(self, query: Tensor, *, context: PrincipalContext, limit: int = 8) -> NeuralMemoryBatch:
+        if not isinstance(query, Tensor) or query.ndim != 1 or query.numel() != self.width:
+            raise ValueError("query must be a vector matching persistent memory width")
+        if not bool(torch.isfinite(query).all()):
+            raise ValueError("query must contain only finite values")
+        return self.repository.retrieve(query, tenant_id=context.tenant.tenant_id, context=context, limit=limit)
+
+    def model_inputs(self, query: Tensor, *, context: PrincipalContext, limit: int = 8) -> dict[str, Tensor] | None:
+        """Return model-ready memory tensors, or None when no memories exist."""
+        batch = self.retrieve(query, context=context, limit=limit)
+        if not batch.entry_ids:
+            return None
+        return {"memory_keys": batch.keys, "memory_values": batch.values, "memory_mask": batch.mask}
