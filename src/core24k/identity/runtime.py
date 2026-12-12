@@ -1,0 +1,178 @@
+"""Optional YuNet + AuraFace ONNX runtime.
+
+Model files are supplied by the operator and are never downloaded implicitly.
+YuNet detects faces and provides five landmarks; AuraFace embeds an ArcFace-
+aligned 112x112 RGB crop. Detection confidence is deliberately not mislabeled
+as face-image quality: a separate FIQA evaluator must supply that signal.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import isfinite
+from pathlib import Path
+from typing import Any, Sequence
+
+from .evaluator import Vector
+
+
+ARCFACE_TEMPLATE_112: tuple[tuple[float, float], ...] = (
+    (38.2946, 51.6963),
+    (73.5318, 51.5014),
+    (56.0252, 71.7366),
+    (41.5493, 92.3655),
+    (70.7299, 92.2041),
+)
+
+
+@dataclass(frozen=True)
+class FaceDetection:
+    bbox: tuple[float, float, float, float]
+    landmarks: tuple[tuple[float, float], ...]
+    confidence: float
+
+
+@dataclass(frozen=True)
+class FaceEmbeddingObservation:
+    bbox: tuple[float, float, float, float]
+    landmarks: tuple[tuple[float, float], ...]
+    detection_confidence: float
+    embedding: tuple[float, ...]
+
+
+def parse_yunet_detections(rows: Sequence[Sequence[float]],
+                           min_confidence: float = 0.8) -> tuple[FaceDetection, ...]:
+    """Parse OpenCV FaceDetectorYN rows: bbox, five (x,y) landmarks, confidence."""
+    if not isfinite(min_confidence) or not 0 <= min_confidence <= 1:
+        raise ValueError("min_confidence must be in [0, 1]")
+    parsed: list[FaceDetection] = []
+    for row in rows:
+        if len(row) != 15:
+            raise ValueError("YuNet detection rows must contain 15 values")
+        values = tuple(float(value) for value in row)
+        if any(not isfinite(value) for value in values):
+            raise ValueError("YuNet detection values must be finite")
+        x, y, width, height = values[:4]
+        confidence = values[14]
+        if width <= 0 or height <= 0:
+            raise ValueError("face bounding box dimensions must be positive")
+        if not 0 <= confidence <= 1:
+            raise ValueError("detection confidence must be in [0, 1]")
+        if confidence < min_confidence:
+            continue
+        landmarks = tuple((values[i], values[i + 1]) for i in range(4, 14, 2))
+        parsed.append(FaceDetection((x, y, width, height), landmarks, confidence))
+    return tuple(parsed)
+
+
+def choose_face(detections: Sequence[FaceDetection],
+                face_index: int | None = None) -> FaceDetection:
+    """Fail closed on no face or ambiguous multi-face input unless index is explicit."""
+    if not detections:
+        raise ValueError("no face passed the detector confidence threshold")
+    if face_index is None:
+        if len(detections) != 1:
+            raise ValueError("multiple faces detected; provide an explicit face_index")
+        return detections[0]
+    if face_index < 0 or face_index >= len(detections):
+        raise IndexError("face_index is outside the detected face list")
+    return detections[face_index]
+
+
+class YuNetAuraFacePipeline:
+    """CPU-capable OpenCV YuNet detector + ONNX Runtime AuraFace embedder."""
+
+    def __init__(
+        self,
+        yunet_model_path: str | Path,
+        auraface_model_path: str | Path,
+        *,
+        detection_threshold: float = 0.8,
+        nms_threshold: float = 0.3,
+        top_k: int = 5000,
+        cv2_module: Any | None = None,
+        ort_module: Any | None = None,
+        numpy_module: Any | None = None,
+    ) -> None:
+        for label, path in (("YuNet", yunet_model_path), ("AuraFace", auraface_model_path)):
+            if not Path(path).is_file():
+                raise FileNotFoundError(f"{label} model file not found: {path}")
+        try:
+            if cv2_module is None:
+                import cv2 as cv2_module
+            if ort_module is None:
+                import onnxruntime as ort_module
+            if numpy_module is None:
+                import numpy as numpy_module
+        except ImportError as exc:
+            raise RuntimeError(
+                "install the optional 'vision' dependencies: opencv-python-headless, "
+                "onnxruntime, numpy"
+            ) from exc
+        self.cv2 = cv2_module
+        self.np = numpy_module
+        self.detector = self.cv2.FaceDetectorYN_create(
+            str(yunet_model_path), "", (320, 320),
+            detection_threshold, nms_threshold, top_k,
+        )
+        self.encoder = ort_module.InferenceSession(
+            str(auraface_model_path), providers=["CPUExecutionProvider"]
+        )
+        inputs = self.encoder.get_inputs()
+        outputs = self.encoder.get_outputs()
+        if len(inputs) != 1 or not outputs:
+            raise ValueError("AuraFace ONNX must expose one input and at least one output")
+        shape = inputs[0].shape
+        if len(shape) != 4 or shape[1:] != [3, 112, 112]:
+            raise ValueError(f"expected AuraFace input [N,3,112,112], received {shape}")
+        self.input_name = inputs[0].name
+        self.output_name = outputs[0].name
+
+    def detect(self, image_bgr: Any, *, min_confidence: float = 0.8) -> tuple[FaceDetection, ...]:
+        if getattr(image_bgr, "ndim", None) != 3 or image_bgr.shape[2] != 3:
+            raise ValueError("image must be an HxWx3 BGR array")
+        height, width = image_bgr.shape[:2]
+        if height < 1 or width < 1:
+            raise ValueError("image dimensions must be positive")
+        self.detector.setInputSize((width, height))
+        _, rows = self.detector.detect(image_bgr)
+        if rows is None:
+            return ()
+        return parse_yunet_detections(rows.tolist(), min_confidence)
+
+    def align(self, image_bgr: Any, detection: FaceDetection) -> Any:
+        np, cv2 = self.np, self.cv2
+        source = np.asarray(detection.landmarks, dtype=np.float32)
+        target = np.asarray(ARCFACE_TEMPLATE_112, dtype=np.float32)
+        transform, inliers = cv2.estimateAffinePartial2D(source, target, method=cv2.LMEDS)
+        if transform is None or inliers is None or int(inliers.sum()) < 3:
+            raise ValueError("five-point face alignment failed")
+        return cv2.warpAffine(
+            image_bgr, transform, (112, 112),
+            flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
+        )
+
+    def embed_aligned_bgr(self, aligned_bgr: Any) -> tuple[float, ...]:
+        np, cv2 = self.np, self.cv2
+        if aligned_bgr.shape[:2] != (112, 112) or aligned_bgr.shape[2] != 3:
+            raise ValueError("AuraFace requires a 112x112 three-channel aligned crop")
+        rgb = cv2.cvtColor(aligned_bgr, cv2.COLOR_BGR2RGB)
+        tensor = ((rgb.astype(np.float32) - 127.5) / 127.5)
+        tensor = np.transpose(tensor, (2, 0, 1))[None, ...]
+        output = self.encoder.run([self.output_name], {self.input_name: tensor})[0]
+        vector = np.asarray(output, dtype=np.float32).reshape(-1)
+        if vector.shape != (512,) or not np.isfinite(vector).all():
+            raise ValueError("AuraFace must return one finite 512-dimensional embedding")
+        norm = float(np.linalg.norm(vector))
+        if norm <= 1e-12:
+            raise ValueError("AuraFace returned a zero-norm embedding")
+        return tuple(float(value) for value in vector / norm)
+
+    def extract(self, image_bgr: Any, *, face_index: int | None = None,
+                min_confidence: float = 0.8) -> FaceEmbeddingObservation:
+        detections = self.detect(image_bgr, min_confidence=min_confidence)
+        selected = choose_face(detections, face_index)
+        aligned = self.align(image_bgr, selected)
+        embedding = self.embed_aligned_bgr(aligned)
+        return FaceEmbeddingObservation(
+            selected.bbox, selected.landmarks, selected.confidence, embedding
+        )
