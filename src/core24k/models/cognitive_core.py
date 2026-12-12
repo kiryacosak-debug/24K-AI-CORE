@@ -21,6 +21,7 @@ class CognitiveOutput:
     video_frame_embeddings: Tensor | None = None
     predicted_video_next_states: Tensor | None = None
     image_video_alignment_logits: Tensor | None = None
+    semantic_node_embeddings: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -294,6 +295,7 @@ class NativeCognitiveCore(nn.Module):
             raise ValueError("visual_inputs cannot be an empty mapping")
         # Keep perception tokens separate from graph and memory context for alignment.
         alignment_prefix_length = sum(tokens.shape[1] for tokens in visual_tokens)
+        graph_output = None
         graph_inputs = (
             semantic_node_features, semantic_edge_index, semantic_relation_ids,
         )
@@ -399,5 +401,5 @@ class NativeCognitiveCore(nn.Module):
             token_logits, self.value_head(pooled).squeeze(-1),
             self.action_head(pooled), alignment_logits, memory_attention,
             video_frame_embeddings, predicted_video_next_states,
-            image_video_alignment_logits,
+            image_video_alignment_logits, graph_output.node_embeddings if graph_output is not None else None,
         )

@@ -46,14 +46,55 @@ def _visual_inputs(batch: Mapping[str, Tensor]) -> dict[str, Tensor] | None:
     return selected or None
 
 
+
+def semantic_relation_prediction_loss(
+    encoder: nn.Module, node_embeddings: Tensor, edge_index: Tensor,
+    relation_ids: Tensor, edge_mask: Tensor | None = None,
+) -> Tensor:
+    """Predict typed directed relations from the learned endpoint representations."""
+    if node_embeddings.ndim != 3:
+        raise ValueError("node_embeddings must have shape [batch, nodes, width]")
+    batch, nodes, _ = node_embeddings.shape
+    if edge_index.ndim != 3 or edge_index.shape[0] != batch or edge_index.shape[-1] != 2:
+        raise ValueError("edge_index must have shape [batch, edges, 2]")
+    if relation_ids.shape != edge_index.shape[:2]:
+        raise ValueError("relation_ids must match [batch, edges]")
+    valid = (
+        torch.ones(edge_index.shape[:2], dtype=torch.bool, device=node_embeddings.device)
+        if edge_mask is None else edge_mask.to(device=node_embeddings.device, dtype=torch.bool)
+    )
+    if valid.shape != edge_index.shape[:2]:
+        raise ValueError("edge_mask must match [batch, edges]")
+    selected_edges = edge_index[valid].long()
+    selected_relations = relation_ids[valid].long()
+    if selected_edges.numel() == 0:
+        raise ValueError("semantic relation training requires at least one valid edge")
+    if bool(((selected_edges < 0) | (selected_edges >= nodes)).any()):
+        raise ValueError("edge_index references a node outside the graph")
+    predictor = getattr(encoder, "relation_predictor", None)
+    if predictor is None:
+        raise TypeError("encoder must expose a relation_predictor")
+    relation_count = predictor[-1].out_features
+    if bool(((selected_relations < 0) | (selected_relations >= relation_count)).any()):
+        raise ValueError("relation_ids contains an unknown relation type")
+    batch_indices = torch.arange(batch, device=node_embeddings.device).unsqueeze(1).expand_as(valid)[valid]
+    endpoints = torch.cat((
+        node_embeddings[batch_indices, selected_edges[:, 0]],
+        node_embeddings[batch_indices, selected_edges[:, 1]],
+    ), dim=-1)
+    logits = predictor(endpoints)
+    return F.cross_entropy(logits, selected_relations)
+
+
 def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tensor], *,
                             language_weight: float = 1.0, value_weight: float = 1.0,
                             action_weight: float = 1.0, alignment_weight: float = 0.0,
                             temporal_order_weight: float = 0.25,
                             next_state_prediction_weight: float = 0.25,
                             cross_modal_alignment_weight: float = 0.1,
-                            memory_retrieval_weight: float = 0.1) -> dict[str, Tensor]:
-    if min(language_weight, value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight, cross_modal_alignment_weight, memory_retrieval_weight) < 0:
+                            memory_retrieval_weight: float = 0.1,
+                            semantic_relation_weight: float = 0.2) -> dict[str, Tensor]:
+    if min(language_weight, value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight, cross_modal_alignment_weight, memory_retrieval_weight, semantic_relation_weight) < 0:
         raise ValueError("loss weights must be non-negative")
     input_ids = batch["input_ids"]
     attention_mask = batch.get("attention_mask")
@@ -146,6 +187,19 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
     elif memory_retrieval_weight > 0 and output.memory_attention is not None:
         # Retrieval is exposed to the model but is not assigned fabricated labels.
         memory_retrieval_loss = language_loss.new_zeros(())
+    semantic_relation_loss = language_loss.new_zeros(())
+    semantic_edges = batch.get("semantic_edge_index")
+    semantic_relations = batch.get("semantic_relation_ids")
+    if semantic_edges is not None or semantic_relations is not None:
+        if semantic_edges is None or semantic_relations is None or output.semantic_node_embeddings is None:
+            raise ValueError("semantic relation loss requires complete graph inputs and encoded nodes")
+        semantic_relation_loss = semantic_relation_prediction_loss(
+            model.semantic_graph_encoder, output.semantic_node_embeddings,
+            semantic_edges, semantic_relations, batch.get("semantic_edge_mask"),
+        )
+    elif semantic_relation_weight > 0 and batch.get("semantic_node_features") is not None:
+        # Message passing without edge labels is valid inference, not supervised relation learning.
+        semantic_relation_loss = language_loss.new_zeros(())
     temporal_order_loss = language_loss.new_zeros(())
     next_state_loss = language_loss.new_zeros(())
     video_difficulty_weight_mean = language_loss.new_ones(())
@@ -183,12 +237,14 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         + next_state_prediction_weight * next_state_loss
         + cross_modal_alignment_weight * cross_modal_alignment_loss
         + memory_retrieval_weight * memory_retrieval_loss
+        + semantic_relation_weight * semantic_relation_loss
     )
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
         "action_loss": action_loss, "alignment_loss": alignment_loss,
         "cross_modal_alignment_loss": cross_modal_alignment_loss,
         "memory_retrieval_loss": memory_retrieval_loss,
+        "semantic_relation_loss": semantic_relation_loss,
         "temporal_order_loss": temporal_order_loss,
         "next_state_prediction_loss": next_state_loss,
         "video_difficulty_weight_mean": video_difficulty_weight_mean,
@@ -203,7 +259,8 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
                          temporal_order_weight: float = 0.25,
                          next_state_prediction_weight: float = 0.25,
                          cross_modal_alignment_weight: float = 0.1,
-                         memory_retrieval_weight: float = 0.1) -> dict[str, float]:
+                         memory_retrieval_weight: float = 0.1,
+                         semantic_relation_weight: float = 0.2) -> dict[str, float]:
     if max_grad_norm <= 0:
         raise ValueError("max_grad_norm must be positive")
     model.train()
@@ -215,6 +272,8 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
         temporal_order_weight=temporal_order_weight,
         next_state_prediction_weight=next_state_prediction_weight,
         cross_modal_alignment_weight=cross_modal_alignment_weight,
+        memory_retrieval_weight=memory_retrieval_weight,
+        semantic_relation_weight=semantic_relation_weight,
     )
     metrics["loss"].backward()
     nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
