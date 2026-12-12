@@ -120,6 +120,7 @@ def train_from_persistent_experiences(
 
     replay_action_priority = None
     replay_example_priority = None
+    matching_history = []
     if cycle_ledger is not None:
         prior_records = cycle_ledger.list(context=context, model_id=model_id)
         benchmark = examples_fingerprint(splits["test"])
@@ -169,6 +170,23 @@ def train_from_persistent_experiences(
         replay_example_priority=replay_example_priority,
         visual_records=visual_records, visual_input_dims=visual_input_dims,
     )
+    if cycle_ledger is not None and matching_history:
+        accumulated_difficulty: dict[str, float] = {}
+        for record in matching_history:
+            metrics = record.candidate_metrics
+            stored = metrics.get("per_example_difficulty", {}) if isinstance(metrics, Mapping) else {}
+            if isinstance(stored, Mapping):
+                for example_id, score in stored.items():
+                    if (isinstance(example_id, str) and isinstance(score, (int, float))
+                            and not isinstance(score, bool)
+                            and torch.isfinite(torch.tensor(float(score))) and float(score) > 0):
+                        accumulated_difficulty[example_id] = float(score)
+        accumulated_difficulty.update(training.per_example_difficulty or {})
+        bounded_difficulty = dict(sorted(
+            accumulated_difficulty.items(), key=lambda item: (-item[1], item[0]),
+        )[:512])
+        training = replace(training, per_example_difficulty=bounded_difficulty)
+
     registered = None
     if training.promotion.promoted:
         registered = save_promoted_cognitive_checkpoint(
