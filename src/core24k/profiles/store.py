@@ -101,7 +101,7 @@ class InMemoryProfileRepository:
                     raise ProfileAccessError("system templates cannot be deleted")
                 raise KeyError(profile_id)
             tenant_id, profile = stored
-            require_same_tenant(tenant_id, context)
+            _require_tenant(tenant_id, context)
             if not can_delete_profile(profile, context.principal):
                 raise ProfileAccessError("profile cannot be deleted by this account")
             del self._records[profile_id]
