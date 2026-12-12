@@ -55,7 +55,8 @@ def state_dict_sha256(model: NativeCognitiveCore) -> str:
         digest.update(name.encode("utf-8"))
         digest.update(str(value.dtype).encode("ascii"))
         digest.update(repr(tuple(value.shape)).encode("ascii"))
-        digest.update(value.view(torch.uint8).numpy().tobytes())
+        # Flatten first so scalar parameters (zero-dimensional tensors) hash safely.
+        digest.update(value.reshape(-1).view(torch.uint8).numpy().tobytes())
     return digest.hexdigest()
 
 
