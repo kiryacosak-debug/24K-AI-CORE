@@ -4,12 +4,12 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from typing import Any, Callable, ContextManager
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from core24k.auth.session import PrincipalContext, require_same_tenant
 from core24k.jobs.engine import (
     GenerationJob, GenerationJobRepository, JobConflict, JobEvent, JobNotFound,
-    JobStatus, IdempotencyConflict, LeaseLost,
+    JobOperation, JobStatus, IdempotencyConflict, LeaseLost,
 )
 
 ConnectionFactory = Callable[[], ContextManager[Any]]
@@ -27,7 +27,7 @@ def _job(row: Any) -> GenerationJob:
     return GenerationJob(
         job_id=str(row[0]), tenant_id=str(row[1]), owner_subject=str(row[2]),
         profile_id=str(row[3]) if row[3] is not None else None,
-        operation=__import__("core24k.jobs.engine", fromlist=["JobOperation"]).JobOperation(str(row[4])),
+        operation=JobOperation(str(row[4])),
         payload=row[5] if isinstance(row[5], dict) else json.loads(row[5]),
         request_hash=str(row[6]), idempotency_key=str(row[7]), status=JobStatus(str(row[8])),
         attempt_count=int(row[9]), max_attempts=int(row[10]),
@@ -160,7 +160,7 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                             available_at = %s, updated_at = %s, finished_at = %s WHERE job_id = %s""",
                             (new_status.value, _dt(now), _dt(now), _dt(now) if new_status is JobStatus.FAILED else None, expired.job_id),
                         )
-                        self._event(cursor, expired, worker_id, "job.lease_expired", JobStatus.RUNNING, new_status, now, "lease_expired")
+                        self._event(cursor, expired, context.principal.user_id, "job.lease_expired", JobStatus.RUNNING, new_status, now, "lease_expired")
                     cursor.execute(
                         f"""SELECT {_COLUMNS} FROM core_generation_jobs
                         WHERE status = 'queued' AND cancel_requested = FALSE AND available_at <= %s
@@ -171,7 +171,7 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                     if row is None:
                         return None
                     job = _job(row)
-                    token = str(UUID(bytes=__import__("os").urandom(16), version=4))
+                    token = str(uuid4())
                     cursor.execute(
                         f"""UPDATE core_generation_jobs SET status = 'running',
                         attempt_count = attempt_count + 1, lease_owner = %s, lease_token = %s,
@@ -180,7 +180,7 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                         (worker_id, token, _dt(now + lease_seconds), _dt(now), job.job_id),
                     )
                     claimed = _job(cursor.fetchone())
-                    self._event(cursor, claimed, worker_id, "job.claimed", JobStatus.QUEUED, JobStatus.RUNNING, now)
+                    self._event(cursor, claimed, context.principal.user_id, "job.claimed", JobStatus.QUEUED, JobStatus.RUNNING, now)
                     return claimed
 
     def _leased(self, cursor: Any, job_id: str, token: str, context: PrincipalContext, now: float) -> GenerationJob:
