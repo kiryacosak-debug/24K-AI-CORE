@@ -26,6 +26,7 @@ class CausalEffectEstimate:
     mean_value_mae_delta: float | None
     value_mae_ci95: tuple[float, float] | None
     conclusion: str
+    source_event_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -179,7 +180,7 @@ class CausalLearningEngine:
                 "benchmark": record.benchmark_sha256,
                 "protocol": record.protocol_sha256,
                 "baseline": record.baseline_sha256,
-                "action": [], "mae": [],
+                "action": [], "mae": [], "event_ids": [],
             })
             if record.action_accuracy_delta is not None:
                 metric = float(record.action_accuracy_delta)
@@ -193,6 +194,7 @@ class CausalLearningEngine:
                     rejected += 1
                     continue
                 group["mae"].append(metric)
+            group["event_ids"].append(record.event_id)
             accepted += 1
 
         estimates = []
@@ -225,6 +227,7 @@ class CausalLearningEngine:
                 mean_value_mae_delta=mae[0] if mae else None,
                 value_mae_ci95=mae[1] if mae else None,
                 conclusion=conclusion,
+                source_event_ids=tuple(sorted(set(group["event_ids"]))),
             ))
         return CausalLearningReport(
             accepted_records=accepted, rejected_records=rejected,

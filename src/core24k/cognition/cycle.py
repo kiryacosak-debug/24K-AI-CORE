@@ -35,6 +35,7 @@ class CognitiveCycle:
         associative_memory: Any | None = None,
         causal_memory: Any | None = None,
         causal_learning_engine: Any | None = None,
+        knowledge_engine: Any | None = None,
     ) -> None:
         if memory is not None and not isinstance(getattr(memory, "beliefs", None), BeliefLedger):
             raise TypeError("memory must expose a BeliefLedger as .beliefs")
@@ -49,6 +50,10 @@ class CognitiveCycle:
             from core24k.training.causal_learning import CausalLearningEngine
             causal_learning_engine = CausalLearningEngine()
         self.causal_learning_engine = causal_learning_engine
+        if knowledge_engine is None:
+            from core24k.training.knowledge_integration import KnowledgeIntegrationEngine
+            knowledge_engine = KnowledgeIntegrationEngine()
+        self.knowledge_engine = knowledge_engine
         self.beliefs = (
             memory.beliefs if memory is not None
             else beliefs if beliefs is not None
@@ -133,6 +138,27 @@ class CognitiveCycle:
             context=context, model_id=model_id, benchmark_sha256=benchmark_sha256,
         )
         return self.causal_learning_engine.analyze(records)
+
+    def integrate_causal_knowledge(self, *, context: Any, model_id: str, benchmark_sha256: str):
+        """Distill repeated causal findings into tenant-scoped reusable knowledge."""
+        report = self.analyze_causal_history(context=context, model_id=model_id, benchmark_sha256=benchmark_sha256)
+        tenant_id = getattr(getattr(context, "tenant", None), "tenant_id", None)
+        if not isinstance(tenant_id, str) or not tenant_id.strip():
+            raise ValueError("authenticated context must expose tenant.tenant_id")
+        return self.knowledge_engine.integrate(report, tenant_id=tenant_id, model_id=model_id)
+
+    def retrieve_causal_knowledge(self, *, context: Any, model_id: str,
+                                  benchmark_sha256: str | None = None,
+                                  protocol_sha256: str | None = None,
+                                  parameter: str | None = None):
+        """Retrieve reusable findings within the caller's tenant and model boundary."""
+        tenant_id = getattr(getattr(context, "tenant", None), "tenant_id", None)
+        if not isinstance(tenant_id, str) or not tenant_id.strip():
+            raise ValueError("authenticated context must expose tenant.tenant_id")
+        return self.knowledge_engine.retrieve(
+            tenant_id=tenant_id, model_id=model_id, benchmark_sha256=benchmark_sha256,
+            protocol_sha256=protocol_sha256, parameter=parameter,
+        )
 
     def recommend_causal_experiment(
         self, *, context: Any, model_id: str, benchmark_sha256: str,
