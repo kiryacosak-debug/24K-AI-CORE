@@ -1,8 +1,16 @@
-"""Verified, append-only calibration of native action forecasts."""
+"""Tenant-isolated durable calibration of native action forecasts."""
 from __future__ import annotations
+
+import json
+import math
+import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
-from math import isfinite
-from typing import Iterable, Mapping
+from pathlib import Path
+from typing import Any, Iterable, Mapping, Iterator
+
+from core24k.auth.session import PrincipalContext, require_same_tenant
+
 
 @dataclass(frozen=True)
 class ForecastRecord:
@@ -13,12 +21,97 @@ class ForecastRecord:
     observed_value: float
     absolute_error: float
 
+
+class SQLiteActionForecastStore:
+    """Atomic tenant-scoped snapshot store for pending forecasts and verified history."""
+
+    def __init__(self, database_path: str | Path, *, timeout: float = 10.0) -> None:
+        raw = str(database_path)
+        if not raw or raw == ":memory:":
+            raise ValueError("durable forecast storage requires a filesystem database path")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(float(timeout)) or timeout <= 0:
+            raise ValueError("timeout must be positive and finite")
+        self.database_path = str(Path(raw).expanduser())
+        self.timeout = float(timeout)
+        Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS action_forecast_state (
+                    tenant_id TEXT PRIMARY KEY,
+                    state_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        db = sqlite3.connect(self.database_path, timeout=self.timeout)
+        try:
+            db.execute("PRAGMA journal_mode = WAL")
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    @staticmethod
+    def _tenant(context: PrincipalContext) -> str:
+        if not isinstance(context, PrincipalContext):
+            raise TypeError("authenticated PrincipalContext is required")
+        require_same_tenant(context.tenant.tenant_id, context)
+        return context.tenant.tenant_id
+
+    def load_state(self, *, context: PrincipalContext) -> dict[str, Any]:
+        tenant = self._tenant(context)
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT state_json FROM action_forecast_state WHERE tenant_id = ?",
+                (tenant,),
+            ).fetchone()
+        return json.loads(row[0]) if row else {"pending": {}, "records": [], "completed": []}
+
+    def save_state(self, state: Mapping[str, Any], *, context: PrincipalContext) -> None:
+        tenant = self._tenant(context)
+        payload = json.dumps(state, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        with self._connect() as db:
+            db.execute("""
+                INSERT INTO action_forecast_state (tenant_id, state_json, updated_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(tenant_id) DO UPDATE SET
+                    state_json = excluded.state_json,
+                    updated_at = CURRENT_TIMESTAMP
+            """, (tenant, payload))
+
+
 class ActionForecastCalibrator:
     """Learn forecast bias only from verified, provenance-backed execution feedback."""
-    def __init__(self) -> None:
-        self._pending: dict[str, dict[str, tuple[float, float]]] = {}
-        self._records: list[ForecastRecord] = []
-        self._completed: set[str] = set()
+
+    def __init__(self, *, store: SQLiteActionForecastStore | None = None,
+                 context: PrincipalContext | None = None) -> None:
+        if (store is None) != (context is None):
+            raise ValueError("forecast store and authenticated context must be supplied together")
+        if store is not None and not isinstance(store, SQLiteActionForecastStore):
+            raise TypeError("store must be a SQLiteActionForecastStore")
+        self.store, self.context = store, context
+        state = store.load_state(context=context) if store is not None else {}
+        self._pending = {
+            str(fid): {str(a): (float(v[0]), float(v[1])) for a, v in actions.items()}
+            for fid, actions in state.get("pending", {}).items()
+        }
+        self._records = [ForecastRecord(**item) for item in state.get("records", [])]
+        self._completed = set(state.get("completed", []))
+
+    def _persist(self) -> None:
+        if self.store is None:
+            return
+        self.store.save_state({
+            "pending": {fid: {action: list(pair) for action, pair in actions.items()}
+                        for fid, actions in self._pending.items()},
+            "records": [item.__dict__ for item in self._records],
+            "completed": sorted(self._completed),
+        }, context=self.context)
 
     def register(self, forecast_id: str, forecasts: Mapping[str, tuple[float, float]]) -> None:
         if not isinstance(forecast_id, str) or not forecast_id.strip():
@@ -32,22 +125,24 @@ class ActionForecastCalibrator:
             if not isinstance(action_id, str) or not action_id.strip() or not isinstance(pair, tuple) or len(pair) != 2:
                 raise ValueError("each forecast must map an action ID to a (utility, confidence) tuple")
             utility, confidence = pair
-            if isinstance(utility, bool) or not isinstance(utility, (int, float)) or not isfinite(float(utility)) or not -1 <= float(utility) <= 1:
+            if isinstance(utility, bool) or not isinstance(utility, (int, float)) or not math.isfinite(float(utility)) or not -1 <= float(utility) <= 1:
                 raise ValueError("forecast utility must be finite and in [-1, 1]")
-            if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not isfinite(float(confidence)) or not 0 <= float(confidence) <= 1:
+            if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not math.isfinite(float(confidence)) or not 0 <= float(confidence) <= 1:
                 raise ValueError("forecast confidence must be finite and in [0, 1]")
             checked[action_id] = (float(utility), float(confidence))
         self._pending[forecast_id] = checked
+        self._persist()
 
     def has_pending(self, forecast_id: str) -> bool:
         return forecast_id in self._pending
 
-    def observe(self, forecast_id: str, *, observed_actions: Iterable[str], observed_value: float, verified: bool, provenance: str | None) -> tuple[ForecastRecord, ...]:
+    def observe(self, forecast_id: str, *, observed_actions: Iterable[str],
+                observed_value: float, verified: bool, provenance: str | None) -> tuple[ForecastRecord, ...]:
         if forecast_id not in self._pending:
             raise KeyError(f"unknown forecast_id: {forecast_id}")
         if verified is not True or not isinstance(provenance, str) or not provenance.strip():
             raise PermissionError("forecast calibration requires verified feedback with provenance")
-        if isinstance(observed_value, bool) or not isinstance(observed_value, (int, float)) or not isfinite(float(observed_value)) or not -1 <= float(observed_value) <= 1:
+        if isinstance(observed_value, bool) or not isinstance(observed_value, (int, float)) or not math.isfinite(float(observed_value)) or not -1 <= float(observed_value) <= 1:
             raise ValueError("observed_value must be finite and in [-1, 1]")
         actions = tuple(dict.fromkeys(observed_actions))
         if not actions or any(action not in self._pending[forecast_id] for action in actions):
@@ -55,11 +150,23 @@ class ActionForecastCalibrator:
         created = []
         for action in actions:
             utility, confidence = self._pending[forecast_id][action]
-            record = ForecastRecord(forecast_id, action, utility, confidence, float(observed_value), abs(utility - float(observed_value)))
-            self._records.append(record)
-            created.append(record)
-        del self._pending[forecast_id]
-        self._completed.add(forecast_id)
+            created.append(ForecastRecord(
+                forecast_id, action, utility, confidence, float(observed_value),
+                abs(utility - float(observed_value)),
+            ))
+        # Persist the complete transition before mutating live state.
+        next_pending = dict(self._pending)
+        del next_pending[forecast_id]
+        next_records = [*self._records, *created]
+        next_completed = {*self._completed, forecast_id}
+        if self.store is not None:
+            self.store.save_state({
+                "pending": {fid: {a: list(pair) for a, pair in values.items()}
+                            for fid, values in next_pending.items()},
+                "records": [item.__dict__ for item in next_records],
+                "completed": sorted(next_completed),
+            }, context=self.context)
+        self._pending, self._records, self._completed = next_pending, next_records, next_completed
         return tuple(created)
 
     def correct(self, action_id: str, utility: float, confidence: float) -> tuple[float, float]:

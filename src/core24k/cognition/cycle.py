@@ -61,6 +61,8 @@ class CognitiveCycle:
         causal_memory: Any | None = None,
         causal_learning_engine: Any | None = None,
         knowledge_engine: Any | None = None,
+        forecast_store: Any | None = None,
+        forecast_context: Any | None = None,
     ) -> None:
         if memory is not None and not isinstance(getattr(memory, "beliefs", None), BeliefLedger):
             raise TypeError("memory must expose a BeliefLedger as .beliefs")
@@ -92,7 +94,7 @@ class CognitiveCycle:
         self.decision_engine = decision_engine if decision_engine is not None else DecisionEngine()
         self.planner = planner if planner is not None else EvidenceGroundedPlanner()
         self.observer = observer if observer is not None else PlanExecutionObserver(self.learning_ledger)
-        self.forecast_calibrator = ActionForecastCalibrator()
+        self.forecast_calibrator = ActionForecastCalibrator(store=forecast_store, context=forecast_context)
         self.learning_planner = LearningGuidedPlanner(
             self.learning_ledger, self.planner.planner,
             min_verified_examples=min_verified_action_examples,
