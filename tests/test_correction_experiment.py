@@ -1,0 +1,77 @@
+import pytest
+
+torch = pytest.importorskip("torch")
+
+from datetime import datetime, timedelta, timezone
+
+from core24k.evaluation.benchmark import CognitiveBenchmark, CognitiveBenchmarkCase
+from core24k.learning.correction import CorrectionReplayBuffer
+from core24k.learning.feedback import Prediction, PredictionOutcome
+from core24k.models.cognitive_core import NativeCognitiveCore
+from core24k.tokenization import NativeBPETokenizer
+from core24k.training.correction_experiment import run_correction_replay_experiment
+
+
+def test_correction_replay_trains_copy_and_measures_same_heldout_benchmark():
+    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    prediction = Prediction("p-1", "native", "4", now, "arithmetic")
+    outcome = PredictionOutcome(
+        "o-1", "p-1", "5", now + timedelta(seconds=1),
+        "independent-test", True, "verified-benchmark",
+    )
+    replay = CorrectionReplayBuffer()
+    replay.add(
+        prediction, outcome, prompt="What is 2 + 3?",
+        source="24K original synthetic example",
+        license_id="24K-OWNED", rights_verified=True,
+    )
+
+    tokenizer = NativeBPETokenizer()
+    torch.manual_seed(7)
+    baseline = NativeCognitiveCore(
+        vocab_size=280, width=32, depth=1, heads=4,
+        max_sequence_length=128, num_actions=4, pad_token_id=256,
+    )
+    before = [parameter.detach().clone() for parameter in baseline.parameters()]
+    benchmark = CognitiveBenchmark([
+        CognitiveBenchmarkCase(
+            case_id="heldout-1", task="arithmetic", split="test",
+            input_text="Compute 1 + 1:", target_text=" 2",
+            source="24K held-out synthetic test",
+            license_id="24K-OWNED", rights_verified=True,
+        )
+    ])
+
+    result = run_correction_replay_experiment(
+        baseline, replay, tokenizer, benchmark,
+        device=torch.device("cpu"), epochs=1, batch_size=1,
+        learning_rate=1e-3, max_new_tokens=2,
+    )
+
+    assert len(result.training_history) == 1
+    assert result.training_history[0]["loss"] > 0
+    assert result.benchmark_comparison["cases_compared"] == 1
+    assert all(torch.equal(old, new) for old, new in zip(before, baseline.parameters()))
+    assert any(
+        not torch.equal(old, new)
+        for old, new in zip(before, result.updated_model.parameters())
+    )
+
+
+def test_correction_experiment_rejects_empty_replay():
+    model = NativeCognitiveCore(
+        vocab_size=280, width=32, depth=1, heads=4,
+        max_sequence_length=128, num_actions=4, pad_token_id=256,
+    )
+    benchmark = CognitiveBenchmark([
+        CognitiveBenchmarkCase(
+            case_id="test", task="recall", split="test",
+            input_text="Recall:", target_text=" A",
+            source="24K test", license_id="24K-OWNED", rights_verified=True,
+        )
+    ])
+    with pytest.raises(ValueError, match="verified correction"):
+        run_correction_replay_experiment(
+            model, CorrectionReplayBuffer(), NativeBPETokenizer(),
+            benchmark, device=torch.device("cpu"),
+        )
