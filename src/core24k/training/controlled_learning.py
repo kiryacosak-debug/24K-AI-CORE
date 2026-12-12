@@ -5,12 +5,15 @@ import hashlib
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Mapping, Sequence
 
 import torch
 
 from core24k.data.cognitive_experiences import (
     ActionOntology, CognitiveExperienceCorpus, build_cognitive_dataloader,
+)
+from core24k.data.multimodal_experiences import (
+    VisualFeatureRecord, build_cognitive_multimodal_dataloader,
 )
 from core24k.models.cognitive_core import NativeCognitiveCore
 from .cognitive_loop import CognitiveTrainingConfig, fit_cognitive_core
@@ -106,6 +109,8 @@ def learn_and_promote(
     config: ControlledLearningConfig = ControlledLearningConfig(),
     promotion_policy: PromotionPolicy = PromotionPolicy(),
     training_example_ids: frozenset[str] | None = None,
+    visual_records: Sequence[VisualFeatureRecord] | None = None,
+    visual_input_dims: Mapping[str, int] | None = None,
 ) -> ControlledLearningResult:
     """Train a private candidate with optional incremental replay, then gate it."""
     if not isinstance(corpus, CognitiveExperienceCorpus):
@@ -129,18 +134,51 @@ def learn_and_promote(
             "active model vocabulary is smaller than the train-only tokenizer; "
             "initialize a compatible native architecture before training"
         )
-    train_loader = build_cognitive_dataloader(
-        train_examples, tokenizer, ontology, max_length=config.max_length,
-        batch_size=config.batch_size, seed=config.loader_seed, shuffle=True,
-    )
-    validation_loader = build_cognitive_dataloader(
-        splits["validation"], tokenizer, ontology, max_length=config.max_length,
-        batch_size=config.batch_size, seed=config.loader_seed, shuffle=False,
-    )
-    test_loader = build_cognitive_dataloader(
-        splits["test"], tokenizer, ontology, max_length=config.max_length,
-        batch_size=config.batch_size, seed=config.loader_seed, shuffle=False,
-    )
+    if (visual_records is None) != (visual_input_dims is None):
+        raise ValueError("visual_records and visual_input_dims must be supplied together")
+    if visual_records is None:
+        train_loader = build_cognitive_dataloader(
+            train_examples, tokenizer, ontology, max_length=config.max_length,
+            batch_size=config.batch_size, seed=config.loader_seed, shuffle=True,
+        )
+        validation_loader = build_cognitive_dataloader(
+            splits["validation"], tokenizer, ontology, max_length=config.max_length,
+            batch_size=config.batch_size, seed=config.loader_seed, shuffle=False,
+        )
+        test_loader = build_cognitive_dataloader(
+            splits["test"], tokenizer, ontology, max_length=config.max_length,
+            batch_size=config.batch_size, seed=config.loader_seed, shuffle=False,
+        )
+    else:
+        records = tuple(visual_records)
+        if any(not isinstance(item, VisualFeatureRecord) for item in records):
+            raise TypeError("visual_records must contain VisualFeatureRecord items")
+        record_ids = [item.example_id for item in records]
+        corpus_ids = {item.example_id for item in corpus.examples()}
+        if len(record_ids) != len(set(record_ids)) or set(record_ids) != corpus_ids:
+            raise ValueError("visual records must match every corpus example exactly")
+        dimensions = dict(visual_input_dims or {})
+        if not dimensions:
+            raise ValueError("visual_input_dims must configure at least one visual branch")
+        by_id = {item.example_id: item for item in records}
+
+        def multimodal_loader(rows, *, seed: int, shuffle: bool):
+            selected_records = tuple(by_id[item.example_id] for item in rows)
+            return build_cognitive_multimodal_dataloader(
+                rows, selected_records, tokenizer, ontology,
+                visual_input_dims=dimensions, max_length=config.max_length,
+                batch_size=config.batch_size, seed=seed, shuffle=shuffle,
+            )
+
+        train_loader = multimodal_loader(
+            train_examples, seed=config.loader_seed, shuffle=True,
+        )
+        validation_loader = multimodal_loader(
+            splits["validation"], seed=config.loader_seed, shuffle=False,
+        )
+        test_loader = multimodal_loader(
+            splits["test"], seed=config.loader_seed, shuffle=False,
+        )
     history: list[dict[str, float]] = []
 
     def train_candidate(candidate: NativeCognitiveCore) -> None:

@@ -13,7 +13,7 @@ def _visual_inputs(batch: Mapping[str, Tensor]) -> dict[str, Tensor] | None:
         "visual_image": "image", "visual_identity": "identity", "visual_pose": "pose",
         "visual_depth": "depth", "visual_edit": "edit",
     }
-    selected = {target: batch[key] for key, target in branches.items() if key in batch}
+    selected = {target: batch[key] for key, target in branches.items() if key in batch and key != "visual_image"}
     return selected or None
 
 
@@ -26,6 +26,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
     attention_mask = batch.get("attention_mask")
     output = model(
         input_ids, attention_mask=attention_mask, visual_inputs=_visual_inputs(batch),
+        images=batch.get("visual_image"),
         memory_keys=batch.get("memory_keys"), memory_values=batch.get("memory_values"),
         memory_mask=batch.get("memory_mask"),
     )
