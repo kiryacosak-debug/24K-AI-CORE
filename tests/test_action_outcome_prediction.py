@@ -268,3 +268,12 @@ def test_action_utility_alignment_zero_weight_removes_its_gradient():
     metrics["loss"].backward()
     assert model.action_head.weight.grad is not None
     assert torch.isfinite(metrics["action_utility_alignment_loss"])
+
+
+def test_action_utility_alignment_uses_detached_forecast_teacher():
+    model = _model()
+    batch = {"input_ids": torch.tensor([[1, 4, 7, 2]])}
+    metrics = cognitive_training_loss(model, batch, action_utility_alignment_weight=0.8)
+    metrics["action_utility_alignment_loss"].backward()
+    assert model.action_head.weight.grad is not None
+    assert model.action_outcome_value_head[-1].weight.grad is None

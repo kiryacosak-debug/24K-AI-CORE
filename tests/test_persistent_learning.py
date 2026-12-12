@@ -114,3 +114,15 @@ def test_observed_policy_error_participates_in_adaptive_replay_priority():
         task_emphasis={"action_outcome_policy": 1.5},
     )
     assert priorities["policy_miss"] > priorities["good"]
+
+
+def test_forecast_policy_alignment_error_participates_in_adaptive_replay_priority():
+    priorities = persistent_learning._component_aware_replay_priorities(
+        {"aligned": 1.0, "forecast_policy_mismatch": 1.0},
+        {
+            "aligned": {"action_utility_alignment": 0.05},
+            "forecast_policy_mismatch": {"action_utility_alignment": 1.5},
+        },
+        task_emphasis={"action_utility_alignment": 1.4},
+    )
+    assert priorities["forecast_policy_mismatch"] > priorities["aligned"]
