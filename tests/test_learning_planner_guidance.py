@@ -47,3 +47,27 @@ def test_context_validation():
     with pytest.raises(ValueError,match="context_ref"): Prediction("p","s","ok",NOW," ")
     with pytest.raises(ValueError,match="positive integer"): LearningGuidedPlanner(l,min_verified_examples=True)
     with pytest.raises(ValueError,match="context_ref"): LearningGuidedPlanner(l).plan(WorldState(frozenset()),set(),[],context_ref=" ")
+
+
+def test_verified_outcomes_can_correct_a_conflicting_neural_policy():
+    ledger = LearningLedger()
+    add_history(ledger, "a_unproven", "policy-bad", "success", "failure")
+    add_history(ledger, "z_reliable", "policy-good", "success", "success")
+    guided = LearningGuidedPlanner(ledger)
+    fused, counts = guided.fuse_action_priorities(
+        actions(),
+        {"a_unproven": 0.9, "z_reliable": 0.1, "finish_bad": 0.5, "finish_good": 0.5},
+    )
+    assert fused["z_reliable"] > fused["a_unproven"]
+    assert counts["a_unproven"] == counts["z_reliable"] == 4
+
+
+def test_neural_scores_remain_unchanged_without_enough_verified_history():
+    ledger = LearningLedger()
+    add_history(ledger, "z_reliable", "small-sample", "success", "success")
+    fused, counts = LearningGuidedPlanner(ledger, min_verified_examples=5).fuse_action_priorities(
+        actions(), {"z_reliable": 0.8, "a_unproven": 0.2},
+    )
+    assert fused["z_reliable"] == 0.8
+    assert fused["a_unproven"] == 0.2
+    assert counts["z_reliable"] == 4

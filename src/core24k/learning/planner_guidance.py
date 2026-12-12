@@ -55,6 +55,44 @@ class LearningGuidedPlanner:
             )
         return priorities, counts
 
+    def fuse_action_priorities(
+        self,
+        actions: Iterable[ActionOperator],
+        policy_priorities: dict[str, float] | None = None,
+        *,
+        context_ref: str | None = None,
+    ) -> tuple[dict[str, float], dict[str, int]]:
+        """Blend neural policy scores with verified same-context outcomes.
+
+        With sufficient verified evidence, each action receives an equal-weight
+        blend of policy probability and empirical accuracy. Without evidence,
+        the neural score is preserved unchanged; without a neural score, the
+        evidence-derived priority is used.
+        """
+        operators = tuple(actions)
+        policy = {} if policy_priorities is None else policy_priorities
+        if not isinstance(policy, dict):
+            raise TypeError("policy_priorities must be a mapping of action IDs to scores")
+        learned, counts = self.action_priorities(operators, context_ref=context_ref)
+        fused: dict[str, float] = {}
+        for action in operators:
+            action_id = action.action_id
+            if action_id not in policy:
+                fused[action_id] = learned[action_id]
+                continue
+            raw = policy[action_id]
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError("policy priorities must be finite non-negative numbers")
+            score = float(raw)
+            if not __import__("math").isfinite(score) or score < 0:
+                raise ValueError("policy priorities must be finite non-negative numbers")
+            fused[action_id] = (
+                0.5 * score + 0.5 * learned[action_id]
+                if counts[action_id] >= self.min_verified_examples
+                else score
+            )
+        return fused, counts
+
     def plan(
         self,
         initial: WorldState,

@@ -62,3 +62,29 @@ def test_agent_abstains_from_symbolic_actions_when_neural_confidence_is_low():
  assert result.plan.plan.reached_goal is False
  assert result.plan_recorded is False
  assert all(p.prediction_id != 'p3' for p in c.learning_ledger.predictions())
+
+
+def test_cognitive_cycle_fuses_neural_policy_with_verified_action_outcomes():
+ c=CognitiveCycle(min_verified_action_examples=3)
+ for index in range(4):
+  for action, observed in (("unreliable", "failure"), ("reliable", "success")):
+   c.record_action_feedback(
+    action, prediction_id=f"{action}-{index}", outcome_id=f"{action}-outcome-{index}",
+    expected_outcome="success", observed_outcome=observed,
+    created_at=NOW, observed_at=NOW+timedelta(minutes=1),
+    source="verified-evaluation", verified=True, provenance=f"signed-{action}-{index}",
+   )
+ ready=Proposition('task','state','ready')
+ bad=Proposition('task','state','bad-route')
+ good=Proposition('task','state','good-route')
+ done=Proposition('task','state','done')
+ unreliable=ActionOperator('unreliable',frozenset({proposition_fact(ready)}),frozenset({proposition_fact(bad)}))
+ reliable=ActionOperator('reliable',frozenset({proposition_fact(ready)}),frozenset({proposition_fact(good)}))
+ finish_bad=ActionOperator('finish_bad',frozenset({proposition_fact(bad)}),frozenset({proposition_fact(done)}))
+ finish_good=ActionOperator('finish_good',frozenset({proposition_fact(good)}),frozenset({proposition_fact(done)}))
+ result=c.plan(
+  known_propositions=(ready,bad,good,done), goals=(done,),
+  actions=(unreliable,reliable,finish_bad,finish_good),
+  action_priorities={"unreliable":0.9,"reliable":0.1,"finish_bad":0.5,"finish_good":0.5},
+ )
+ assert result.plan.actions == ("reliable","finish_good")

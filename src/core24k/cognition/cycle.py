@@ -447,8 +447,9 @@ class CognitiveCycle:
              actions: Iterable[ActionOperator], action_priorities: Mapping[str, float] | None = None,
              context_ref: str | None = None) -> GroundedPlan:
         operators = tuple(actions)
-        priorities, _ = self.learning_planner.action_priorities(operators, context_ref=context_ref)
-        priorities.update(action_priorities or {})
+        priorities, _ = self.learning_planner.fuse_action_priorities(
+            operators, action_priorities, context_ref=context_ref,
+        )
         return self.planner.plan(
             self.beliefs, known_propositions=known_propositions, goals=goals,
             actions=operators, action_priorities=priorities,
