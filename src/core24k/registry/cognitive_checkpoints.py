@@ -1,6 +1,7 @@
 """Verified private checkpoint persistence for promoted native cognitive models."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import io
 import re
@@ -160,7 +161,11 @@ def load_active_cognitive_checkpoint(
         if value.is_floating_point() and not bool(torch.isfinite(value).all()):
             raise ValueError(f"checkpoint tensor contains non-finite values: {name}")
 
-    model.load_state_dict(state, strict=True)
-    if state_dict_sha256(model) != record.candidate_sha256:
+    # Stage into an isolated copy first. A corrupted registry state must never
+    # partially overwrite the currently serving model.
+    staged = copy.deepcopy(model)
+    staged.load_state_dict(state, strict=True)
+    if state_dict_sha256(staged) != record.candidate_sha256:
         raise PermissionError("loaded model state hash does not match registered candidate")
+    model.load_state_dict(staged.state_dict(), strict=True)
     return record

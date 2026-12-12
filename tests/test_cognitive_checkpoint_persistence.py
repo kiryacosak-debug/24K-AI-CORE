@@ -118,3 +118,28 @@ def test_wrong_architecture_is_rejected():
             model_id="24k-cognitive", model=incompatible,
             store=store, registry=registry, context=ctx,
         )
+
+
+
+def test_state_hash_failure_does_not_mutate_serving_model():
+    from dataclasses import replace
+
+    source = model()
+    store = InMemoryPrivateObjectStore()
+    registry = InMemoryCognitiveModelVersionRepository()
+    ctx = context()
+    record = save_promoted_cognitive_checkpoint(
+        model_id="24k-cognitive", version="1.0.0",
+        promotion=approved(source), store=store, registry=registry, context=ctx,
+    )
+    registry._versions[(record.tenant_id, record.model_id, record.version)] = replace(
+        record, candidate_sha256="0" * 64
+    )
+    registry.activate("24k-cognitive", "1.0.0", reason="initial", context=ctx)
+    target = model()
+    before = state_dict_sha256(target)
+    with pytest.raises(PermissionError, match="state hash"):
+        load_active_cognitive_checkpoint(
+            model_id="24k-cognitive", model=target, store=store, registry=registry, context=ctx,
+        )
+    assert state_dict_sha256(target) == before

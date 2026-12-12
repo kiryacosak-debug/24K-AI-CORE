@@ -1,6 +1,8 @@
 from core24k.auth.session import PrincipalContext, TenantScope
 from core24k.profiles.access import ProfilePrincipal
-from core24k.registry.versions import InMemoryCognitiveModelVersionRepository
+from core24k.registry.versions import (
+    ConcurrentActivationError, InMemoryCognitiveModelVersionRepository,
+)
 from core24k.training.evaluation import CognitiveEvaluationMetrics
 from core24k.training.promotion import PromotionResult, state_dict_sha256
 from core24k.models.cognitive_core import NativeCognitiveCore
@@ -90,3 +92,28 @@ def test_versions_are_tenant_isolated():
     assert repo.list_versions("24k-cognitive",context("owner-b"))==()
     with pytest.raises(LookupError):
         repo.get_active("24k-cognitive",context("owner-b"))
+
+
+
+def test_compare_and_swap_rejects_stale_concurrent_activation():
+    repo = InMemoryCognitiveModelVersionRepository()
+    ctx = context()
+    first = promotion()
+    second = promotion()
+    register(repo, "1.0.0", first, ctx)
+    register(repo, "1.1.0", second, ctx)
+    repo.activate(
+        "24k-cognitive", "1.0.0", reason="initial", context=ctx,
+        expected_active_version=None,
+    )
+    repo.activate(
+        "24k-cognitive", "1.1.0", reason="expected update", context=ctx,
+        expected_active_version="1.0.0",
+    )
+    with pytest.raises(ConcurrentActivationError, match="active version changed"):
+        repo.activate(
+            "24k-cognitive", "1.0.0", reason="stale writer", context=ctx,
+            expected_active_version="1.0.0",
+        )
+    assert repo.get_active("24k-cognitive", ctx).version == "1.1.0"
+    assert len(repo.history("24k-cognitive", ctx)) == 2

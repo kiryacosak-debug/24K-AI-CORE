@@ -16,6 +16,12 @@ ConnectionFactory = Callable[[], ContextManager[Any]]
 _HEX = re.compile(r"^[0-9a-f]{64}$")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$")
+_UNSET = object()
+
+
+class ConcurrentActivationError(RuntimeError):
+    """Raised when an activation's expected active version is stale."""
+
 
 
 @dataclass(frozen=True)
@@ -53,9 +59,11 @@ class CognitiveModelVersionRepository(Protocol):
                           checkpoint_sha256: str, promotion: PromotionResult,
                           context: PrincipalContext) -> CognitiveModelVersion: ...
     def activate(self, model_id: str, version: str, *, reason: str,
-                 context: PrincipalContext) -> ModelActivation: ...
+                 context: PrincipalContext,
+                 expected_active_version: str | None | object = _UNSET) -> ModelActivation: ...
     def rollback(self, model_id: str, target_version: str, *, reason: str,
-                 context: PrincipalContext) -> ModelActivation: ...
+                 context: PrincipalContext,
+                 expected_active_version: str | None | object = _UNSET) -> ModelActivation: ...
     def get_active(self, model_id: str, context: PrincipalContext) -> CognitiveModelVersion: ...
     def list_versions(self, model_id: str, context: PrincipalContext) -> tuple[CognitiveModelVersion, ...]: ...
     def history(self, model_id: str, context: PrincipalContext) -> tuple[ModelActivation, ...]: ...
@@ -146,23 +154,34 @@ class InMemoryCognitiveModelVersionRepository:
             self._versions[key] = record
         return record
 
-    def _activate(self, model_id, version, reason, context, action):
+    def _activate(self, model_id, version, reason, context, action,
+                  expected_active_version=_UNSET):
         key = (context.tenant.tenant_id, model_id)
         with self._lock:
             record = self._versions.get((*key, version))
             if record is None or not record.approved:
                 raise LookupError("approved model version is unavailable")
             previous = self._active.get(key)
+            if expected_active_version is not _UNSET and previous != expected_active_version:
+                raise ConcurrentActivationError(
+                    f"active version changed: expected {expected_active_version!r}, found {previous!r}"
+                )
             event = _activation(model_id, version, reason, context, previous, action)
             self._active[key] = version
             self._events.setdefault(key, []).append(event)
             return event
 
-    def activate(self, model_id, version, *, reason, context):
-        return self._activate(model_id, version, reason, context, "activate")
+    def activate(self, model_id, version, *, reason, context,
+                 expected_active_version=_UNSET):
+        return self._activate(
+            model_id, version, reason, context, "activate", expected_active_version,
+        )
 
-    def rollback(self, model_id, target_version, *, reason, context):
-        return self._activate(model_id, target_version, reason, context, "rollback")
+    def rollback(self, model_id, target_version, *, reason, context,
+                 expected_active_version=_UNSET):
+        return self._activate(
+            model_id, target_version, reason, context, "rollback", expected_active_version,
+        )
 
     def get_active(self, model_id, context):
         key = (context.tenant.tenant_id, model_id)
@@ -236,12 +255,17 @@ class PostgresCognitiveModelVersionRepository:
                     )
                     return self._record(cursor.fetchone())
 
-    def _activate(self, model_id, version, reason, context, action):
+    def _activate(self, model_id, version, reason, context, action,
+                  expected_active_version=_UNSET):
         proposed = _activation(model_id, version, reason, context, None, action)
         with self._connection_factory() as connection:
             with connection.transaction():
                 with connection.cursor() as cursor:
                     self._tenant(cursor, context)
+                    cursor.execute(
+                        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                        (context.tenant.tenant_id + "\x1f" + model_id,),
+                    )
                     cursor.execute(
                         """SELECT version FROM core_cognitive_model_versions
                         WHERE model_id=%s AND version=%s AND approved=TRUE FOR SHARE""",
@@ -256,6 +280,10 @@ class PostgresCognitiveModelVersionRepository:
                     )
                     row = cursor.fetchone()
                     previous = str(row[0]) if row is not None else None
+                    if expected_active_version is not _UNSET and previous != expected_active_version:
+                        raise ConcurrentActivationError(
+                            f"active version changed: expected {expected_active_version!r}, found {previous!r}"
+                        )
                     if previous is None:
                         cursor.execute(
                             """INSERT INTO core_cognitive_model_active
@@ -285,11 +313,17 @@ class PostgresCognitiveModelVersionRepository:
                     )
                     return event
 
-    def activate(self, model_id, version, *, reason, context):
-        return self._activate(model_id, version, reason, context, "activate")
+    def activate(self, model_id, version, *, reason, context,
+                 expected_active_version=_UNSET):
+        return self._activate(
+            model_id, version, reason, context, "activate", expected_active_version,
+        )
 
-    def rollback(self, model_id, target_version, *, reason, context):
-        return self._activate(model_id, target_version, reason, context, "rollback")
+    def rollback(self, model_id, target_version, *, reason, context,
+                 expected_active_version=_UNSET):
+        return self._activate(
+            model_id, target_version, reason, context, "rollback", expected_active_version,
+        )
 
     def get_active(self, model_id, context):
         with self._connection_factory() as connection:
