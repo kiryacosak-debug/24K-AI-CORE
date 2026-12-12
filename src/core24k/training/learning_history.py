@@ -112,6 +112,19 @@ def make_learning_cycle_record(
     mean_next_state_loss = (
         sum(next_state_losses) / len(next_state_losses) if next_state_losses else None
     )
+    difficulty_map = getattr(learning, "per_example_difficulty", None)
+    if isinstance(difficulty_map, Mapping):
+        bounded_difficulty_ids = {
+            key for key, _ in sorted(
+                ((str(key), float(value)) for key, value in difficulty_map.items()
+                 if isinstance(key, str) and isinstance(value, (int, float))
+                 and not isinstance(value, bool) and __import__("math").isfinite(float(value))
+                 and float(value) > 0),
+                key=lambda item: (-item[1], item[0]),
+            )[:512]
+        }
+    else:
+        bounded_difficulty_ids = set()
     return LearningCycleRecord(
         cycle_id=str(uuid4()), tenant_id=context.tenant.tenant_id,
         model_id=model_id, candidate_version=candidate_version,
@@ -142,7 +155,8 @@ def make_learning_cycle_record(
                     and float(value) >= 0
                 }
                 for example_id, components in sorted(learning.per_example_error_components.items())
-                if isinstance(example_id, str) and isinstance(components, Mapping)
+                if isinstance(example_id, str) and example_id in bounded_difficulty_ids
+                and isinstance(components, Mapping)
             }} if isinstance(getattr(learning, "per_example_error_components", None), Mapping) else {}
         ),
         rejection_reasons=tuple(promotion.reasons),
