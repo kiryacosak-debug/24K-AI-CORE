@@ -19,19 +19,22 @@ def signed(verifier, *, message_id="evt-1", tenant_id="tenant-a", event_type="ge
         event_type=event_type, aggregate_id=aggregate_id,
     )
 
-def test_dispatcher_wakes_tenant_worker_and_deduplicates():
+def test_dispatcher_executes_only_the_signed_target_job_and_deduplicates():
     ctx=context("tenant-a")
     repo=InMemoryGenerationJobRepository()
     service=GenerationJobService(repo)
-    service.submit(JobRequest(JobOperation.GENERATE, {"prompt":"portrait"}, "key-1"), ctx, now=1)
+    earlier=service.submit(JobRequest(JobOperation.GENERATE, {"prompt":"first"}, "key-1"), ctx, now=1)
+    target=service.submit(JobRequest(JobOperation.GENERATE, {"prompt":"target"}, "key-2"), ctx, now=1)
     worker=GenerationWorker(repo, {JobOperation.GENERATE: Backend()})
     verifier=HMACDispatchMessageVerifier(b"x" * 32)
     dispatcher=WorkerDispatcher(worker, InMemoryMessageDeduplicator(), lambda tenant: context(tenant), verifier)
-    signature=signed(verifier)
-    first=dispatcher.handle(message_id="evt-1",tenant_id="tenant-a",event_type="generation_job.queued",aggregate_id="job-1",signature=signature,worker_id="worker-a",now=2)
-    again=dispatcher.handle(message_id="evt-1",tenant_id="tenant-a",event_type="generation_job.queued",aggregate_id="job-1",signature=signature,worker_id="worker-a",now=3)
+    signature=signed(verifier, aggregate_id=target.job_id)
+    first=dispatcher.handle(message_id="evt-1",tenant_id="tenant-a",event_type="generation_job.queued",aggregate_id=target.job_id,signature=signature,worker_id="worker-a",now=2)
+    again=dispatcher.handle(message_id="evt-1",tenant_id="tenant-a",event_type="generation_job.queued",aggregate_id=target.job_id,signature=signature,worker_id="worker-a",now=3)
     assert first.status == "dispatched"
+    assert first.outcome.job_id == target.job_id
     assert first.outcome.status.value == "succeeded"
+    assert repo.get(earlier.job_id, ctx).status.value == "queued"
     assert again.status == "duplicate"
 
 def test_dispatcher_rejects_context_tenant_mismatch():

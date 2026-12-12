@@ -156,7 +156,8 @@ class GenerationJobRepository(Protocol):
     def get(self, job_id: str, context: PrincipalContext) -> GenerationJob: ...
     def list_for(self, context: PrincipalContext, limit: int = 50) -> tuple[GenerationJob, ...]: ...
     def claim_next(
-        self, context: PrincipalContext, worker_id: str, now: float, lease_seconds: int
+        self, context: PrincipalContext, worker_id: str, now: float, lease_seconds: int,
+        job_id: str | None = None,
     ) -> GenerationJob | None: ...
     def heartbeat(
         self, job_id: str, lease_token: str, context: PrincipalContext,
@@ -246,13 +247,14 @@ class InMemoryGenerationJobRepository:
             return tuple(sorted(jobs, key=lambda item: (item.created_at, item.job_id), reverse=True)[:limit])
 
     def claim_next(
-        self, context: PrincipalContext, worker_id: str, now: float, lease_seconds: int
+        self, context: PrincipalContext, worker_id: str, now: float, lease_seconds: int,
+        job_id: str | None = None,
     ) -> GenerationJob | None:
         if not worker_id.strip() or not 1 <= lease_seconds <= 3600:
             raise ValueError("worker_id and a lease between 1 and 3600 seconds are required")
         with self._lock:
             for job in tuple(self._jobs.values()):
-                if job.tenant_id != context.tenant.tenant_id:
+                if job.tenant_id != context.tenant.tenant_id or (job_id is not None and job.job_id != job_id):
                     continue
                 if job.status is JobStatus.RUNNING and job.lease_expires_at is not None and job.lease_expires_at <= now:
                     status = JobStatus.QUEUED if job.attempt_count < job.max_attempts else JobStatus.FAILED
@@ -266,6 +268,7 @@ class InMemoryGenerationJobRepository:
             candidates = [
                 job for job in self._jobs.values()
                 if job.tenant_id == context.tenant.tenant_id
+                and (job_id is None or job.job_id == job_id)
                 and job.status is JobStatus.QUEUED and not job.cancel_requested
                 and job.available_at <= now
             ]

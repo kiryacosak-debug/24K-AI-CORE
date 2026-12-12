@@ -75,9 +75,10 @@ class GenerationWorker:
         self.lease_seconds = lease_seconds
 
     def run_once(
-        self, context: PrincipalContext, worker_id: str, *, now: float
+        self, context: PrincipalContext, worker_id: str, *, now: float,
+        job_id: str | None = None,
     ) -> WorkerOutcome | None:
-        job = self.repository.claim_next(context, worker_id, now, self.lease_seconds)
+        job = self.repository.claim_next(context, worker_id, now, self.lease_seconds, job_id=job_id)
         if job is None:
             return None
         if job.lease_token is None:

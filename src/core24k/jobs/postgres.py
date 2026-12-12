@@ -149,7 +149,8 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                     return tuple(_job(row) for row in cursor.fetchall())
 
     def claim_next(
-        self, context: PrincipalContext, worker_id: str, now: float, lease_seconds: int
+        self, context: PrincipalContext, worker_id: str, now: float, lease_seconds: int,
+        job_id: str | None = None,
     ) -> GenerationJob | None:
         if not worker_id.strip() or not 1 <= lease_seconds <= 3600:
             raise ValueError("worker_id and a lease between 1 and 3600 seconds are required")
@@ -173,11 +174,14 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                             (new_status.value, _dt(now), _dt(now), _dt(now) if new_status is JobStatus.FAILED else None, expired.job_id),
                         )
                         self._event(cursor, expired, context.principal.user_id, "job.lease_expired", JobStatus.RUNNING, new_status, now, "lease_expired")
+                    target_clause = " AND job_id = %s AND owner_subject = %s" if job_id is not None else ""
+                    target_params = (job_id, context.principal.user_id) if job_id is not None else ()
                     cursor.execute(
                         f"""SELECT {_COLUMNS} FROM core_generation_jobs
                         WHERE status = 'queued' AND cancel_requested = FALSE AND available_at <= %s
+                        {target_clause}
                         ORDER BY available_at, created_at LIMIT 1 FOR UPDATE SKIP LOCKED""",
-                        (_dt(now),),
+                        (_dt(now), *target_params),
                     )
                     row = cursor.fetchone()
                     if row is None:

@@ -77,5 +77,5 @@ class WorkerDispatcher:
         context = self.context_for_tenant(tenant_id)
         if context.tenant.tenant_id != tenant_id:
             raise PermissionError("tenant context mismatch")
-        outcome = self.worker.run_once(context, worker_id, now=now)
+        outcome = self.worker.run_once(context, worker_id, now=now, job_id=aggregate_id)
         return DispatchResult(message_id, "dispatched" if outcome else "no_work", outcome)
