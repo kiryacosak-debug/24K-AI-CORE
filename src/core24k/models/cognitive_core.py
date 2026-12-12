@@ -7,6 +7,7 @@ from torch import Tensor, nn
 import torch.nn.functional as F
 from core24k.conditioning.tokenizers import VisualConditionTokenizer
 from core24k.models.vision_encoder import NativeVisionEncoder
+from core24k.models.video_encoder import NativeVideoPerception
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,10 @@ class NativeCognitiveCore(nn.Module):
             width=width, depth=4, heads=heads, patch_size=16,
             max_patches=max_sequence_length, projection_dim=width,
         )
+        self.video_encoder = NativeVideoPerception(
+            width=width, depth=4, heads=heads, patch_size=16,
+            temporal_patch_size=2, max_frames=max_sequence_length,
+        )
         self.visual_tokenizer = (
             VisualConditionTokenizer(
                 self.visual_input_dims, {name: width for name in self.visual_input_dims},
@@ -140,6 +145,7 @@ class NativeCognitiveCore(nn.Module):
         self, input_ids: Tensor, attention_mask: Tensor | None = None,
         visual_inputs: Mapping[str, Tensor] | None = None,
         images: Tensor | None = None,
+        video_clips: Tensor | None = None,
     ) -> tuple[Tensor, Tensor]:
         """Encode one or more accepted experiences into native memory key/value vectors.
 
@@ -167,6 +173,14 @@ class NativeCognitiveCore(nn.Module):
             visual_tokens.append(image_output.tokens)
             visual_masks.append(torch.ones(
                 image_output.tokens.shape[:2], device=input_ids.device, dtype=torch.bool,
+            ))
+        if video_clips is not None:
+            if video_clips.shape[0] != batch_size:
+                raise ValueError("video clip batch size must match input_ids")
+            video_output = self.video_encoder(video_clips)
+            visual_tokens.append(video_output.frame_embeddings)
+            visual_masks.append(torch.ones(
+                video_output.frame_embeddings.shape[:2], device=input_ids.device, dtype=torch.bool,
             ))
         if visual_inputs:
             if self.visual_tokenizer is None:
@@ -207,6 +221,7 @@ class NativeCognitiveCore(nn.Module):
         self, input_ids: Tensor, attention_mask: Tensor | None = None,
         visual_inputs: Mapping[str, Tensor] | None = None,
         images: Tensor | None = None,
+        video_clips: Tensor | None = None,
         memory_keys: Tensor | None = None, memory_values: Tensor | None = None,
         memory_mask: Tensor | None = None,
     ) -> CognitiveOutput:
@@ -231,6 +246,14 @@ class NativeCognitiveCore(nn.Module):
             visual_tokens.append(image_output.tokens)
             visual_masks.append(torch.ones(
                 image_output.tokens.shape[:2], device=input_ids.device, dtype=torch.bool,
+            ))
+        if video_clips is not None:
+            if video_clips.shape[0] != batch_size:
+                raise ValueError("video clip batch size must match input_ids")
+            video_output = self.video_encoder(video_clips)
+            visual_tokens.append(video_output.frame_embeddings)
+            visual_masks.append(torch.ones(
+                video_output.frame_embeddings.shape[:2], device=input_ids.device, dtype=torch.bool,
             ))
         if visual_inputs:
             if self.visual_tokenizer is None:
