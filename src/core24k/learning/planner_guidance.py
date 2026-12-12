@@ -51,7 +51,11 @@ class LearningGuidedPlanner:
             if performance.verified_count < self.min_verified_examples or performance.accuracy is None:
                 priorities[action.action_id] = 0.0
             elif performance.numeric_count >= self.min_verified_examples and performance.mean_observed_value is not None:
-                reward_score = (performance.mean_observed_value + 1.0) / 2.0
+                dispersion = performance.observed_value_stddev or 0.0
+                conservative_reward = max(-1.0, min(
+                    1.0, performance.mean_observed_value - 0.5 * dispersion,
+                ))
+                reward_score = (conservative_reward + 1.0) / 2.0
                 priorities[action.action_id] = 0.5 * performance.accuracy + 0.5 * reward_score
             else:
                 priorities[action.action_id] = performance.accuracy

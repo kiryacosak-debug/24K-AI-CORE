@@ -94,3 +94,28 @@ def test_numeric_verified_outcomes_refine_action_priority():
     )
     assert priorities["high-reward"] > priorities["low-reward"]
     assert counts["high-reward"] == counts["low-reward"] == 4
+
+
+def test_symbolic_guidance_penalizes_high_variance_observed_rewards():
+    ledger = LearningLedger()
+    for index, reward in enumerate((0.4, 0.4, 0.4, 0.4)):
+        pid = f"stable-{index}"
+        ledger.record_prediction(Prediction(pid, "stable", "success", NOW + timedelta(seconds=index)))
+        ledger.record_outcome(PredictionOutcome(
+            f"{pid}-outcome", pid, "success", NOW + timedelta(minutes=1, seconds=index),
+            "verified-reward", True, f"signed:{pid}", observed_value=reward,
+        ))
+    for index, reward in enumerate((0.9, 0.9, -0.9, -0.9)):
+        pid = f"volatile-{index}"
+        ledger.record_prediction(Prediction(pid, "volatile", "success", NOW + timedelta(seconds=index)))
+        ledger.record_outcome(PredictionOutcome(
+            f"{pid}-outcome", pid, "success", NOW + timedelta(minutes=1, seconds=index),
+            "verified-reward", True, f"signed:{pid}", observed_value=reward,
+        ))
+    actions_with_rewards = [
+        ActionOperator("stable", frozenset({"start"}), frozenset({"stable"})),
+        ActionOperator("volatile", frozenset({"start"}), frozenset({"volatile"})),
+    ]
+    priorities, _ = LearningGuidedPlanner(ledger).action_priorities(actions_with_rewards)
+    assert priorities["stable"] > priorities["volatile"]
+    assert ledger.performance("volatile").observed_value_stddev > ledger.performance("stable").observed_value_stddev

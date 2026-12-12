@@ -66,6 +66,7 @@ class StrategyPerformance:
     context_ref: str | None=None
     numeric_count: int = 0
     mean_observed_value: float | None = None
+    observed_value_stddev: float | None = None
     @property
     def accuracy(self):
         return None if self.verified_count==0 else self.matches/self.verified_count
@@ -113,9 +114,13 @@ class LearningLedger:
                 if outcome.observed_value is not None:
                     numeric_values.append(outcome.observed_value)
         mean_value = sum(numeric_values) / len(numeric_values) if numeric_values else None
+        stddev = (
+            math.sqrt(sum((value - mean_value) ** 2 for value in numeric_values) / len(numeric_values))
+            if numeric_values and mean_value is not None else None
+        )
         return StrategyPerformance(
             strategy_id, matches + mismatches, matches, mismatches,
-            context_ref, len(numeric_values), mean_value,
+            context_ref, len(numeric_values), mean_value, stddev,
         )
     def predictions(self,strategy_id=None):
         items=self._predictions.values()
