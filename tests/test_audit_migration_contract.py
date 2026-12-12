@@ -11,4 +11,4 @@ def test_audit_migration_enforces_tenant_isolation_and_append_only_event_policy(
     assert "FOR INSERT" in sql
     assert "FOR SELECT" in sql
     assert "FOR UPDATE" not in sql
-    assert "FOR DELETE" not in sql
+    assert "FOR DELETE" not in sql\n    assert "BEFORE UPDATE OR DELETE ON core_audit_events" in sql\n    assert "core_audit_events is append-only" in sql

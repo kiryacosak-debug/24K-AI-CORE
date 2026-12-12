@@ -44,6 +44,20 @@ CREATE TABLE IF NOT EXISTS core_resource_versions (
         DEFERRABLE INITIALLY DEFERRED
 );
 
+CREATE OR REPLACE FUNCTION core_reject_audit_event_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $
+BEGIN
+    RAISE EXCEPTION 'core_audit_events is append-only';
+END;
+$;
+
+DROP TRIGGER IF EXISTS core_audit_events_immutable ON core_audit_events;
+CREATE TRIGGER core_audit_events_immutable
+    BEFORE UPDATE OR DELETE ON core_audit_events
+    FOR EACH ROW EXECUTE FUNCTION core_reject_audit_event_mutation();
+
 ALTER TABLE core_audit_heads ENABLE ROW LEVEL SECURITY;
 ALTER TABLE core_audit_heads FORCE ROW LEVEL SECURITY;
 ALTER TABLE core_audit_events ENABLE ROW LEVEL SECURITY;
