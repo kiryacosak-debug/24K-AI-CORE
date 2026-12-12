@@ -17,6 +17,7 @@ class CognitiveTrainingConfig:
     max_grad_norm: float = 1.0
     value_weight: float = 0.0
     action_weight: float = 0.0
+    alignment_weight: float = 0.0
     seed: int = 24
 
     def validate(self) -> None:
@@ -24,7 +25,7 @@ class CognitiveTrainingConfig:
             raise ValueError("epochs must be a positive integer")
         if self.max_grad_norm <= 0:
             raise ValueError("max_grad_norm must be positive")
-        if self.value_weight < 0 or self.action_weight < 0:
+        if min(self.value_weight, self.action_weight, self.alignment_weight) < 0:
             raise ValueError("auxiliary loss weights must be non-negative")
         if type(self.seed) is not int:
             raise ValueError("seed must be an integer")
@@ -60,13 +61,14 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
                           config: CognitiveTrainingConfig = CognitiveTrainingConfig()) -> dict[str, float]:
     config.validate()
     model.to(device)
-    totals = {"loss": 0.0, "language_loss": 0.0, "value_loss": 0.0, "action_loss": 0.0}
+    totals = {"loss": 0.0, "language_loss": 0.0, "value_loss": 0.0,
+              "action_loss": 0.0, "alignment_loss": 0.0}
     count = 0
     for batch in batches:
         metrics = train_cognitive_step(
             model, _move_batch(batch, device), optimizer,
             max_grad_norm=config.max_grad_norm, value_weight=config.value_weight,
-            action_weight=config.action_weight,
+            action_weight=config.action_weight, alignment_weight=config.alignment_weight,
         )
         for name in totals:
             totals[name] += metrics[name]
@@ -84,13 +86,15 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
     model.to(device)
     was_training = model.training
     model.eval()
-    totals = {"loss": 0.0, "language_loss": 0.0, "value_loss": 0.0, "action_loss": 0.0}
+    totals = {"loss": 0.0, "language_loss": 0.0, "value_loss": 0.0,
+              "action_loss": 0.0, "alignment_loss": 0.0}
     count = 0
     try:
         for batch in batches:
             metrics = cognitive_training_loss(
                 model, _move_batch(batch, device),
                 value_weight=config.value_weight, action_weight=config.action_weight,
+                alignment_weight=config.alignment_weight,
             )
             for name in totals:
                 totals[name] += float(metrics[name])

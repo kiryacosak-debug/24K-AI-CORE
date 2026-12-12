@@ -1,9 +1,10 @@
-"""Native, randomly initialized 24K cognitive transformer with optional visual context."""
+"""Native cognitive transformer with trainable text/visual alignment."""
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
 import torch
 from torch import Tensor, nn
+import torch.nn.functional as F
 from core24k.conditioning.tokenizers import VisualConditionTokenizer
 
 
@@ -12,12 +13,13 @@ class CognitiveOutput:
     token_logits: Tensor
     value: Tensor
     action_logits: Tensor
+    alignment_logits: Tensor | None = None
 
 
 class NativeCognitiveCore(nn.Module):
-    """Causal sequence model with language, value, action, and visual conditioning."""
+    """Causal sequence model with language, value, action, and multimodal alignment."""
     architecture_id = "24k-native-cognitive-transformer"
-    architecture_revision = "3"
+    architecture_revision = "4"
 
     def __init__(
         self, *, vocab_size: int, width: int = 256, depth: int = 6,
@@ -26,6 +28,7 @@ class NativeCognitiveCore(nn.Module):
         visual_input_dims: Mapping[str, int] | None = None,
         max_pose_keypoints: int = 256, spatial_patch_size: int = 8,
         image_patch_size: int = 16, max_image_patches: int = 1024,
+        alignment_temperature: float = 0.07,
     ) -> None:
         super().__init__()
         if min(vocab_size, width, depth, heads, max_sequence_length, num_actions) <= 0:
@@ -36,6 +39,8 @@ class NativeCognitiveCore(nn.Module):
             raise ValueError("pad_token_id must be inside the vocabulary")
         if not 0.0 <= dropout < 1.0:
             raise ValueError("dropout must be in [0, 1)")
+        if not isinstance(alignment_temperature, (int, float)) or not 0 < alignment_temperature <= 1:
+            raise ValueError("alignment_temperature must be in (0,1]")
         self.vocab_size, self.width = vocab_size, width
         self.max_sequence_length, self.num_actions = max_sequence_length, num_actions
         self.pad_token_id = pad_token_id
@@ -45,7 +50,9 @@ class NativeCognitiveCore(nn.Module):
             "spatial_patch_size": spatial_patch_size,
             "image_patch_size": image_patch_size,
             "max_image_patches": max_image_patches,
+            "alignment_temperature": float(alignment_temperature),
         }
+        self.alignment_temperature = float(alignment_temperature)
         self.visual_tokenizer = (
             VisualConditionTokenizer(
                 self.visual_input_dims, {name: width for name in self.visual_input_dims},
@@ -67,11 +74,11 @@ class NativeCognitiveCore(nn.Module):
         hidden_dim = width // 2 or 1
         self.value_head = nn.Sequential(nn.Linear(width, hidden_dim), nn.GELU(), nn.Linear(hidden_dim, 1))
         self.action_head = nn.Linear(width, num_actions)
+        self.visual_alignment_head = nn.Linear(width, width, bias=False)
+        self.text_alignment_head = nn.Linear(width, width, bias=False)
 
-    def forward(
-        self, input_ids: Tensor, attention_mask: Tensor | None = None,
-        visual_inputs: Mapping[str, Tensor] | None = None,
-    ) -> CognitiveOutput:
+    def forward(self, input_ids: Tensor, attention_mask: Tensor | None = None,
+                visual_inputs: Mapping[str, Tensor] | None = None) -> CognitiveOutput:
         if input_ids.ndim != 2 or input_ids.shape[1] == 0:
             raise ValueError("input_ids must have shape [batch, non-empty sequence]")
         if input_ids.dtype not in (torch.int32, torch.int64):
@@ -108,19 +115,34 @@ class NativeCognitiveCore(nn.Module):
         text = self.token_embedding(input_ids)
         if visual_tokens:
             hidden = torch.cat((torch.cat(visual_tokens, dim=1), text), dim=1)
-            combined_valid = torch.cat((torch.cat(visual_masks, dim=1), valid), dim=1)
+            visual_valid = torch.cat(visual_masks, dim=1)
+            combined_valid = torch.cat((visual_valid, valid), dim=1)
         else:
             hidden, combined_valid = text, valid
+            visual_valid = None
         positions = torch.arange(total_length, device=input_ids.device)
         hidden = self.input_dropout(hidden + self.position_embedding(positions)[None, :, :])
         causal_mask = torch.triu(
             torch.ones(total_length, total_length, device=input_ids.device, dtype=torch.bool),
             diagonal=1,
         )
-        hidden = self.layers(hidden, mask=causal_mask, src_key_padding_mask=~combined_valid)
-        text_hidden = self.final_norm(hidden)[:, prefix_length:, :]
+        hidden = self.final_norm(self.layers(
+            hidden, mask=causal_mask, src_key_padding_mask=~combined_valid,
+        ))
+        text_hidden = hidden[:, prefix_length:, :]
         token_logits = self.token_head(text_hidden)
         positions = torch.arange(text_length, device=input_ids.device)[None, :]
         last_valid = positions.expand(batch_size, -1).masked_fill(~valid, -1).max(dim=1).values
         pooled = text_hidden[torch.arange(batch_size, device=input_ids.device), last_valid]
-        return CognitiveOutput(token_logits, self.value_head(pooled).squeeze(-1), self.action_head(pooled))
+        alignment_logits = None
+        if prefix_length and visual_valid is not None:
+            visual_hidden = hidden[:, :prefix_length, :]
+            weights = visual_valid.to(dtype=visual_hidden.dtype).unsqueeze(-1)
+            visual_pooled = (visual_hidden * weights).sum(dim=1) / weights.sum(dim=1).clamp_min(1.0)
+            visual_embedding = F.normalize(self.visual_alignment_head(visual_pooled), dim=-1)
+            text_embedding = F.normalize(self.text_alignment_head(pooled), dim=-1)
+            alignment_logits = (visual_embedding @ text_embedding.transpose(0, 1)) / self.alignment_temperature
+        return CognitiveOutput(
+            token_logits, self.value_head(pooled).squeeze(-1),
+            self.action_head(pooled), alignment_logits,
+        )

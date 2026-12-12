@@ -1,4 +1,4 @@
-"""Supervised objectives and a CPU-capable optimization step for the native core."""
+"""Supervised language, value, action and paired multimodal alignment objectives."""
 from __future__ import annotations
 from collections.abc import Mapping
 import torch
@@ -18,9 +18,10 @@ def _visual_inputs(batch: Mapping[str, Tensor]) -> dict[str, Tensor] | None:
 
 
 def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tensor], *,
-                            value_weight: float = 1.0, action_weight: float = 1.0) -> dict[str, Tensor]:
-    if value_weight < 0 or action_weight < 0:
-        raise ValueError("auxiliary loss weights must be non-negative")
+                            value_weight: float = 1.0, action_weight: float = 1.0,
+                            alignment_weight: float = 0.0) -> dict[str, Tensor]:
+    if min(value_weight, action_weight, alignment_weight) < 0:
+        raise ValueError("loss weights must be non-negative")
     input_ids = batch["input_ids"]
     attention_mask = batch.get("attention_mask")
     output = model(input_ids, attention_mask=attention_mask, visual_inputs=_visual_inputs(batch))
@@ -55,18 +56,39 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         if bool(((action_targets < 0) | (action_targets >= model.num_actions)).any()):
             raise ValueError("action_targets contain an unknown action index")
         action_loss = F.cross_entropy(output.action_logits, action_targets)
-    total = language_loss + value_weight * value_loss + action_weight * action_loss
-    return {"loss": total, "language_loss": language_loss, "value_loss": value_loss, "action_loss": action_loss}
+    if output.alignment_logits is None:
+        if alignment_weight > 0:
+            raise ValueError("alignment loss requires paired visual inputs")
+        alignment_loss = language_loss.new_zeros(())
+    else:
+        if output.alignment_logits.shape[0] < 2 and alignment_weight > 0:
+            raise ValueError("contrastive alignment training requires batch size >= 2")
+        labels = torch.arange(output.alignment_logits.shape[0], device=output.alignment_logits.device)
+        alignment_loss = 0.5 * (
+            F.cross_entropy(output.alignment_logits, labels)
+            + F.cross_entropy(output.alignment_logits.transpose(0, 1), labels)
+        )
+    total = (
+        language_loss + value_weight * value_loss
+        + action_weight * action_loss + alignment_weight * alignment_loss
+    )
+    return {
+        "loss": total, "language_loss": language_loss, "value_loss": value_loss,
+        "action_loss": action_loss, "alignment_loss": alignment_loss,
+    }
 
 
 def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor], optimizer: Optimizer, *,
                          max_grad_norm: float = 1.0, value_weight: float = 1.0,
-                         action_weight: float = 1.0) -> dict[str, float]:
+                         action_weight: float = 1.0, alignment_weight: float = 0.0) -> dict[str, float]:
     if max_grad_norm <= 0:
         raise ValueError("max_grad_norm must be positive")
     model.train()
     optimizer.zero_grad(set_to_none=True)
-    metrics = cognitive_training_loss(model, batch, value_weight=value_weight, action_weight=action_weight)
+    metrics = cognitive_training_loss(
+        model, batch, value_weight=value_weight, action_weight=action_weight,
+        alignment_weight=alignment_weight,
+    )
     metrics["loss"].backward()
     nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
     optimizer.step()
