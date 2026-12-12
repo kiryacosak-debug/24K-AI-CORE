@@ -94,6 +94,7 @@ class SymbolicPlanner:
         actions: Iterable[ActionOperator],
         *,
         action_priorities: Mapping[str, float] | None = None,
+        action_risk_costs: Mapping[str, float] | None = None,
     ) -> PlanResult:
         target = _facts(goals, "goals")
         supplied_priorities = dict(action_priorities or {})
@@ -109,13 +110,14 @@ class SymbolicPlanner:
         unknown = set(supplied_priorities) - set(ids)
         if unknown:
             raise ValueError(f"priorities reference unknown actions: {sorted(unknown)}")
-        operators = tuple(actions)
-        ids = [item.action_id for item in operators]
-        if len(ids) != len(set(ids)):
-            raise ValueError("action_id values must be unique")
-        unknown = set(supplied_priorities) - set(ids)
-        if unknown:
-            raise ValueError(f"priorities reference unknown actions: {sorted(unknown)}")
+        supplied_risks = dict(action_risk_costs or {})
+        if any(not isinstance(key, str) or not key.strip() for key in supplied_risks):
+            raise ValueError("action risk keys must be non-empty action IDs")
+        if set(supplied_risks) - set(ids):
+            raise ValueError("action risk costs reference unknown actions")
+        for value in supplied_risks.values():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
+                raise ValueError("action risk costs must be finite non-negative numbers")
         operators = tuple(sorted(operators, key=lambda item: item.action_id))
         if initial.satisfies(target):
             return PlanResult((), True, 0, "goal_already_satisfied", 0.0)
@@ -145,7 +147,7 @@ class SymbolicPlanner:
                 if not operator.applicable(state):
                     continue
                 next_state = operator.apply(state)
-                next_cost = total_cost + operator.cost
+                next_cost = total_cost + operator.cost + float(supplied_risks.get(operator.action_id, 0.0))
                 next_priority = negative_priority - float(
                     supplied_priorities.get(operator.action_id, 0.0)
                 )

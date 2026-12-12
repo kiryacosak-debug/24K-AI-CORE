@@ -61,6 +61,25 @@ class LearningGuidedPlanner:
                 priorities[action.action_id] = performance.accuracy
         return priorities, counts
 
+    def action_risk_costs(
+        self,
+        actions: Iterable[ActionOperator],
+        *,
+        context_ref: str | None = None,
+    ) -> dict[str, float]:
+        """Convert verified reward volatility into a conservative planning cost."""
+        if context_ref is not None and (not isinstance(context_ref, str) or not context_ref.strip()):
+            raise ValueError("context_ref must be a non-empty string or None")
+        risks: dict[str, float] = {}
+        for action in tuple(actions):
+            performance = self.ledger.performance(action.action_id, context_ref=context_ref)
+            if performance.numeric_count < self.min_verified_examples:
+                risks[action.action_id] = 0.0
+                continue
+            dispersion = performance.observed_value_stddev or 0.0
+            risks[action.action_id] = min(1.0, max(0.0, dispersion / 2.0))
+        return risks
+
     def fuse_action_priorities(
         self,
         actions: Iterable[ActionOperator],

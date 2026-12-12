@@ -461,9 +461,13 @@ class CognitiveCycle:
         priorities, _ = self.learning_planner.fuse_action_priorities(
             operators, action_priorities, context_ref=context_ref,
         )
+        risk_costs = self.learning_planner.action_risk_costs(
+            operators, context_ref=context_ref,
+        )
         return self.planner.plan(
             self.beliefs, known_propositions=known_propositions, goals=goals,
             actions=operators, action_priorities=priorities,
+            action_risk_costs=risk_costs,
         )
 
     def induce_relations(self, observations: Iterable[InductionObservation]) -> tuple[RelationProposal, ...]:

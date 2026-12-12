@@ -46,6 +46,7 @@ class EvidenceGroundedPlanner:
         goals: Iterable[Proposition],
         actions: Iterable[ActionOperator],
         action_priorities: Mapping[str, float] | None = None,
+        action_risk_costs: Mapping[str, float] | None = None,
     ) -> GroundedPlan:
         if not isinstance(beliefs, BeliefLedger):
             raise TypeError("beliefs must be a BeliefLedger")
@@ -75,5 +76,6 @@ class EvidenceGroundedPlanner:
             (proposition_fact(item) for item in targets),
             tuple(actions),
             action_priorities=action_priorities,
+            action_risk_costs=action_risk_costs,
         )
         return GroundedPlan(projection, plan, targets, unsupported_goals)
