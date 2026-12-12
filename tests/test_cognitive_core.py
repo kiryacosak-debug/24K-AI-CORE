@@ -68,3 +68,30 @@ def test_core_rejects_all_padding_and_overlong_sequences():
         model(torch.tensor([[0, 0]]), torch.zeros(1, 2, dtype=torch.bool))
     with pytest.raises(ValueError, match="exceeds max_sequence_length"):
         model(torch.ones(1, 17, dtype=torch.long))
+
+
+def test_persistent_memory_prefix_conditions_causal_language_predictions():
+    model = make_model().eval()
+    tokens = torch.tensor([[1, 4, 8, 2]])
+    keys = torch.zeros(1, 1, 32)
+    values_a = torch.zeros(1, 1, 32)
+    values_b = torch.ones(1, 1, 32)
+    with torch.no_grad():
+        output_a = model(tokens, memory_keys=keys, memory_values=values_a)
+        output_b = model(tokens, memory_keys=keys, memory_values=values_b)
+    assert not torch.allclose(output_a.token_logits, output_b.token_logits)
+    assert output_a.memory_attention.shape == (1, 1)
+
+
+def test_memory_experience_encoder_does_not_require_retrieval_inputs():
+    model = make_model().eval()
+    with torch.no_grad():
+        keys, values = model.encode_memory_experience(torch.tensor([[1, 4, 8, 2]]))
+    assert keys.shape == (1, 32)
+    assert values.shape == (1, 32)
+
+
+def test_memory_prefix_rejects_mask_without_memory():
+    model = make_model()
+    with pytest.raises(ValueError, match="memory_mask cannot be supplied"):
+        model(torch.tensor([[1, 4]]), memory_mask=torch.ones(1, 1, dtype=torch.bool))

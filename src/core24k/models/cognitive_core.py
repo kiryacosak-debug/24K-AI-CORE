@@ -170,8 +170,6 @@ class NativeCognitiveCore(nn.Module):
         visual_tokens: list[Tensor] = []
         visual_masks: list[Tensor] = []
         video_frame_embeddings = None
-        video_frame_embeddings = None
-        video_frame_embeddings = None
         if images is not None:
             if images.shape[0] != batch_size:
                 raise ValueError("image batch size must match input_ids")
@@ -203,8 +201,10 @@ class NativeCognitiveCore(nn.Module):
                                     else torch.ones(tokens.shape[:2], device=input_ids.device, dtype=torch.bool))
         elif visual_inputs is not None and len(visual_inputs) == 0:
             raise ValueError("visual_inputs cannot be an empty mapping")
-        # Expose persistent memory as causal context tokens so it can shape
-        # every next-token prediction, not only the value/action heads.
+        # Keep the perception prefix distinct from memory for alignment loss.
+        alignment_prefix_length = sum(tokens.shape[1] for tokens in visual_tokens)
+        # Retrieved durable memories are causal prefix tokens: every text position
+        # can attend to them, so they influence language as well as action/value.
         if (memory_keys is None) != (memory_values is None):
             raise ValueError("memory_keys and memory_values must be supplied together")
         if memory_values is not None:
@@ -212,10 +212,10 @@ class NativeCognitiveCore(nn.Module):
                 raise ValueError("memory_values must have shape [batch, slots, model_width]")
             if memory_values.shape[1] == 0:
                 raise ValueError("memory bank must contain at least one slot")
-            if memory_values.device != input_ids.device:
+            if memory_values.device != input_ids.device or memory_keys.device != input_ids.device:
                 raise ValueError("memory tensors must be on the same device as input_ids")
-            if not bool(torch.isfinite(memory_values).all()):
-                raise ValueError("memory_values must be finite")
+            if not bool(torch.isfinite(memory_values).all()) or not bool(torch.isfinite(memory_keys).all()):
+                raise ValueError("memory tensors must be finite")
             if memory_mask is None:
                 memory_valid = torch.ones(
                     memory_values.shape[:2], device=input_ids.device, dtype=torch.bool,
@@ -228,6 +228,8 @@ class NativeCognitiveCore(nn.Module):
                     raise ValueError("each batch item must have at least one valid memory slot")
             visual_tokens.append(memory_values)
             visual_masks.append(memory_valid)
+        elif memory_mask is not None:
+            raise ValueError("memory_mask cannot be supplied without memory keys and values")
         prefix_length = sum(tokens.shape[1] for tokens in visual_tokens)
         total_length = prefix_length + text_length
         if total_length > self.max_sequence_length:
@@ -335,9 +337,9 @@ class NativeCognitiveCore(nn.Module):
         last_valid = positions.expand(batch_size, -1).masked_fill(~valid, -1).max(dim=1).values
         pooled = text_hidden[torch.arange(batch_size, device=input_ids.device), last_valid]
         alignment_logits = None
-        if prefix_length and visual_valid is not None:
-            visual_hidden = hidden[:, :prefix_length, :]
-            weights = visual_valid.to(dtype=visual_hidden.dtype).unsqueeze(-1)
+        if alignment_prefix_length and visual_valid is not None:
+            visual_hidden = hidden[:, :alignment_prefix_length, :]
+            weights = visual_valid[:, :alignment_prefix_length].to(dtype=visual_hidden.dtype).unsqueeze(-1)
             visual_pooled = (visual_hidden * weights).sum(dim=1) / weights.sum(dim=1).clamp_min(1.0)
             visual_embedding = F.normalize(self.visual_alignment_head(visual_pooled), dim=-1)
             text_embedding = F.normalize(self.text_alignment_head(pooled), dim=-1)
