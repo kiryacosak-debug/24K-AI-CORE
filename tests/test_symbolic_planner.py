@@ -63,3 +63,40 @@ def test_planner_rejects_duplicate_action_ids_and_invalid_bounds():
         SymbolicPlanner().plan(WorldState(frozenset()), {"x"}, [action, action])
     with pytest.raises(ValueError):
         SymbolicPlanner(max_expansions=0)
+
+
+
+def test_planner_prefers_lower_total_cost_over_fewer_actions():
+    actions = [
+        ActionOperator("expensive_direct", frozenset({"start"}), frozenset({"goal"}), cost=5.0),
+        ActionOperator("cheap_step_one", frozenset({"start"}), frozenset({"middle"}), cost=1.0),
+        ActionOperator("cheap_step_two", frozenset({"middle"}), frozenset({"goal"}), cost=1.0),
+    ]
+    result = SymbolicPlanner().plan(
+        WorldState(frozenset({"start"})), {"goal"}, actions,
+    )
+    assert result.reached_goal
+    assert result.actions == ("cheap_step_one", "cheap_step_two")
+    assert result.total_cost == 2.0
+
+
+def test_policy_priority_breaks_equal_cost_ties_without_overriding_cost():
+    actions = [
+        ActionOperator("preferred_expensive", frozenset({"start"}), frozenset({"goal"}), cost=3.0),
+        ActionOperator("cheap", frozenset({"start"}), frozenset({"goal"}), cost=1.0),
+        ActionOperator("other_cheap", frozenset({"start"}), frozenset({"goal"}), cost=1.0),
+    ]
+    planner = SymbolicPlanner()
+    result = planner.plan(
+        WorldState(frozenset({"start"})), {"goal"}, actions,
+        action_priorities={"preferred_expensive": 100.0, "other_cheap": 0.9, "cheap": 0.1},
+    )
+    assert result.actions == ("other_cheap",)
+    assert result.total_cost == 1.0
+
+
+def test_action_cost_must_be_finite_and_positive():
+    with pytest.raises(ValueError, match="finite positive"):
+        ActionOperator("zero", frozenset(), frozenset({"x"}), cost=0.0)
+    with pytest.raises(ValueError, match="finite positive"):
+        ActionOperator("nan", frozenset(), frozenset({"x"}), cost=float("nan"))

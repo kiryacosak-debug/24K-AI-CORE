@@ -6,7 +6,7 @@ integration with perception, memory, learned policies, and language modules.
 """
 from __future__ import annotations
 
-from collections import deque
+import heapq
 from dataclasses import dataclass
 from math import isfinite
 from typing import Iterable, Mapping
@@ -49,8 +49,9 @@ class ActionOperator:
             object.__setattr__(self, name, _facts(getattr(self, name), name))
         if self.add_effects & self.delete_effects:
             raise ValueError("an action cannot add and delete the same fact")
-        if self.cost <= 0:
-            raise ValueError("action cost must be positive")
+        if isinstance(self.cost, bool) or not isinstance(self.cost, (int, float)) or not isfinite(self.cost) or self.cost <= 0:
+            raise ValueError("action cost must be a finite positive number")
+        object.__setattr__(self, "cost", float(self.cost))
 
     def applicable(self, state: WorldState) -> bool:
         return self.preconditions.issubset(state.facts)
@@ -69,13 +70,15 @@ class PlanResult:
     reached_goal: bool
     explored_states: int
     reason: str
+    total_cost: float = 0.0
 
 
 class SymbolicPlanner:
-    """Deterministic breadth-first planner with explicit search bounds.
+    """Deterministic bounded uniform-cost planner.
 
-    Actions are treated as unit-cost for search ordering. Optional action
-    priorities affect tie-breaking only; they never override BFS depth ordering.
+    Positive operator costs determine the primary objective. Learned action
+    priorities break equal-cost ties only; they can never make an expensive
+    plan outrank a cheaper one.
     """
 
     def __init__(self, *, max_expansions: int = 10_000, max_depth: int = 64) -> None:
@@ -106,21 +109,35 @@ class SymbolicPlanner:
         unknown = set(supplied_priorities) - set(ids)
         if unknown:
             raise ValueError(f"priorities reference unknown actions: {sorted(unknown)}")
-        operators = tuple(sorted(
-            operators,
-            key=lambda item: (-float(supplied_priorities.get(item.action_id, 0.0)), item.action_id),
-        ))
+        operators = tuple(actions)
+        ids = [item.action_id for item in operators]
+        if len(ids) != len(set(ids)):
+            raise ValueError("action_id values must be unique")
+        unknown = set(supplied_priorities) - set(ids)
+        if unknown:
+            raise ValueError(f"priorities reference unknown actions: {sorted(unknown)}")
+        operators = tuple(sorted(operators, key=lambda item: item.action_id))
         if initial.satisfies(target):
-            return PlanResult((), True, 0, "goal_already_satisfied")
+            return PlanResult((), True, 0, "goal_already_satisfied", 0.0)
 
-        frontier = deque([(initial, ())])
-        visited = {initial.facts}
+        # Heap order: lowest accumulated cost, then strongest accumulated
+        # policy preference, then deterministic path/counter ordering.
+        counter = 0
+        frontier = [(0.0, 0.0, 0, (), counter, initial)]
+        best: dict[frozenset[str], tuple[float, float]] = {
+            initial.facts: (0.0, 0.0)
+        }
         explored = 0
         depth_limited = False
 
         while frontier and explored < self.max_expansions:
-            state, path = frontier.popleft()
-            if len(path) >= self.max_depth:
+            total_cost, negative_priority, depth, path, _, state = heapq.heappop(frontier)
+            current_score = (total_cost, negative_priority)
+            if current_score != best.get(state.facts):
+                continue
+            if state.satisfies(target):
+                return PlanResult(path, True, explored, "goal_reached", total_cost)
+            if depth >= self.max_depth:
                 depth_limited = True
                 continue
             explored += 1
@@ -128,13 +145,23 @@ class SymbolicPlanner:
                 if not operator.applicable(state):
                     continue
                 next_state = operator.apply(state)
-                if next_state.facts in visited:
+                next_cost = total_cost + operator.cost
+                next_priority = negative_priority - float(
+                    supplied_priorities.get(operator.action_id, 0.0)
+                )
+                candidate_score = (next_cost, next_priority)
+                previous = best.get(next_state.facts)
+                if previous is not None and candidate_score >= previous:
                     continue
-                next_path = path + (operator.action_id,)
-                if next_state.satisfies(target):
-                    return PlanResult(next_path, True, explored, "goal_reached")
-                visited.add(next_state.facts)
-                frontier.append((next_state, next_path))
+                best[next_state.facts] = candidate_score
+                counter += 1
+                heapq.heappush(
+                    frontier,
+                    (
+                        next_cost, next_priority, depth + 1,
+                        path + (operator.action_id,), counter, next_state,
+                    ),
+                )
 
         if frontier and explored >= self.max_expansions:
             reason = "expansion_limit"
@@ -142,4 +169,4 @@ class SymbolicPlanner:
             reason = "depth_limit"
         else:
             reason = "no_plan"
-        return PlanResult((), False, explored, reason)
+        return PlanResult((), False, explored, reason, 0.0)
