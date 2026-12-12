@@ -4,6 +4,7 @@ import pytest
 import torch
 
 import core24k.training.persistent_cycle as persistent_cycle
+import core24k.training.persistent_learning as persistent_learning
 from core24k.auth.session import PrincipalContext, TenantScope
 from core24k.data.cognitive_experiences import ActionOntology, CognitiveTrainingExample
 from core24k.data.persistent_experiences import SQLiteCognitiveExperienceStore
@@ -54,7 +55,7 @@ def add_experience(store):
 
 
 def test_component_aware_replay_priorities_normalize_task_scales_and_bound_scores():
-    priorities = persistent_cycle._component_aware_replay_priorities(
+    priorities = persistent_learning._component_aware_replay_priorities(
         {"easy": 0.5, "hard-language": 1.0, "hard-video": 1.0},
         {
             "easy": {"language": 1.0, "video_transition": 0.01},
