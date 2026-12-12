@@ -5,7 +5,9 @@ from core24k.data.cognitive_experiences import (
     ActionOntology, CognitiveExperienceCorpus, CognitiveTrainingExample,
     NativeCognitiveDataset, build_cognitive_dataloader,
 )
+from core24k.models.cognitive_core import NativeCognitiveCore
 from core24k.tokenization import NativeBPETokenizer
+from core24k.training.cognition import train_cognitive_step
 
 
 def example(i, *, group=None, action="search", rights=True):
@@ -87,6 +89,33 @@ def test_multitask_dataloader_emits_native_training_targets():
     assert batch["attention_mask"].dtype is torch.bool
     assert batch["action_targets"].tolist() == [0] * len(batch["action_targets"])
     assert batch["value_targets"].ndim == 1
+
+
+def test_multitask_batch_trains_native_language_value_and_action_heads():
+    corpus = build_corpus()
+    splits = corpus.split(seed="fixed")
+    tokenizer = corpus.train_tokenizer(splits, vocab_size=280)
+    ontology = ActionOntology("24k-actions-v1", ("search", "plan", "answer"))
+    rows = tuple(
+        CognitiveTrainingExample(
+            item.example_id, item.group_id, item.text, "plan",
+            item.value_target, item.source, item.license_id, item.rights_verified,
+        ) for item in splits["train"]
+    )
+    batch = next(iter(build_cognitive_dataloader(
+        rows, tokenizer, ontology, max_length=64, batch_size=4, shuffle=False,
+    )))
+    model = NativeCognitiveCore(
+        vocab_size=tokenizer.vocab_size, width=32, depth=1, heads=4,
+        max_sequence_length=64, num_actions=ontology.size,
+        pad_token_id=tokenizer.PAD_ID,
+    )
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    metrics = train_cognitive_step(model, batch, optimizer)
+    assert metrics["loss"] > 0
+    assert metrics["language_loss"] > 0
+    assert metrics["value_loss"] >= 0
+    assert metrics["action_loss"] > 0
 
 
 def test_unknown_action_and_unverified_dataset_fail_closed():
