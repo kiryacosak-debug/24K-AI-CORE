@@ -2,6 +2,7 @@
 
 from .cognitive import CognitiveContext, CognitiveMemory
 from .episodic import Episode, EpisodicMemory
+from .neural import NeuralMemoryBatch, NeuralMemoryEntry, TenantNeuralMemoryStore
 from .retrieval import (
     ErrorObservation, ErrorPattern, MemoryRecord, ProvenanceMemory,
     RepeatedErrorTracker, RetrievalHit,
@@ -10,6 +11,7 @@ from .semantic import Concept, SemanticMemory, SemanticRelation
 
 __all__ = [
     "Concept", "CognitiveContext", "CognitiveMemory", "Episode", "EpisodicMemory",
-    "ErrorObservation", "ErrorPattern", "MemoryRecord", "ProvenanceMemory",
-    "RepeatedErrorTracker", "RetrievalHit", "SemanticMemory", "SemanticRelation",
+    "ErrorObservation", "ErrorPattern", "MemoryRecord", "NeuralMemoryBatch",
+    "NeuralMemoryEntry", "ProvenanceMemory", "RepeatedErrorTracker",
+    "RetrievalHit", "SemanticMemory", "SemanticRelation", "TenantNeuralMemoryStore",
 ]

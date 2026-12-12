@@ -1,4 +1,4 @@
-"""Supervised language, value, action and paired multimodal alignment objectives."""
+"""Supervised language, value, action, visual alignment and memory objectives."""
 from __future__ import annotations
 from collections.abc import Mapping
 import torch
@@ -24,7 +24,11 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         raise ValueError("loss weights must be non-negative")
     input_ids = batch["input_ids"]
     attention_mask = batch.get("attention_mask")
-    output = model(input_ids, attention_mask=attention_mask, visual_inputs=_visual_inputs(batch))
+    output = model(
+        input_ids, attention_mask=attention_mask, visual_inputs=_visual_inputs(batch),
+        memory_keys=batch.get("memory_keys"), memory_values=batch.get("memory_values"),
+        memory_mask=batch.get("memory_mask"),
+    )
     if input_ids.shape[1] < 2:
         raise ValueError("next-token training requires at least two tokens")
     targets = input_ids[:, 1:].clone()
@@ -39,13 +43,13 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         targets.reshape(-1), ignore_index=-100,
     )
     value_targets = batch.get("value_targets")
-    if value_targets is None:
-        value_loss = language_loss.new_zeros(())
-    else:
-        value_targets = value_targets.to(device=output.value.device, dtype=output.value.dtype)
-        if value_targets.shape != output.value.shape or not bool(torch.isfinite(value_targets).all()):
-            raise ValueError("value_targets must be finite with shape [batch]")
-        value_loss = F.mse_loss(output.value, value_targets)
+    value_loss = language_loss.new_zeros(()) if value_targets is None else F.mse_loss(
+        output.value, value_targets.to(device=output.value.device, dtype=output.value.dtype),
+    )
+    if value_targets is not None and (
+        value_targets.shape != output.value.shape or not bool(torch.isfinite(value_targets).all())
+    ):
+        raise ValueError("value_targets must be finite with shape [batch]")
     action_targets = batch.get("action_targets")
     if action_targets is None:
         action_loss = language_loss.new_zeros(())

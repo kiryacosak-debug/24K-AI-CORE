@@ -1,4 +1,4 @@
-"""Native cognitive transformer with trainable text/visual alignment."""
+"""Native cognitive transformer with trainable text/visual/memory fusion."""
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
@@ -14,12 +14,54 @@ class CognitiveOutput:
     value: Tensor
     action_logits: Tensor
     alignment_logits: Tensor | None = None
+    memory_attention: Tensor | None = None
+
+
+class NeuralAssociativeReader(nn.Module):
+    """Differentiable content-addressed read over externally supplied memory slots."""
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.query = nn.Linear(width, width, bias=False)
+        self.key = nn.Linear(width, width, bias=False)
+        self.value = nn.Linear(width, width, bias=False)
+        self.gate = nn.Linear(width * 2, width)
+        self.norm = nn.LayerNorm(width)
+
+    def forward(self, query_state: Tensor, keys: Tensor, values: Tensor,
+                mask: Tensor | None = None) -> tuple[Tensor, Tensor]:
+        if keys.ndim != 3 or values.ndim != 3:
+            raise ValueError("memory keys and values must have shape [batch, slots, width]")
+        if keys.shape != values.shape or keys.shape[0] != query_state.shape[0]:
+            raise ValueError("memory key/value shapes and query batch must match")
+        if keys.shape[2] != query_state.shape[1]:
+            raise ValueError("memory key/value width must match model width")
+        if keys.shape[1] == 0:
+            raise ValueError("memory bank must contain at least one slot")
+        if not bool(torch.isfinite(keys).all()) or not bool(torch.isfinite(values).all()):
+            raise ValueError("memory keys and values must be finite")
+        valid = torch.ones(keys.shape[:2], dtype=torch.bool, device=keys.device)
+        if mask is not None:
+            if mask.shape != keys.shape[:2]:
+                raise ValueError("memory_mask must match [batch, slots]")
+            valid = mask.to(device=keys.device, dtype=torch.bool)
+        if not bool(valid.any(dim=1).all()):
+            raise ValueError("each batch item must have at least one valid memory slot")
+        q = self.query(query_state).unsqueeze(1)
+        k = self.key(keys)
+        v = self.value(values)
+        scores = torch.matmul(q, k.transpose(1, 2)).squeeze(1) / (keys.shape[-1] ** 0.5)
+        scores = scores.masked_fill(~valid, torch.finfo(scores.dtype).min)
+        weights = torch.softmax(scores, dim=-1)
+        read = torch.sum(weights.unsqueeze(-1) * v, dim=1)
+        gate = torch.sigmoid(self.gate(torch.cat((query_state, read), dim=-1)))
+        fused = self.norm(query_state + gate * read)
+        return fused, weights
 
 
 class NativeCognitiveCore(nn.Module):
-    """Causal sequence model with language, value, action, and multimodal alignment."""
+    """Causal sequence model with language, value, action, visual and memory paths."""
     architecture_id = "24k-native-cognitive-transformer"
-    architecture_revision = "4"
+    architecture_revision = "5"
 
     def __init__(
         self, *, vocab_size: int, width: int = 256, depth: int = 6,
@@ -60,6 +102,7 @@ class NativeCognitiveCore(nn.Module):
                 image_patch_size=image_patch_size, max_image_patches=max_image_patches,
             ) if self.visual_input_dims else None
         )
+        self.associative_memory = NeuralAssociativeReader(width)
         self.token_embedding = nn.Embedding(vocab_size, width, padding_idx=pad_token_id)
         self.position_embedding = nn.Embedding(max_sequence_length, width)
         self.input_dropout = nn.Dropout(dropout)
@@ -77,8 +120,12 @@ class NativeCognitiveCore(nn.Module):
         self.visual_alignment_head = nn.Linear(width, width, bias=False)
         self.text_alignment_head = nn.Linear(width, width, bias=False)
 
-    def forward(self, input_ids: Tensor, attention_mask: Tensor | None = None,
-                visual_inputs: Mapping[str, Tensor] | None = None) -> CognitiveOutput:
+    def forward(
+        self, input_ids: Tensor, attention_mask: Tensor | None = None,
+        visual_inputs: Mapping[str, Tensor] | None = None,
+        memory_keys: Tensor | None = None, memory_values: Tensor | None = None,
+        memory_mask: Tensor | None = None,
+    ) -> CognitiveOutput:
         if input_ids.ndim != 2 or input_ids.shape[1] == 0:
             raise ValueError("input_ids must have shape [batch, non-empty sequence]")
         if input_ids.dtype not in (torch.int32, torch.int64):
@@ -142,7 +189,19 @@ class NativeCognitiveCore(nn.Module):
             visual_embedding = F.normalize(self.visual_alignment_head(visual_pooled), dim=-1)
             text_embedding = F.normalize(self.text_alignment_head(pooled), dim=-1)
             alignment_logits = (visual_embedding @ text_embedding.transpose(0, 1)) / self.alignment_temperature
+
+        memory_attention = None
+        if (memory_keys is None) != (memory_values is None):
+            raise ValueError("memory_keys and memory_values must be supplied together")
+        if memory_keys is not None:
+            if memory_keys.device != input_ids.device or memory_values.device != input_ids.device:
+                raise ValueError("memory tensors must be on the same device as input_ids")
+            pooled, memory_attention = self.associative_memory(
+                pooled, memory_keys, memory_values, memory_mask,
+            )
+        elif memory_mask is not None:
+            raise ValueError("memory_mask cannot be supplied without memory keys and values")
         return CognitiveOutput(
             token_logits, self.value_head(pooled).squeeze(-1),
-            self.action_head(pooled), alignment_logits,
+            self.action_head(pooled), alignment_logits, memory_attention,
         )
