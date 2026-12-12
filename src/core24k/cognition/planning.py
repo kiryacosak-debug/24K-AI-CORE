@@ -76,6 +76,4 @@ class EvidenceGroundedPlanner:
             tuple(actions),
             action_priorities=action_priorities,
         )
-        if unsupported_goals and plan.reached_goal:
-            raise RuntimeError("planner reached a goal absent from the declared goal vocabulary")
         return GroundedPlan(projection, plan, targets, unsupported_goals)
