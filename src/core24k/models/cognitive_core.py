@@ -540,5 +540,5 @@ class NativeCognitiveCore(nn.Module):
             semantic_memory_attention, decision_context_attention,
             predicted_action_outcomes, predicted_action_values, predicted_action_uncertainties,
             risk_aversion, conservative_action_values, predicted_action_confidences,
-            decision_confidence, decision_defer, predicted_action_calibration,
+            predicted_action_calibration, decision_confidence, decision_defer,
         )
