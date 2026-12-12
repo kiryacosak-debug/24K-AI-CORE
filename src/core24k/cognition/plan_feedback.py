@@ -11,10 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from core24k.learning.feedback import (
-    FeedbackAssessment,
-    LearningLedger,
-    Prediction,
-    PredictionOutcome,
+    FeedbackAssessment, LearningLedger, Prediction, PredictionOutcome,
 )
 from .planning import GroundedPlan
 from .symbolic import WorldState
@@ -38,15 +35,8 @@ class PlanExecutionObserver:
         self.ledger = ledger if ledger is not None else LearningLedger()
         self._plans: dict[str, tuple[GroundedPlan, str]] = {}
 
-    def record_plan(
-        self,
-        plan_id: str,
-        strategy_id: str,
-        plan: GroundedPlan,
-        *,
-        created_at: datetime,
-        context_ref: str | None = None,
-    ) -> Prediction:
+    def record_plan(self, plan_id: str, strategy_id: str, plan: GroundedPlan, *,
+                    created_at: datetime, context_ref: str | None = None) -> Prediction:
         for name, value in (("plan_id", plan_id), ("strategy_id", strategy_id)):
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} must be a non-empty string")
@@ -64,18 +54,9 @@ class PlanExecutionObserver:
         self._plans[plan_id] = (plan, expected)
         return prediction
 
-    def observe(
-        self,
-        plan_id: str,
-        *,
-        outcome_id: str,
-        observed_actions: tuple[str, ...],
-        final_state: WorldState,
-        observed_at: datetime,
-        source: str,
-        verified: bool = False,
-        provenance: str | None = None,
-    ) -> PlanObservation:
+    def observe(self, plan_id: str, *, outcome_id: str, observed_actions: tuple[str, ...],
+                final_state: WorldState, observed_at: datetime, source: str,
+                verified: bool = False, provenance: str | None = None) -> PlanObservation:
         if plan_id not in self._plans:
             raise KeyError(f"unknown plan_id: {plan_id}")
         if not isinstance(observed_actions, tuple) or any(
@@ -84,10 +65,7 @@ class PlanExecutionObserver:
             raise ValueError("observed_actions must be a tuple of non-empty action IDs")
         if not isinstance(final_state, WorldState):
             raise TypeError("final_state must be a WorldState")
-        plan, expected = self._plans[plan_id]
-        if len(set(observed_actions)) != len(observed_actions):
-            # Repeated actions can be valid in real execution; duplicates are allowed.
-            pass
+        plan, _ = self._plans[plan_id]
         goal_facts = tuple(
             json.dumps([item.subject, item.attribute, item.value], ensure_ascii=False, separators=(",", ":"))
             for item in plan.requested_goals
@@ -99,46 +77,63 @@ class PlanExecutionObserver:
             ensure_ascii=False, sort_keys=True, separators=(",", ":"),
         )
         outcome = PredictionOutcome(
-            outcome_id=outcome_id,
-            prediction_id=plan_id,
-            observed_outcome=observed,
-            observed_at=observed_at,
-            source=source,
-            verified=verified,
-            provenance=provenance,
+            outcome_id=outcome_id, prediction_id=plan_id, observed_outcome=observed,
+            observed_at=observed_at, source=source, verified=verified, provenance=provenance,
         )
         self.ledger.record_outcome(outcome)
         assessment = self.ledger.assess(plan_id)
         return PlanObservation(
-            prediction_id=plan_id,
-            outcome_id=outcome_id,
-            expected_actions=plan.plan.actions,
-            observed_actions=observed_actions,
+            prediction_id=plan_id, outcome_id=outcome_id,
+            expected_actions=plan.plan.actions, observed_actions=observed_actions,
             action_sequence_match=observed_actions == plan.plan.actions,
-            goal_achieved=achieved,
-            assessment=assessment,
+            goal_achieved=achieved, assessment=assessment,
         )
 
-    def propose_revision(
-        self,
-        plan_id: str,
-        revisions,
-        *,
-        proposal_id: str,
-        error_kind,
-        diagnosis: str,
-        revised_conclusion: str,
-        created_at: datetime,
-        supporting_evidence_ids: tuple[str, ...] = (),
-        contradicting_evidence_ids: tuple[str, ...] = (),
-    ):
-        """Create a revision proposal only from a verified failed plan outcome.
+    def validate_observation(self, observation: PlanObservation) -> FeedbackAssessment:
+        """Reconcile a supplied observation with this observer's canonical plan and ledger.
 
-        Diagnosis and revised conclusion remain explicit caller inputs; the
-        observer does not invent a cause or silently alter planner behaviour.
+        PlanObservation is a public immutable data object, not a proof token.
+        This check prevents callers from fabricating plan IDs, action traces,
+        or outcome IDs and presenting them as observed execution.
         """
-        from .revision import ReasoningRevisionLedger
+        if not isinstance(observation, PlanObservation):
+            raise TypeError("observation must be a PlanObservation")
+        stored = self._plans.get(observation.prediction_id)
+        if stored is None:
+            raise KeyError("observation references an unknown recorded plan")
+        plan, _ = stored
+        if observation.expected_actions != plan.plan.actions:
+            raise PermissionError("observation expected actions differ from the recorded plan")
+        assessment = self.ledger.assess(observation.prediction_id)
+        if assessment.outcome is None or assessment.outcome.outcome_id != observation.outcome_id:
+            raise PermissionError("observation outcome does not match the canonical ledger outcome")
+        canonical = self.observe_state_from_assessment(observation, plan, assessment)
+        if observation.goal_achieved != canonical:
+            raise PermissionError("observation goal result differs from the canonical outcome")
+        if observation.action_sequence_match != (observation.observed_actions == plan.plan.actions):
+            raise PermissionError("observation action-match flag is inconsistent")
+        return assessment
 
+    @staticmethod
+    def observe_state_from_assessment(observation: PlanObservation, plan: GroundedPlan,
+                                      assessment: FeedbackAssessment) -> bool:
+        # The canonical outcome string is produced by observe() from the final
+        # state and the recorded requested goals; parse only that exact schema.
+        try:
+            payload = json.loads(assessment.outcome.observed_outcome)
+            expected_goal = [
+                item.subject + "/" + item.attribute + "/" + item.value
+                for item in plan.requested_goals
+            ]
+            return payload == {"achieved": bool(payload["achieved"]), "goal": expected_goal} and payload["achieved"] is True
+        except (TypeError, KeyError, ValueError, json.JSONDecodeError):
+            raise PermissionError("canonical outcome payload is malformed") from None
+
+    def propose_revision(self, plan_id: str, revisions, *, proposal_id: str, error_kind,
+                        diagnosis: str, revised_conclusion: str, created_at: datetime,
+                        supporting_evidence_ids: tuple[str, ...] = (),
+                        contradicting_evidence_ids: tuple[str, ...] = ()):
+        from .revision import ReasoningRevisionLedger
         if not isinstance(revisions, ReasoningRevisionLedger):
             raise TypeError("revisions must be a ReasoningRevisionLedger")
         assessment = self.ledger.assess(plan_id)
@@ -150,13 +145,8 @@ class PlanExecutionObserver:
             raise ValueError("supporting_evidence_ids must be a tuple")
         evidence = tuple(dict.fromkeys((*supporting_evidence_ids, assessment.outcome.outcome_id)))
         return revisions.propose(
-            self.ledger,
-            proposal_id=proposal_id,
-            prediction_id=plan_id,
-            error_kind=error_kind,
-            diagnosis=diagnosis,
-            revised_conclusion=revised_conclusion,
-            supporting_evidence_ids=evidence,
-            contradicting_evidence_ids=contradicting_evidence_ids,
+            self.ledger, proposal_id=proposal_id, prediction_id=plan_id,
+            error_kind=error_kind, diagnosis=diagnosis, revised_conclusion=revised_conclusion,
+            supporting_evidence_ids=evidence, contradicting_evidence_ids=contradicting_evidence_ids,
             created_at=created_at,
         )
