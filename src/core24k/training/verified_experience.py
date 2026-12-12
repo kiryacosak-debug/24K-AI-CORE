@@ -22,11 +22,11 @@ def ingest_verified_plan_experience(
     attention_mask: Tensor | None = None, visual_inputs: Any = None,
     salience: float = 0.8, confidence: float = 1.0, support_count: int = 1,
 ):
-    """Persist and ingest one experience only after canonical observer validation.
+    """Persist a verified success or failure as a correctly labeled experience.
 
-    If an experience_store is supplied, its tenant-scoped durable append happens
-    only after associative-memory consolidation succeeds. The in-memory corpus is
-    updated last, so a failed durable append cannot leak into this training view.
+    Positive value target (1.0) requires both goal achievement and exact planned
+    action execution. Verified failures/deviations are valid negative experiences
+    (0.0), never mislabeled as successes. Unverified observations are rejected.
     """
     if not isinstance(cycle, CognitiveCycle):
         raise TypeError("cycle must be a CognitiveCycle")
@@ -47,14 +47,16 @@ def ingest_verified_plan_experience(
 
     assessment = cycle.observer.validate_observation(observation)
     outcome = assessment.outcome
-    if assessment.status is not FeedbackStatus.MATCH or outcome is None:
-        raise PermissionError("only verified successful plan outcomes can be learned")
+    if assessment.status not in (FeedbackStatus.MATCH, FeedbackStatus.MISMATCH) or outcome is None:
+        raise PermissionError("only verified completed plan outcomes can be learned")
     if not outcome.verified or not outcome.provenance:
         raise PermissionError("verified outcome provenance is required")
-    if not observation.goal_achieved or not observation.action_sequence_match:
-        raise PermissionError("goal achievement and exact planned action sequence are required")
-    if observation.observed_actions != observation.expected_actions or not observation.expected_actions:
-        raise PermissionError("observed action trace must exactly match a non-empty plan")
+    if observation.expected_actions != observation.observed_actions and observation.action_sequence_match:
+        raise PermissionError("observation action-match flag is inconsistent")
+    if observation.action_sequence_match != (observation.observed_actions == observation.expected_actions):
+        raise PermissionError("observation action-match flag is inconsistent")
+    if not observation.expected_actions:
+        raise ValueError("plan experience must contain at least one planned action")
     if example.action_id != observation.expected_actions[0]:
         raise ValueError("training action label must match the plan's first action")
     if example.group_id != f"feedback:{observation.prediction_id}":
@@ -63,6 +65,18 @@ def ingest_verified_plan_experience(
         raise ValueError("training source must match the verified outcome source")
     if not example.rights_verified or not example.license_id.strip():
         raise PermissionError("verified usage rights and license are required")
+
+    positive = (
+        assessment.status is FeedbackStatus.MATCH
+        and observation.goal_achieved
+        and observation.action_sequence_match
+    )
+    expected_target = 1.0 if positive else 0.0
+    if example.value_target != expected_target:
+        raise ValueError(
+            f"verified outcome requires value_target={expected_target:.1f}; "
+            "failed or deviated plans must not be labeled successful"
+        )
     if any(item.example_id == example.example_id for item in corpus.examples()):
         raise ValueError("duplicate example_id")
     canonical = " ".join(example.text.split())
