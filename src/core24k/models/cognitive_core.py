@@ -8,6 +8,7 @@ import torch.nn.functional as F
 from core24k.conditioning.tokenizers import VisualConditionTokenizer
 from core24k.models.vision_encoder import NativeVisionEncoder
 from core24k.models.video_encoder import NativeVideoPerception
+from core24k.models.semantic_graph import NativeSemanticGraphEncoder
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,7 @@ class NativeCognitiveCore(nn.Module):
         max_pose_keypoints: int = 256, spatial_patch_size: int = 8,
         image_patch_size: int = 16, max_image_patches: int = 1024,
         alignment_temperature: float = 0.07,
+        semantic_relation_types: int = 64,
     ) -> None:
         super().__init__()
         if min(vocab_size, width, depth, heads, max_sequence_length, num_actions) <= 0:
@@ -125,6 +127,9 @@ class NativeCognitiveCore(nn.Module):
             ) if self.visual_input_dims else None
         )
         self.associative_memory = NeuralAssociativeReader(width)
+        self.semantic_graph_encoder = NativeSemanticGraphEncoder(
+            width=width, num_relations=semantic_relation_types, depth=2,
+        )
         self.token_embedding = nn.Embedding(vocab_size, width, padding_idx=pad_token_id)
         self.position_embedding = nn.Embedding(max_sequence_length, width)
         self.input_dropout = nn.Dropout(dropout)
@@ -203,6 +208,23 @@ class NativeCognitiveCore(nn.Module):
             raise ValueError("visual_inputs cannot be an empty mapping")
         # Keep the perception prefix distinct from memory for alignment loss.
         alignment_prefix_length = sum(tokens.shape[1] for tokens in visual_tokens)
+        graph_inputs = (
+            semantic_node_features, semantic_edge_index, semantic_relation_ids,
+        )
+        if any(item is not None for item in graph_inputs):
+            if any(item is None for item in graph_inputs):
+                raise ValueError(
+                    "semantic_node_features, semantic_edge_index and semantic_relation_ids "
+                    "must be supplied together"
+                )
+            graph_output = self.semantic_graph_encoder(
+                semantic_node_features, semantic_edge_index, semantic_relation_ids,
+                node_mask=semantic_node_mask, edge_mask=semantic_edge_mask,
+            )
+            visual_tokens.append(graph_output.node_embeddings)
+            visual_masks.append(graph_output.node_mask)
+        elif semantic_node_mask is not None or semantic_edge_mask is not None:
+            raise ValueError("semantic masks cannot be supplied without semantic graph inputs")
         # Retrieved durable memories are causal prefix tokens: every text position
         # can attend to them, so they influence language as well as action/value.
         if (memory_keys is None) != (memory_values is None):
@@ -259,6 +281,11 @@ class NativeCognitiveCore(nn.Module):
         video_clips: Tensor | None = None,
         memory_keys: Tensor | None = None, memory_values: Tensor | None = None,
         memory_mask: Tensor | None = None,
+        semantic_node_features: Tensor | None = None,
+        semantic_edge_index: Tensor | None = None,
+        semantic_relation_ids: Tensor | None = None,
+        semantic_node_mask: Tensor | None = None,
+        semantic_edge_mask: Tensor | None = None,
     ) -> CognitiveOutput:
         if input_ids.ndim != 2 or input_ids.shape[1] == 0:
             raise ValueError("input_ids must have shape [batch, non-empty sequence]")

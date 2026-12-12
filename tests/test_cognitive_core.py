@@ -95,3 +95,43 @@ def test_memory_prefix_rejects_mask_without_memory():
     model = make_model()
     with pytest.raises(ValueError, match="memory_mask cannot be supplied"):
         model(torch.tensor([[1, 4]]), memory_mask=torch.ones(1, 1, dtype=torch.bool))
+
+
+def test_semantic_graph_tokens_condition_native_language_predictions():
+    model = make_model().eval()
+    tokens = torch.tensor([[1, 4, 8, 2]])
+    nodes = torch.randn(1, 3, 32)
+    edges = torch.tensor([[[0, 1], [1, 2]]])
+    relations = torch.tensor([[2, 5]])
+    changed_relations = torch.tensor([[7, 9]])
+    with torch.no_grad():
+        first = model(
+            tokens, semantic_node_features=nodes,
+            semantic_edge_index=edges, semantic_relation_ids=relations,
+        )
+        second = model(
+            tokens, semantic_node_features=nodes,
+            semantic_edge_index=edges, semantic_relation_ids=changed_relations,
+        )
+    assert not torch.allclose(first.token_logits, second.token_logits)
+
+
+def test_semantic_graph_requires_complete_inputs():
+    model = make_model()
+    with pytest.raises(ValueError, match="must be supplied together"):
+        model(
+            torch.tensor([[1, 4]]),
+            semantic_node_features=torch.randn(1, 2, 32),
+        )
+
+
+def test_semantic_graph_rejects_edges_to_padding():
+    model = make_model()
+    with pytest.raises(ValueError, match="padded nodes"):
+        model(
+            torch.tensor([[1, 4]]),
+            semantic_node_features=torch.randn(1, 3, 32),
+            semantic_edge_index=torch.tensor([[[0, 2]]]),
+            semantic_relation_ids=torch.tensor([[1]]),
+            semantic_node_mask=torch.tensor([[1, 1, 0]], dtype=torch.bool),
+        )
