@@ -36,3 +36,31 @@ def test_graph_encoder_rejects_unknown_relation_type():
             torch.randn(1, 2, 8), torch.tensor([[[0, 1]]]),
             torch.tensor([[5]]),
         )
+
+
+def test_semantic_relation_prediction_loss_trains_relation_head_and_nodes():
+    from core24k.training.cognition import semantic_relation_prediction_loss
+
+    encoder = NativeSemanticGraphEncoder(width=8, num_relations=4, depth=1)
+    nodes = torch.randn(2, 3, 8, requires_grad=True)
+    edges = torch.tensor([[[0, 1], [1, 2]], [[0, 2], [2, 1]]])
+    relations = torch.tensor([[1, 2], [3, 0]])
+    loss = semantic_relation_prediction_loss(encoder, nodes, edges, relations)
+    assert torch.isfinite(loss)
+    loss.backward()
+    assert encoder.relation_predictor[0].weight.grad is not None
+    assert nodes.grad is not None
+
+
+def test_semantic_relation_prediction_loss_ignores_masked_edges():
+    from core24k.training.cognition import semantic_relation_prediction_loss
+
+    encoder = NativeSemanticGraphEncoder(width=8, num_relations=4, depth=1)
+    nodes = torch.randn(1, 3, 8)
+    edges = torch.tensor([[[0, 1], [1, 2]]])
+    relations = torch.tensor([[1, 99]])
+    loss = semantic_relation_prediction_loss(
+        encoder, nodes, edges, relations,
+        edge_mask=torch.tensor([[True, False]]),
+    )
+    assert torch.isfinite(loss)
