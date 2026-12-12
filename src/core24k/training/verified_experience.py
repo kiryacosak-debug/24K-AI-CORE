@@ -79,6 +79,8 @@ def ingest_verified_plan_experience(
     if not callable(accept):
         raise TypeError("durable_memory must expose accept_experience")
     lifecycle_store = experience_store if all(callable(getattr(experience_store, name, None)) for name in ("stage", "mark_memory_committed", "mark_ready_for_training")) else None
+    if video_clips is not None and lifecycle_store is None:
+        raise PermissionError("video experiences require a durable lifecycle store to retain their verified asset reference")
     memory_entry_id = f"plan:{observation.prediction_id}"
     if lifecycle_store is not None:
         if visual_asset_refs is not None:
