@@ -20,6 +20,7 @@ class CognitiveAgentResult:
     action_probabilities:tuple[tuple[str,float],...]
     value_estimate:float
     memory_attention:tuple[float,...]|None
+    plan_recorded:bool
 class NativeCognitiveAgent:
     def __init__(self,*,serving:CognitiveServingRuntime,cycle:CognitiveCycle,tokenizer:NativeBPETokenizer,ontology:ActionOntology)->None:
         if not isinstance(cycle,CognitiveCycle): raise TypeError('cycle must be CognitiveCycle')
@@ -52,6 +53,8 @@ class NativeCognitiveAgent:
         unknown={a.action_id for a in actions}-set(self.ontology.action_ids)
         if unknown: raise ValueError(f'actions absent from ontology: {sorted(unknown)}')
         plan=self.cycle.plan(known_propositions=known_propositions,goals=goals,actions=actions,action_priorities=dict(scores),context_ref=plan_id)
-        self.cycle.record_plan(plan_id,strategy_id,plan,created_at=created_at,context_ref=plan_id)
+        recorded = plan.plan.reached_goal
+        if recorded:
+            self.cycle.record_plan(plan_id,strategy_id,plan,created_at=created_at,context_ref=plan_id)
         att=None if out.memory_attention is None else tuple(float(x) for x in out.memory_attention[0].cpu().tolist())
-        return CognitiveAgentResult(snap.version.version,plan_id,plan,plan.plan.actions[0] if plan.plan.actions else None,scores,float(out.value[0].item()),att)
+        return CognitiveAgentResult(snap.version.version,plan_id,plan,plan.plan.actions[0] if plan.plan.actions else None,scores,float(out.value[0].item()),att,recorded)

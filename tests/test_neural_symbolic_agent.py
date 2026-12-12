@@ -25,3 +25,15 @@ def test_neural_scores_enter_grounded_plan_and_plan_is_recorded():
  assert result.plan.plan.reached_goal and result.selected_action_id=='finish'
  assert abs(sum(v for _,v in result.action_probabilities)-1)<1e-5
  assert any(p.prediction_id == 'p1' for p in c.learning_ledger.predictions())
+
+def test_agent_returns_unreachable_plan_without_recording_false_prediction():
+ tok=NativeBPETokenizer.train(['task impossible'],vocab_size=300)
+ m=NativeCognitiveCore(vocab_size=max(300,tok.vocab_size),width=16,depth=1,heads=2,max_sequence_length=32,num_actions=1)
+ c=CognitiveCycle(); ready=Proposition('task','state','ready'); done=Proposition('task','state','done')
+ c.beliefs.add(Evidence('proof2',ready,'verified',.99,NOW,True,'signed'))
+ wait=ActionOperator('wait',frozenset({proposition_fact(ready)}),frozenset({proposition_fact(ready)}))
+ a=NativeCognitiveAgent(serving=Serving(m),cycle=c,tokenizer=tok,ontology=ActionOntology('v2',('wait',)))
+ result=a.reason('task impossible',known_propositions=(ready,done),goals=(done,),actions=(wait,),plan_id='p2',strategy_id='agent',created_at=NOW)
+ assert not result.plan.plan.reached_goal
+ assert result.plan_recorded is False
+ assert all(p.prediction_id != 'p2' for p in c.learning_ledger.predictions())
