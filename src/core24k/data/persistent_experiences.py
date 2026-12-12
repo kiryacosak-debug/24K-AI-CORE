@@ -273,12 +273,13 @@ class PostgresCognitiveExperienceStore:
 
     @classmethod
     def _row(cls, row) -> CognitiveTrainingExample:
-        if not bool(row[7]):
+        if not bool(row[8]):
             raise PermissionError("stored experience has no verified rights flag")
         return CognitiveTrainingExample(
             example_id=str(row[0]), group_id=str(row[1]), text=str(row[2]),
-            action_id=str(row[3]), value_target=float(row[4]), source=str(row[5]),
-            license_id=str(row[6]), rights_verified=True,
+            action_id=str(row[3]), value_target=float(row[4]),
+            observed_action_outcome_value=(None if row[5] is None else float(row[5])),
+            source=str(row[6]), license_id=str(row[7]), rights_verified=True,
         )
 
     @classmethod
@@ -290,7 +291,7 @@ class PostgresCognitiveExperienceStore:
         return (
             tenant_id, example.example_id, example.group_id, example.text,
             cls._digest(example.text), example.action_id, example.value_target,
-            example.source, example.license_id, True,
+            example.observed_action_outcome_value, example.source, example.license_id, True,
         )
 
     def contains(self, example: CognitiveTrainingExample, *, context: PrincipalContext) -> bool:
@@ -334,8 +335,9 @@ class PostgresCognitiveExperienceStore:
                         cursor.execute(
                             """INSERT INTO core_cognitive_experiences
                             (tenant_id, example_id, group_id, text, text_sha256, action_id,
-                             value_target, source, license_id, rights_verified, ingestion_state, memory_payload)
-                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending_memory',%s::jsonb)""",
+                             value_target, action_outcome_value_target, source, license_id,
+                             rights_verified, ingestion_state, memory_payload)
+                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending_memory',%s::jsonb)""",
                             (*values, payload_json),
                         )
         except Exception as exc:
@@ -374,14 +376,14 @@ class PostgresCognitiveExperienceStore:
                     self._install_tenant(cursor, context)
                     cursor.execute(
                         """SELECT example_id, group_id, text, action_id, value_target,
-                                  source, license_id, rights_verified, ingestion_state
+                                  action_outcome_value_target, source, license_id, rights_verified, ingestion_state
                         FROM core_cognitive_experiences
                         WHERE tenant_id=%s AND ingestion_state IN ('pending_memory','memory_committed')
                         ORDER BY created_at, example_id""",
                         (tenant_id,),
                     )
                     rows = cursor.fetchall()
-        return tuple((self._row(row[:8]), str(row[8])) for row in rows)
+        return tuple((self._row(row[:9]), str(row[9])) for row in rows)
 
     def recover_pending_with_memory(
         self, *, context: PrincipalContext, model, durable_memory,
@@ -529,8 +531,9 @@ class PostgresCognitiveExperienceStore:
                         cursor.execute(
                             """INSERT INTO core_cognitive_experiences
                             (tenant_id, example_id, group_id, text, text_sha256, action_id,
-                             value_target, source, license_id, rights_verified, ingestion_state)
-                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'ready_for_training')""",
+                             value_target, action_outcome_value_target, source, license_id,
+                             rights_verified, ingestion_state)
+                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'ready_for_training')""",
                             values,
                         )
         except Exception as exc:
@@ -552,8 +555,8 @@ class PostgresCognitiveExperienceStore:
                             cursor.execute(
                                 """INSERT INTO core_cognitive_experiences
                                 (tenant_id, example_id, group_id, text, text_sha256, action_id,
-                                 value_target, source, license_id, rights_verified)
-                                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                                 value_target, action_outcome_value_target, source, license_id, rights_verified)
+                                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                                 row,
                             )
         except Exception as exc:
@@ -571,7 +574,7 @@ class PostgresCognitiveExperienceStore:
                     self._install_tenant(cursor, context)
                     cursor.execute(
                         """SELECT example_id, group_id, text, action_id, value_target,
-                                  source, license_id, rights_verified
+                                  action_outcome_value_target, source, license_id, rights_verified
                         FROM core_cognitive_experiences
                         WHERE tenant_id=%s AND ingestion_state='ready_for_training' ORDER BY example_id""",
                         (tenant_id,),
