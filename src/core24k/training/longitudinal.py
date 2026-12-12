@@ -40,8 +40,11 @@ def compare_benchmark_metrics(
     for digest in (previous_benchmark_sha256, current_benchmark_sha256):
         if not isinstance(digest, str) or not _HEX.fullmatch(digest):
             raise ValueError("benchmark fingerprints must be SHA-256 digests")
-    if accuracy_tolerance < 0 or error_tolerance < 0:
-        raise ValueError("comparison tolerances cannot be negative")
+    if (
+        not math.isfinite(accuracy_tolerance) or not math.isfinite(error_tolerance)
+        or accuracy_tolerance < 0 or error_tolerance < 0
+    ):
+        raise ValueError("comparison tolerances must be finite and non-negative")
     if previous_benchmark_sha256 != current_benchmark_sha256:
         return LongitudinalComparison(
             False, previous_benchmark_sha256, current_benchmark_sha256,
@@ -53,6 +56,10 @@ def compare_benchmark_metrics(
         value = float(source[name])
         if not math.isfinite(value):
             raise ValueError(f"{name} must be finite")
+        if name == "action_accuracy" and not 0.0 <= value <= 1.0:
+            raise ValueError("action_accuracy must be between zero and one")
+        if name in {"value_mae", "value_rmse"} and value < 0.0:
+            raise ValueError(f"{name} cannot be negative")
         return value
 
     accuracy = metric(current_metrics, "action_accuracy") - metric(previous_metrics, "action_accuracy")
@@ -77,7 +84,7 @@ def compare_benchmark_metrics(
 
     old_actions = action_scores(previous_metrics)
     new_actions = action_scores(current_metrics)
-    if old_actions and new_actions and old_actions.keys() != new_actions.keys():
+    if bool(old_actions) != bool(new_actions) or old_actions.keys() != new_actions.keys():
         raise ValueError("per-action benchmark coverage changed despite matching benchmark fingerprint")
     action_deltas = tuple(
         (name, new_actions[name] - old_actions[name])

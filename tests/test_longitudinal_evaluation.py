@@ -84,3 +84,16 @@ def test_rejects_changed_action_coverage_for_same_benchmark():
         compare_benchmark_metrics(
             old, new, previous_benchmark_sha256=HASH, current_benchmark_sha256=HASH,
         )
+
+
+def test_rejects_nonfinite_tolerances_and_out_of_range_accuracy():
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        compare_benchmark_metrics(
+            BASE, BASE, previous_benchmark_sha256=HASH, current_benchmark_sha256=HASH,
+            accuracy_tolerance=float("nan"),
+        )
+    with pytest.raises(ValueError, match="between zero and one"):
+        compare_benchmark_metrics(
+            BASE, {**BASE, "action_accuracy": 1.2},
+            previous_benchmark_sha256=HASH, current_benchmark_sha256=HASH,
+        )
