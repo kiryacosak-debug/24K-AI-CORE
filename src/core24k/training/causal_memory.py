@@ -364,9 +364,10 @@ class PostgresCausalLearningMemory:
                     cursor.execute("SELECT set_config('app.tenant_id', %s, true)", (context.tenant.tenant_id,))
                     cursor.execute(
                         """SELECT event_id, tenant_id, model_id, cycle_id, benchmark_sha256,
-                        intervention_sha256, intervention_parameters, baseline_sha256,
-                        candidate_sha256, outcome, action_accuracy_delta, value_mae_delta,
-                        value_rmse_delta, action_deltas, new_examples, replay_examples,
+                        intervention_sha256, intervention_parameters, baseline_parameters,
+                        protocol_sha256, baseline_sha256, candidate_sha256, outcome,
+                        action_accuracy_delta, value_mae_delta, value_rmse_delta,
+                        action_deltas, new_examples, replay_examples,
                         created_by, created_at
                         FROM core_learning_intervention_memory
                         WHERE tenant_id=%s AND model_id=%s AND benchmark_sha256=%s
