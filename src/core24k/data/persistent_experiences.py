@@ -6,6 +6,7 @@ Production multi-instance deployments should use a transactional shared database
 from __future__ import annotations
 
 import hashlib
+import math
 import sqlite3
 import unicodedata
 from contextlib import contextmanager
@@ -20,14 +21,16 @@ class SQLiteCognitiveExperienceStore:
     """Append-only, tenant-scoped experience repository."""
 
     def __init__(self, database_path: str | Path, *, timeout: float = 10.0) -> None:
-        self.database_path = str(database_path)
-        if not self.database_path:
+        raw_path = str(database_path)
+        if not raw_path:
             raise ValueError("database_path must be non-empty")
-        if timeout <= 0:
-            raise ValueError("timeout must be positive")
+        if raw_path == ":memory:":
+            raise ValueError("a durable experience store requires a filesystem database path")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(float(timeout)) or timeout <= 0:
+            raise ValueError("timeout must be a positive finite number")
+        self.database_path = str(Path(raw_path).expanduser())
         self.timeout = float(timeout)
-        if self.database_path != ":memory:":
-            Path(self.database_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+        Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS cognitive_experiences (
@@ -75,6 +78,18 @@ class SQLiteCognitiveExperienceStore:
     def _digest(text: str) -> str:
         canonical = " ".join(unicodedata.normalize("NFC", text).split())
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    def contains(self, example: CognitiveTrainingExample, *, context: PrincipalContext) -> bool:
+        if not isinstance(example, CognitiveTrainingExample):
+            raise TypeError("example must be a CognitiveTrainingExample")
+        tenant_id = self._tenant(context)
+        with self._connect() as connection:
+            row = connection.execute("""
+                SELECT 1 FROM cognitive_experiences
+                WHERE tenant_id = ? AND (example_id = ? OR text_sha256 = ?)
+                LIMIT 1
+            """, (tenant_id, example.example_id, self._digest(example.text))).fetchone()
+        return row is not None
 
     def append(self, example: CognitiveTrainingExample, *, context: PrincipalContext) -> None:
         if not isinstance(example, CognitiveTrainingExample):

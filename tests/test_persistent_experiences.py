@@ -58,3 +58,8 @@ def test_corpus_append_is_transactional_and_round_trips(tmp_path):
     corpus.add(example("e2", "Second unique experience."))
     assert store.append_corpus(corpus, context=context("tenant-a")) == 2
     assert store.load(context=context("tenant-a")).examples() == corpus.examples()
+
+
+def test_store_requires_a_real_durable_filesystem_path():
+    with pytest.raises(ValueError, match="filesystem database path"):
+        SQLiteCognitiveExperienceStore(":memory:")
