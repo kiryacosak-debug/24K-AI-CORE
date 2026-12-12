@@ -1,0 +1,19 @@
+"""Private, tenant-scoped reference asset storage."""
+
+from core24k.storage.private_assets import (
+    AssetKind,
+    AssetMetadata,
+    AssetStorageError,
+    InMemoryAssetMetadataRepository,
+    InMemoryPrivateObjectStore,
+    PrivateAssetService,
+)
+
+__all__ = [
+    "AssetKind",
+    "AssetMetadata",
+    "AssetStorageError",
+    "InMemoryAssetMetadataRepository",
+    "InMemoryPrivateObjectStore",
+    "PrivateAssetService",
+]
