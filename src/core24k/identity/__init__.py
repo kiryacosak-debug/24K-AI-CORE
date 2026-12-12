@@ -1,1 +1,15 @@
-"""Identity reference-bank interfaces. No biometric model is bundled."""
+from .evaluator import (
+    IdentityReport,
+    build_reference_template,
+    cosine_similarity,
+    evaluate_identity,
+    evaluate_identity_sequence,
+)
+
+__all__ = [
+    "IdentityReport",
+    "build_reference_template",
+    "cosine_similarity",
+    "evaluate_identity",
+    "evaluate_identity_sequence",
+]
