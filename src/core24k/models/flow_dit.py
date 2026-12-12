@@ -106,6 +106,9 @@ class FlowDiTBlock(nn.Module):
 class FlowDiT(nn.Module):
     """Latent-space diffusion-transformer backbone predicting flow velocity."""
 
+    architecture_id = "24k-flow-dit"
+    architecture_revision = "1"
+
     def __init__(self, *, latent_channels: int = 16, width: int = 512,
                  depth: int = 8, heads: int = 8, patch_size: int = 2,
                  context_dim: int = 768, mlp_ratio: float = 4.0,
@@ -118,6 +121,7 @@ class FlowDiT(nn.Module):
         if min(latent_channels, width, depth, heads, patch_size, context_dim) <= 0:
             raise ValueError("all model dimensions must be positive")
         self.latent_channels = latent_channels
+        self.checkpoint_sha256: str | None = None
         self.patch_size = patch_size
         self.width = width
         self.patch_embed = nn.Conv2d(latent_channels, width, patch_size, stride=patch_size)

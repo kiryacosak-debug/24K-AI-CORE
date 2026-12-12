@@ -7,11 +7,13 @@ from .contracts import TextEncoding
 
 
 class HuggingFaceTextEncoderAdapter:
-    def __init__(self, tokenizer: Any, model: Any, *, encoder_id: str, revision: str) -> None:
+    def __init__(self, tokenizer: Any, model: Any, *, encoder_id: str, revision: str,\n                 tokenizer_id: str | None = None, tokenizer_revision: str | None = None) -> None:
         self.tokenizer = tokenizer
         self.model = model
         self.encoder_id = encoder_id
         self.revision = revision
+        self.tokenizer_id = tokenizer_id or getattr(tokenizer, "name_or_path", None) or encoder_id
+        self.tokenizer_revision = tokenizer_revision or revision
         config = model.config
         dimension = getattr(config, "hidden_size", None)
         if dimension is None:
@@ -49,4 +51,4 @@ class HuggingFaceTextEncoderAdapter:
             raise ValueError("text hidden states do not match declared [batch, tokens, context_dim]")
         if mask.shape[:2] != hidden.shape[:2]:
             raise ValueError("attention mask shape does not match text hidden states")
-        return TextEncoding(hidden, mask, self.encoder_id, self.revision, self.context_dim)
+        return TextEncoding(hidden, mask, self.encoder_id, self.revision, self.context_dim,\n                           self.tokenizer_id, self.tokenizer_revision)

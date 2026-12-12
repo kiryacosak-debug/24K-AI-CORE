@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..encoders.contracts import LatentAutoencoder, TextEncoder
+from .compatibility import PipelineCompatibilitySpec, validate_image_stack
 
 
 @dataclass(frozen=True)
@@ -22,11 +23,9 @@ class ImageGenerationResult:
 
 
 class ImageGenerationPipeline:
-    def __init__(self, model: Any, autoencoder: LatentAutoencoder, text_encoder: TextEncoder) -> None:
-        if int(model.latent_channels) != autoencoder.spec.latent_channels:
-            raise ValueError("FlowDiT latent_channels does not match the VAE latent space")
-        if int(model.context_projection.in_features) != text_encoder.context_dim:
-            raise ValueError("FlowDiT context_dim does not match the text encoder")
+    def __init__(self, model: Any, autoencoder: LatentAutoencoder, text_encoder: TextEncoder,\n                 compatibility: PipelineCompatibilitySpec) -> None:
+        validate_image_stack(model, autoencoder, text_encoder, compatibility)
+        self.compatibility = compatibility
         self.model = model
         self.autoencoder = autoencoder
         self.text_encoder = text_encoder

@@ -56,6 +56,8 @@ class TextEncoding:
     encoder_id: str
     revision: str
     context_dim: int
+    tokenizer_id: str | None = None
+    tokenizer_revision: str | None = None
 
     def __post_init__(self) -> None:
         if not self.encoder_id.strip() or not self.revision.strip():
@@ -77,5 +79,7 @@ class TextEncoder(Protocol):
     encoder_id: str
     revision: str
     context_dim: int
+    tokenizer_id: str
+    tokenizer_revision: str
 
     def encode(self, prompts: Sequence[str], *, max_length: int | None = None) -> TextEncoding: ...

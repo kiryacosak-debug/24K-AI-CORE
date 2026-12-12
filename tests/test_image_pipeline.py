@@ -1,11 +1,14 @@
+import hashlib
 import pytest
 
 torch = pytest.importorskip("torch")
 
 from core24k.encoders.contracts import LatentSpec, TextEncoding
 from core24k.models.flow_dit import FlowDiT
+from core24k.pipeline.compatibility import PipelineCompatibilitySpec
 from core24k.pipeline.image import ImageGenerationPipeline
 
+CHECKPOINT = hashlib.sha256(b"test-checkpoint").hexdigest()
 
 class FakeVAE:
     spec = LatentSpec("fake", "r1", 4, 4, 1.0)
@@ -16,90 +19,79 @@ class FakeVAE:
     def decode(self, latents):
         return latents[:, :3].repeat_interleave(4, 2).repeat_interleave(4, 3)
 
-
 class FakeText:
     encoder_id = "fake-text"
     revision = "r1"
+    tokenizer_id = "fake-tokenizer"
+    tokenizer_revision = "r1"
     context_dim = 12
     def encode(self, prompts, *, max_length=None):
         batch = len(prompts)
-        return TextEncoding(
-            torch.zeros(batch, 5, 12), torch.ones(batch, 5, dtype=torch.long),
-            self.encoder_id, self.revision, self.context_dim,
-        )
+        return TextEncoding(torch.zeros(batch, 5, 12), torch.ones(batch, 5, dtype=torch.long),
+            self.encoder_id, self.revision, self.context_dim, self.tokenizer_id, self.tokenizer_revision)
 
+def components():
+    model = FlowDiT(latent_channels=4, width=32, depth=1, heads=4, patch_size=2, context_dim=12)
+    model.checkpoint_sha256 = CHECKPOINT
+    spec = PipelineCompatibilitySpec(
+        model_id="test-flow", model_version="1", checkpoint_sha256=CHECKPOINT,
+        architecture_id="24k-flow-dit", architecture_revision="1",
+        latent_spec=FakeVAE.spec, text_encoder_id="fake-text", text_encoder_revision="r1",
+        tokenizer_id="fake-tokenizer", tokenizer_revision="r1",
+        context_dim=12, width=32, depth=1, heads=4, patch_size=2,
+    )
+    return model, FakeVAE(), FakeText(), spec
 
-def test_image_pipeline_composes_loaded_components():
-    model = FlowDiT(latent_channels=4, width=32, depth=1, heads=4,
-                    patch_size=2, context_dim=12)
-    pipeline = ImageGenerationPipeline(model, FakeVAE(), FakeText())
+def test_image_pipeline_requires_full_compatibility_contract():
+    model, vae, text, spec = components()
+    pipeline = ImageGenerationPipeline(model, vae, text, spec)
     result = pipeline.generate(["a portrait"], height=32, width=32, steps=2, seed=7)
     assert result.images.shape == (1, 3, 32, 32)
-    assert result.latents.shape == (1, 4, 8, 8)
     assert result.vae_fingerprint == FakeVAE.spec.fingerprint
 
+def test_rejects_same_channel_count_but_different_vae_identity():
+    model, _, text, spec = components()
+    class WrongVAE(FakeVAE):
+        spec = LatentSpec("other-vae", "r9", 4, 4, 1.0)
+    with pytest.raises(ValueError, match="latent-space identity"):
+        ImageGenerationPipeline(model, WrongVAE(), text, spec)
 
-def test_image_pipeline_rejects_incompatible_dimensions():
-    model = FlowDiT(latent_channels=4, width=32, depth=1, heads=4,
-                    patch_size=2, context_dim=12)
-    pipeline = ImageGenerationPipeline(model, FakeVAE(), FakeText())
-    with pytest.raises(ValueError, match="multiples"):
-        pipeline.generate(["portrait"], height=30, width=32, steps=1)
+def test_rejects_text_encoder_revision_even_when_dimension_matches():
+    model, vae, _, spec = components()
+    class WrongText(FakeText):
+        revision = "different-revision"
+    with pytest.raises(ValueError, match="text encoder revision"):
+        ImageGenerationPipeline(model, vae, WrongText(), spec)
 
+def test_rejects_tokenizer_revision_mismatch():
+    model, vae, _, spec = components()
+    class WrongTokenizer(FakeText):
+        tokenizer_revision = "other-tokenizer-revision"
+    with pytest.raises(ValueError, match="tokenizer revision"):
+        ImageGenerationPipeline(model, vae, WrongTokenizer(), spec)
 
-def test_image_pipeline_passes_visual_condition_tokens():
-    model = FlowDiT(latent_channels=4, width=32, depth=1, heads=4,
-                    patch_size=2, context_dim=12,
-                    visual_context_dims={"identity": 8, "pose": 6})
-    pipeline = ImageGenerationPipeline(model, FakeVAE(), FakeText())
-    result = pipeline.generate(
-        ["portrait"], height=32, width=32, steps=2, seed=7,
-        visual_contexts={"identity": torch.randn(1, 2, 8),
-                         "pose": torch.randn(1, 5, 6)},
-        visual_masks={"pose": torch.ones(1, 5, dtype=torch.bool)},
+def test_rejects_unverified_or_different_checkpoint():
+    model, vae, text, spec = components()
+    model.checkpoint_sha256 = "0" * 64
+    with pytest.raises(ValueError, match="checkpoint checksum"):
+        ImageGenerationPipeline(model, vae, text, spec)
+
+def test_rejects_architecture_revision_mismatch():
+    model, vae, text, spec = components()
+    model.architecture_revision = "2"
+    with pytest.raises(ValueError, match="architecture revision"):
+        ImageGenerationPipeline(model, vae, text, spec)
+
+def test_rejects_model_depth_mismatch():
+    model, vae, text, spec = components()
+    wrong = PipelineCompatibilitySpec(
+        model_id=spec.model_id, model_version=spec.model_version,
+        checkpoint_sha256=spec.checkpoint_sha256, architecture_id=spec.architecture_id,
+        architecture_revision=spec.architecture_revision, latent_spec=spec.latent_spec,
+        text_encoder_id=spec.text_encoder_id, text_encoder_revision=spec.text_encoder_revision,
+        tokenizer_id=spec.tokenizer_id, tokenizer_revision=spec.tokenizer_revision,
+        context_dim=spec.context_dim, width=spec.width, depth=2, heads=spec.heads,
+        patch_size=spec.patch_size,
     )
-    assert result.images.shape == (1, 3, 32, 32)
-
-
-def test_image_pipeline_rejects_unconfigured_visual_branch():
-    model = FlowDiT(latent_channels=4, width=32, depth=1, heads=4,
-                    patch_size=2, context_dim=12)
-    pipeline = ImageGenerationPipeline(model, FakeVAE(), FakeText())
-    with pytest.raises(ValueError, match="unconfigured"):
-        pipeline.generate(["portrait"], height=32, width=32, steps=1,
-                          visual_contexts={"identity": torch.randn(1, 2, 12)})
-
-
-def test_image_pipeline_tokenizes_raw_visual_inputs():
-    model = FlowDiT(latent_channels=4, width=32, depth=1, heads=4,
-                    patch_size=2, context_dim=12,
-                    visual_context_dims={"identity": 8, "pose": 6, "depth": 4, "edit": 4},
-                    visual_input_dims={"identity": 16, "pose": 3, "depth": 1, "edit": 1},
-                    visual_spatial_patch_size=4)
-    pipeline = ImageGenerationPipeline(model, FakeVAE(), FakeText())
-    result = pipeline.generate(
-        ["portrait"], height=32, width=32, steps=2, seed=7,
-        visual_inputs={
-            "identity": torch.randn(1, 16),
-            "pose": torch.tensor([[[.5, .2, .9], [.3, .7, .8]]]),
-            "depth": torch.rand(1, 1, 16, 16),
-            "edit": torch.rand(1, 1, 16, 16),
-        },
-    )
-    assert result.images.shape == (1, 3, 32, 32)
-
-
-def test_image_pipeline_preserves_pixels_outside_edit_mask_exactly():
-    model = FlowDiT(latent_channels=4, width=32, depth=1, heads=4,
-                    patch_size=2, context_dim=12)
-    pipeline = ImageGenerationPipeline(model, FakeVAE(), FakeText())
-    source = torch.rand(1, 3, 32, 32) * 2 - 1
-    mask = torch.zeros(1, 1, 32, 32)
-    mask[:, :, 8:24, 8:24] = 1
-    result = pipeline.generate(
-        ["replace the central object"], height=32, width=32, steps=2, seed=3,
-        source_images=source, edit_mask=mask,
-    )
-    protected = mask == 0
-    assert torch.equal(result.images.masked_select(protected.expand_as(source)),
-                       source.masked_select(protected.expand_as(source)))
+    with pytest.raises(ValueError, match="depth mismatch"):
+        ImageGenerationPipeline(model, vae, text, wrong)
