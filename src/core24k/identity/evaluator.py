@@ -91,8 +91,6 @@ def evaluate_identity(
 def evaluate_identity_sequence(
     reference_embeddings: Sequence[Vector],
     frame_embeddings: Sequence[Vector],
-    *,
-    min_similarity: float,
 ) -> tuple[float, ...]:
     """Return per-frame identity similarity scores in input frame order."""
     if not frame_embeddings:

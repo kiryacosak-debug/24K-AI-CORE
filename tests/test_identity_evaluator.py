@@ -40,8 +40,7 @@ def test_identity_evaluator_fails_closed_on_low_quality_crop():
 
 
 def test_identity_sequence_returns_scores_in_frame_order():
-    scores = evaluate_identity_sequence([[1, 0]], [[1, 0], [0, 1], [-1, 0]],
-                                        min_similarity=0.7)
+    scores = evaluate_identity_sequence([[1, 0]], [[1, 0], [0, 1], [-1, 0]])
     assert scores == pytest.approx((1.0, 0.0, -1.0))
 
 
