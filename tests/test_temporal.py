@@ -32,7 +32,7 @@ def test_temporal_memory_requires_gate_and_is_bounded():
     memory.append(TemporalRecord("s2","kara",10,19,"scene B"), validator_passed=True)
     memory.append(TemporalRecord("s3","sierra",0,4,"scene C"), validator_passed=True)
     assert len(memory) == 2
-    assert memory.by_identity("kara") == ()
+    assert tuple(x.segment_id for x in memory.by_identity("kara")) == ("s2",)
     assert memory.recent(1)[0].segment_id == "s3"
 
 def test_temporal_memory_rejects_overlapping_same_identity_segments():
@@ -40,3 +40,10 @@ def test_temporal_memory_rejects_overlapping_same_identity_segments():
     memory.append(TemporalRecord("s1","kara",0,10,"A"), validator_passed=True)
     with pytest.raises(ValueError):
         memory.append(TemporalRecord("s2","kara",10,20,"B"), validator_passed=True)
+
+def test_temporal_memory_checks_previous_segment_when_identities_interleave():
+    memory = TemporalMemory()
+    memory.append(TemporalRecord("s1","kara",0,10,"A"), validator_passed=True)
+    memory.append(TemporalRecord("s2","sierra",0,10,"B"), validator_passed=True)
+    with pytest.raises(ValueError):
+        memory.append(TemporalRecord("s3","kara",10,20,"C"), validator_passed=True)

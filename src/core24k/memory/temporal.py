@@ -31,9 +31,10 @@ class TemporalMemory:
             raise PermissionError("temporal memory update blocked by quality gate")
         if record.segment_id in self._segment_ids:
             raise ValueError("segment_id already exists in temporal memory")
-        if self._records and record.identity_key == self._records[-1].identity_key:
-            if record.frame_start <= self._records[-1].frame_end:
-                raise ValueError("temporal segments must advance without overlap")
+        previous = next((item for item in reversed(self._records)
+                         if item.identity_key == record.identity_key), None)
+        if previous is not None and record.frame_start <= previous.frame_end:
+            raise ValueError("temporal segments must advance without overlap")
         if len(self._records) == self._records.maxlen:
             self._segment_ids.remove(self._records[0].segment_id)
         self._records.append(record)
