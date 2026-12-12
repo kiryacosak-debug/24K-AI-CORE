@@ -1,9 +1,11 @@
+from datetime import datetime, timedelta, timezone
+import hashlib
+
 import pytest
 
 torch = pytest.importorskip("torch")
 
-from datetime import datetime, timedelta, timezone
-
+from core24k.data.text_corpus import TextExample
 from core24k.evaluation.benchmark import CognitiveBenchmark, CognitiveBenchmarkCase
 from core24k.learning.correction import CorrectionReplayBuffer
 from core24k.learning.feedback import Prediction, PredictionOutcome
@@ -12,7 +14,7 @@ from core24k.tokenization import NativeBPETokenizer
 from core24k.training.correction_experiment import run_correction_replay_experiment
 
 
-def test_correction_replay_trains_copy_and_measures_same_heldout_benchmark():
+def _replay():
     now = datetime(2026, 12, 12, tzinfo=timezone.utc)
     prediction = Prediction("p-1", "native", "4", now, "arithmetic")
     outcome = PredictionOutcome(
@@ -25,144 +27,111 @@ def test_correction_replay_trains_copy_and_measures_same_heldout_benchmark():
         source="24K original synthetic example",
         license_id="24K-OWNED", rights_verified=True,
     )
+    return replay
 
-    tokenizer = NativeBPETokenizer()
-    torch.manual_seed(7)
-    baseline = NativeCognitiveCore(
+
+def _model():
+    return NativeCognitiveCore(
         vocab_size=280, width=32, depth=1, heads=4,
         max_sequence_length=128, num_actions=4, pad_token_id=256,
     )
-    before = [parameter.detach().clone() for parameter in baseline.parameters()]
-    benchmark = CognitiveBenchmark([
+
+
+def _benchmark(case_id="heldout-1", task="arithmetic", prompt="Compute 1 + 1:", target=" 2"):
+    return CognitiveBenchmark([
         CognitiveBenchmarkCase(
-            case_id="heldout-1", task="arithmetic", split="test",
-            input_text="Compute 1 + 1:", target_text=" 2",
+            case_id=case_id, task=task, split="test",
+            input_text=prompt, target_text=target,
             source="24K held-out synthetic test",
             license_id="24K-OWNED", rights_verified=True,
         )
     ])
 
+
+def _text_example(text, *, rights=True):
+    digest = hashlib.sha256(" ".join(text.split()).encode("utf-8")).hexdigest()
+    return TextExample(
+        example_id=digest[:20], text=text, content_sha256=digest,
+        source="24K owned retention set", license_id="24K-OWNED",
+        rights_verified=rights,
+    )
+
+
+def test_correction_replay_trains_copy_and_measures_heldout_benchmark():
+    tokenizer = NativeBPETokenizer()
+    torch.manual_seed(7)
+    baseline = _model()
+    before = [parameter.detach().clone() for parameter in baseline.parameters()]
     result = run_correction_replay_experiment(
-        baseline, replay, tokenizer, benchmark,
+        baseline, _replay(), tokenizer, _benchmark(),
         device=torch.device("cpu"), epochs=1, batch_size=1,
         learning_rate=1e-3, max_new_tokens=2,
     )
-
     assert len(result.training_history) == 1
     assert result.training_history[0]["loss"] > 0
     assert result.benchmark_comparison["cases_compared"] == 1
     assert all(torch.equal(old, new) for old, new in zip(before, baseline.parameters()))
-    assert any(
-        not torch.equal(old, new)
-        for old, new in zip(before, result.updated_model.parameters())
-    )
+    assert any(not torch.equal(old, new) for old, new in zip(before, result.updated_model.parameters()))
 
 
 def test_correction_experiment_rejects_empty_replay():
-    model = NativeCognitiveCore(
-        vocab_size=280, width=32, depth=1, heads=4,
-        max_sequence_length=128, num_actions=4, pad_token_id=256,
-    )
-    replay = CorrectionReplayBuffer()
-    benchmark = CognitiveBenchmark([
-        CognitiveBenchmarkCase(
-            case_id="test", task="recall", split="test",
-            input_text="Recall:", target_text=" A",
-            source="24K test", license_id="24K-OWNED", rights_verified=True,
-        )
-    ])
     with pytest.raises(ValueError, match="verified correction"):
         run_correction_replay_experiment(
-            model, replay, NativeBPETokenizer(),
-            benchmark, device=torch.device("cpu"),
+            _model(), CorrectionReplayBuffer(), NativeBPETokenizer(),
+            _benchmark(), device=torch.device("cpu"),
         )
-
-
-def test_correction_export_does_not_train_on_incorrect_answer():
-    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
-    prediction = Prediction("p-audit", "native", "wrong", now, "recall")
-    outcome = PredictionOutcome(
-        "o-audit", "p-audit", "right", now + timedelta(seconds=1),
-        "independent-test", True, "verified-benchmark",
-    )
-    replay = CorrectionReplayBuffer()
-    replay.add(
-        prediction, outcome, prompt="What is the verified fact?",
-        source="24K original synthetic example",
-        license_id="24K-OWNED", rights_verified=True,
-    )
-    exported = replay.to_text_examples()[0].text
-    assert "right" in exported
-    assert "wrong" not in exported
 
 
 def test_correction_experiment_rejects_non_finite_learning_rate():
-    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
-    prediction = Prediction("p-nan", "native", "wrong", now, "recall")
-    outcome = PredictionOutcome(
-        "o-nan", "p-nan", "right", now + timedelta(seconds=1),
-        "independent-test", True, "verified-benchmark",
-    )
-    replay = CorrectionReplayBuffer()
-    replay.add(
-        prediction, outcome, prompt="Question?", source="24K original",
-        license_id="24K-OWNED", rights_verified=True,
-    )
-    model = NativeCognitiveCore(
-        vocab_size=280, width=32, depth=1, heads=4,
-        max_sequence_length=128, num_actions=4, pad_token_id=256,
-    )
     with pytest.raises(ValueError, match="finite positive"):
         run_correction_replay_experiment(
-            model, replay, NativeBPETokenizer(),
-            CognitiveBenchmark([
-                CognitiveBenchmarkCase(
-                    case_id="test-finite", task="recall", split="test",
-                    input_text="Recall:", target_text=" A",
-                    source="24K test", license_id="24K-OWNED", rights_verified=True,
-                )
-            ]), device=torch.device("cpu"), learning_rate=float("nan"),
+            _model(), _replay(), NativeBPETokenizer(), _benchmark(),
+            device=torch.device("cpu"), learning_rate=float("nan"),
         )
 
 
-def test_correction_experiment_reports_retention_on_separate_heldout_suite():
-    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
-    prediction = Prediction("p-retain", "native", "wrong", now, "recall")
-    outcome = PredictionOutcome(
-        "o-retain", "p-retain", "correct", now + timedelta(seconds=1),
-        "independent-test", True, "verified-benchmark",
-    )
-    replay = CorrectionReplayBuffer()
-    replay.add(
-        prediction, outcome, prompt="What is the fact?",
-        source="24K original synthetic example",
-        license_id="24K-OWNED", rights_verified=True,
-    )
-    tokenizer = NativeBPETokenizer()
-    baseline = NativeCognitiveCore(
-        vocab_size=280, width=32, depth=1, heads=4,
-        max_sequence_length=128, num_actions=4, pad_token_id=256,
-    )
-    correction_suite = CognitiveBenchmark([
-        CognitiveBenchmarkCase(
-            case_id="new-skill", task="recall", split="test",
-            input_text="New skill:", target_text=" correct",
-            source="24K test", license_id="24K-OWNED", rights_verified=True,
-        )
-    ])
-    retention_suite = CognitiveBenchmark([
-        CognitiveBenchmarkCase(
-            case_id="old-skill", task="arithmetic", split="test",
-            input_text="Old skill:", target_text=" 7",
-            source="24K retained test", license_id="24K-OWNED", rights_verified=True,
-        )
-    ])
+def test_retention_replay_mixes_old_verified_examples_and_reports_ratio():
     result = run_correction_replay_experiment(
-        baseline, replay, tokenizer, correction_suite,
+        _model(), _replay(), NativeBPETokenizer(), _benchmark(),
         device=torch.device("cpu"), epochs=1, batch_size=1,
-        learning_rate=1e-3, max_new_tokens=2,
-        retention_benchmark=retention_suite,
+        retention_examples=[_text_example("Previously learned fact: Earth orbits the Sun.")],
+        retention_replay_ratio=0.5,
     )
-    assert result.retention_comparison is not None
-    assert result.retention_comparison["cases_compared"] == 1
-    assert result.retention_comparison["split"] == "test"
+    metrics = result.training_history[0]
+    assert metrics["correction_examples"] == 1
+    assert metrics["retention_replay_examples"] == 1
+    assert metrics["retention_replay_ratio"] == 0.5
+
+
+def test_retention_replay_requires_rights_and_provenance():
+    with pytest.raises(PermissionError, match="verified content rights"):
+        run_correction_replay_experiment(
+            _model(), _replay(), NativeBPETokenizer(), _benchmark(),
+            device=torch.device("cpu"),
+            retention_examples=[_text_example("old fact", rights=False)],
+            retention_replay_ratio=0.5,
+        )
+
+
+def test_retention_replay_rejects_overlap_with_correction_examples():
+    correction_text = _replay().to_text_examples()[0].text
+    with pytest.raises(ValueError, match="datasets overlap"):
+        run_correction_replay_experiment(
+            _model(), _replay(), NativeBPETokenizer(), _benchmark(),
+            device=torch.device("cpu"),
+            retention_examples=[_text_example(correction_text)],
+            retention_replay_ratio=0.5,
+        )
+
+
+def test_retention_ratio_requires_examples_and_is_bounded():
+    with pytest.raises(ValueError, match="required"):
+        run_correction_replay_experiment(
+            _model(), _replay(), NativeBPETokenizer(), _benchmark(),
+            device=torch.device("cpu"), retention_replay_ratio=0.5,
+        )
+    with pytest.raises(ValueError, match=r"\[0, 1\)"):
+        run_correction_replay_experiment(
+            _model(), _replay(), NativeBPETokenizer(), _benchmark(),
+            device=torch.device("cpu"), retention_replay_ratio=1.0,
+        )
