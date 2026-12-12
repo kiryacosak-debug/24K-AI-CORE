@@ -4,25 +4,25 @@ The inference runtime is deliberately split into two layers:
 
 - `EngineJobBackend` maps queued Generate/Edit/Video jobs to a verified model
   registered in `VerifiedModelRegistry`.
-- Architecture adapters implement the stable `Engine` contract for a concrete
-  already-loaded pipeline.
+- Architecture adapters implement the stable `Engine` contract for concrete,
+  already-loaded pipelines.
 
 ## Flow-DiT image adapter
 
 `FlowDiTImageEngine` wraps `ImageGenerationPipeline` for text-to-image and,
-when explicitly configured, image-edit. It requires:
+when explicitly configured, image-edit. It requires a compatible loaded
+pipeline, a private image asset sink, and (for editing) an authorized reference
+resolver that supplies source pixels and an edit mask. The resolver can pass
+only source images, edit masks, and declared visual-conditioning inputs.
 
-1. a `ModelInfo` with image modality and only supported image tasks;
-2. a compatible, already-loaded pipeline;
-3. a private asset sink that stores the generated tensor and returns an opaque
-   private asset identifier;
-4. for editing, an authorized reference resolver that supplies source pixels
-   and an edit mask, plus optional precomputed visual conditioning.
+## Video pipeline adapter
 
-The resolver is not allowed to pass arbitrary pipeline arguments. The adapter
-accepts only source images, edit masks, and the declared visual conditioning
-branches. The image pipeline itself preserves source pixels outside the edit
-mask.
+`PipelineVideoEngine` wraps an already-loaded text-to-video or
+image-to-video pipeline. It requires a private video asset sink. Image-to-video
+also requires an authorized reference resolver that supplies decoded private
+reference images; arbitrary pipeline arguments are rejected. Frame count and
+FPS are mandatory at the request contract. The adapter returns only an opaque
+private asset identifier, never a provider URL.
 
 ## Explicit architecture registration
 
@@ -33,12 +33,12 @@ the `Engine` surface and a concrete `ModelInfo`.
 
 ## Current boundary
 
-This is adapter infrastructure, not an installed foundation model. No Flow-DiT
-checkpoint, compatible pretrained VAE, text encoder, identity encoder, or GPU
-runtime is bundled by this change. A deployment must provide compatible
-components, verify their manifests and checksums, and connect a real private
-asset sink and tenant-authorized reference resolver before inference can run.
+These are adapter contracts, not installed foundation models. No Flow-DiT
+checkpoint, compatible pretrained VAE, text encoder, video model weights, or GPU
+runtime is bundled by these changes. A deployment must supply compatible
+components, verify their manifests and checksums, and connect real private asset
+sinks and tenant-authorized reference resolvers before inference can run.
 
-Video remains routed by the model-neutral runtime contract, but requires its
-own architecture-specific video pipeline adapter and temporal asset writer.
-The image adapter intentionally refuses video tasks.
+The image adapter intentionally refuses video tasks; the video adapter
+intentionally refuses image tasks. This prevents a model's modality and task
+capabilities from being inferred from its name or guessed at runtime.
