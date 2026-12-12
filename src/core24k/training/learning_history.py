@@ -33,6 +33,7 @@ class LearningCycleRecord:
     registered_artifact_ref: str | None
     created_by: str
     created_at: str
+    benchmark_sha256: str = "0000000000000000000000000000000000000000000000000000000000000000"
 
 
 class LearningCycleLedger(Protocol):
@@ -40,10 +41,10 @@ class LearningCycleLedger(Protocol):
     def list(self, *, context: PrincipalContext, model_id: str | None = None) -> tuple[LearningCycleRecord, ...]: ...
 
 
-def corpus_fingerprint(corpus) -> str:
-    """Hash stable example metadata without persisting user-provided text."""
+def examples_fingerprint(examples) -> str:
+    """Hash a fixed evaluation subset without persisting user-provided text."""
     digest = hashlib.sha256()
-    for example in sorted(corpus.examples(), key=lambda item: item.example_id):
+    for example in sorted(examples, key=lambda item: item.example_id):
         fields = (
             example.example_id, example.group_id, example.action_id,
             format(float(example.value_target), ".17g"), example.source,
@@ -54,6 +55,11 @@ def corpus_fingerprint(corpus) -> str:
             digest.update(len(encoded).to_bytes(8, "big"))
             digest.update(encoded)
     return digest.hexdigest()
+
+
+def corpus_fingerprint(corpus) -> str:
+    """Hash the complete experience corpus."""
+    return examples_fingerprint(corpus.examples())
 
 
 def _metrics(value: Any) -> dict[str, Any]:
@@ -72,6 +78,7 @@ def _metrics(value: Any) -> dict[str, Any]:
 def make_learning_cycle_record(
     *, context: PrincipalContext, model_id: str, candidate_version: str,
     corpus, learning, registered_artifact_ref: str | None,
+    benchmark_sha256: str | None = None,
 ) -> LearningCycleRecord:
     if not isinstance(context, PrincipalContext):
         raise TypeError("authenticated PrincipalContext is required")
@@ -79,6 +86,10 @@ def make_learning_cycle_record(
         raise ValueError("model_id must be a bounded identifier")
     if not isinstance(candidate_version, str) or not _ID.fullmatch(candidate_version):
         raise ValueError("candidate_version must be a bounded identifier")
+    if benchmark_sha256 is None:
+        benchmark_sha256 = corpus_fingerprint(corpus)
+    if not isinstance(benchmark_sha256, str) or not _HEX.fullmatch(benchmark_sha256):
+        raise ValueError("benchmark_sha256 must be a SHA-256 digest")
     examples = len(corpus.examples())
     if examples <= 0:
         raise ValueError("learning cycle history requires a non-empty corpus")
@@ -102,6 +113,7 @@ def make_learning_cycle_record(
         registered_artifact_ref=registered_artifact_ref,
         created_by=context.principal.user_id,
         created_at=datetime.now(timezone.utc).isoformat(),
+        benchmark_sha256=benchmark_sha256,
     )
 
 
@@ -159,15 +171,17 @@ class PostgresLearningCycleLedger:
                         (cycle_id, tenant_id, model_id, candidate_version, dataset_sha256,
                          examples, status, baseline_sha256, candidate_sha256,
                          baseline_metrics, candidate_metrics, rejection_reasons,
-                         registered_artifact_ref, created_by, created_at, example_ids)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s,%s)""",
+                         registered_artifact_ref, created_by, created_at, example_ids,
+                         benchmark_sha256)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s,%s,%s)""",
                         (record.cycle_id, record.tenant_id, record.model_id,
                          record.candidate_version, record.dataset_sha256, record.examples,
                          record.status, record.baseline_sha256, record.candidate_sha256,
                          json.dumps(dict(record.baseline_metrics)),
                          json.dumps(dict(record.candidate_metrics)),
                          list(record.rejection_reasons), record.registered_artifact_ref,
-                         record.created_by, record.created_at, list(record.example_ids)),
+                         record.created_by, record.created_at, list(record.example_ids),
+                         record.benchmark_sha256),
                     )
 
     def list(self, *, context: PrincipalContext, model_id: str | None = None) -> tuple[LearningCycleRecord, ...]:
@@ -185,7 +199,8 @@ class PostgresLearningCycleLedger:
                     query = """SELECT cycle_id, tenant_id, model_id, candidate_version,
                         dataset_sha256, examples, status, baseline_sha256, candidate_sha256,
                         baseline_metrics, candidate_metrics, rejection_reasons,
-                        registered_artifact_ref, created_by, created_at
+                        registered_artifact_ref, created_by, created_at, example_ids,
+                        benchmark_sha256
                         FROM core_cognitive_learning_cycles WHERE tenant_id=%s"""
                     params: tuple[Any, ...] = (context.tenant.tenant_id,)
                     if model_id is not None:
@@ -205,5 +220,5 @@ class PostgresLearningCycleLedger:
             rejection_reasons=tuple(row[11]), registered_artifact_ref=row[12],
             created_by=str(row[13]),
             created_at=row[14].isoformat() if hasattr(row[14], "isoformat") else str(row[14]),
-            example_ids=tuple(row[15] or ()),
+            example_ids=tuple(row[15] or ()), benchmark_sha256=str(row[16]).strip(),
         ) for row in rows)

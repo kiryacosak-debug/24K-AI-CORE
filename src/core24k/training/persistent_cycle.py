@@ -26,8 +26,10 @@ from .controlled_learning import (
 )
 from .promotion import PromotionPolicy
 from .learning_history import (
-    LearningCycleLedger, LearningCycleRecord, corpus_fingerprint, make_learning_cycle_record,
+    LearningCycleLedger, LearningCycleRecord, corpus_fingerprint, examples_fingerprint,
+    make_learning_cycle_record,
 )
+from .longitudinal import LongitudinalComparison, compare_benchmark_metrics
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,7 @@ class PersistentLearningCycleResult:
     skipped_unchanged_dataset: bool = False
     incremental_new_examples: int = 0
     replay_examples: int = 0
+    longitudinal_comparison: LongitudinalComparison | None = None
 
 
 def run_persistent_learning_cycle(
@@ -80,6 +83,8 @@ def run_persistent_learning_cycle(
         raise ValueError("no ready, rights-verified experiences are available for training")
 
     dataset_sha256 = corpus_fingerprint(corpus)
+    split = corpus.split(seed=config.split_seed)
+    benchmark_sha256 = examples_fingerprint(split["test"])
     history = cycle_ledger.list(context=context, model_id=model_id)
     if history and history[-1].dataset_sha256 == dataset_sha256:
         return PersistentLearningCycleResult(
@@ -97,7 +102,6 @@ def run_persistent_learning_cycle(
         previous_ids = set(history[-1].example_ids)
         current_ids = {item.example_id for item in corpus.examples()}
         new_ids = current_ids - previous_ids
-        split = corpus.split(seed=config.split_seed)
         train_ids = {item.example_id for item in split["train"]}
         new_train_ids = new_ids & train_ids
         if not new_train_ids:
@@ -129,8 +133,20 @@ def run_persistent_learning_cycle(
         context=context, model_id=model_id, candidate_version=version,
         corpus=corpus, learning=learning,
         registered_artifact_ref=registered.artifact_ref if registered is not None else None,
+        benchmark_sha256=benchmark_sha256,
     )
     cycle_ledger.append(record, context=context)
+    previous_accepted = next(
+        (item for item in reversed(history) if item.status == "candidate_registered"),
+        None,
+    )
+    comparison = None
+    if previous_accepted is not None:
+        comparison = compare_benchmark_metrics(
+            previous_accepted.candidate_metrics, record.candidate_metrics,
+            previous_benchmark_sha256=previous_accepted.benchmark_sha256,
+            current_benchmark_sha256=record.benchmark_sha256,
+        )
     return PersistentLearningCycleResult(
         corpus_examples=corpus_examples,
         learning=learning,
@@ -138,4 +154,5 @@ def run_persistent_learning_cycle(
         cycle_record=record,
         incremental_new_examples=incremental_new_examples,
         replay_examples=replay_examples,
+        longitudinal_comparison=comparison,
     )

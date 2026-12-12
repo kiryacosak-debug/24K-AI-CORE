@@ -204,3 +204,6 @@ def test_persistent_cycle_trains_new_examples_with_bounded_deterministic_replay(
     assert second.skipped_unchanged_dataset is False
     assert first.cycle_record.example_ids == ("experience-1",)
     assert second.cycle_record.example_ids == ("experience-1", "experience-2")
+    assert second.longitudinal_comparison is not None
+    assert second.longitudinal_comparison.comparable is True
+    assert second.longitudinal_comparison.status == "stable"
