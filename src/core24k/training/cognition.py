@@ -1,0 +1,95 @@
+"""Supervised objectives and a CPU-capable optimization step for the native core."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+import torch
+from torch import Tensor, nn
+import torch.nn.functional as F
+from torch.optim import Optimizer
+
+from ..models.cognitive_core import NativeCognitiveCore
+
+
+def cognitive_training_loss(
+    model: NativeCognitiveCore,
+    batch: Mapping[str, Tensor],
+    *,
+    value_weight: float = 1.0,
+    action_weight: float = 1.0,
+) -> dict[str, Tensor]:
+    """Combine next-token prediction with optional value and action supervision."""
+    if value_weight < 0 or action_weight < 0:
+        raise ValueError("auxiliary loss weights must be non-negative")
+    input_ids = batch["input_ids"]
+    attention_mask = batch.get("attention_mask")
+    output = model(input_ids, attention_mask=attention_mask)
+
+    if input_ids.shape[1] < 2:
+        raise ValueError("next-token training requires at least two tokens")
+    targets = input_ids[:, 1:].clone()
+    if attention_mask is not None:
+        targets.masked_fill_(~attention_mask[:, 1:].to(dtype=torch.bool), -100)
+    else:
+        targets.masked_fill_(targets == model.pad_token_id, -100)
+    if not bool((targets != -100).any()):
+        raise ValueError("batch contains no valid next-token targets")
+    language_loss = F.cross_entropy(
+        output.token_logits[:, :-1, :].reshape(-1, model.vocab_size),
+        targets.reshape(-1),
+        ignore_index=-100,
+    )
+
+    value_targets = batch.get("value_targets")
+    if value_targets is None:
+        value_loss = language_loss.new_zeros(())
+    else:
+        value_targets = value_targets.to(device=output.value.device, dtype=output.value.dtype)
+        if value_targets.shape != output.value.shape:
+            raise ValueError("value_targets must have shape [batch]")
+        if not bool(torch.isfinite(value_targets).all()):
+            raise ValueError("value_targets must be finite")
+        value_loss = F.mse_loss(output.value, value_targets)
+
+    action_targets = batch.get("action_targets")
+    if action_targets is None:
+        action_loss = language_loss.new_zeros(())
+    else:
+        action_targets = action_targets.to(device=output.action_logits.device, dtype=torch.long)
+        if action_targets.shape != output.value.shape:
+            raise ValueError("action_targets must have shape [batch]")
+        if bool(((action_targets < 0) | (action_targets >= model.num_actions)).any()):
+            raise ValueError("action_targets contain an unknown action index")
+        action_loss = F.cross_entropy(output.action_logits, action_targets)
+
+    total = language_loss + value_weight * value_loss + action_weight * action_loss
+    return {
+        "loss": total,
+        "language_loss": language_loss,
+        "value_loss": value_loss,
+        "action_loss": action_loss,
+    }
+
+
+def train_cognitive_step(
+    model: NativeCognitiveCore,
+    batch: Mapping[str, Tensor],
+    optimizer: Optimizer,
+    *,
+    max_grad_norm: float = 1.0,
+    value_weight: float = 1.0,
+    action_weight: float = 1.0,
+) -> dict[str, float]:
+    """Perform one full-parameter update; caller owns data, optimizer, and checkpoints."""
+    if max_grad_norm <= 0:
+        raise ValueError("max_grad_norm must be positive")
+    model.train()
+    optimizer.zero_grad(set_to_none=True)
+    metrics = cognitive_training_loss(
+        model, batch, value_weight=value_weight, action_weight=action_weight
+    )
+    metrics["loss"].backward()
+    nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
+    optimizer.step()
+    return {name: float(value.detach()) for name, value in metrics.items()}

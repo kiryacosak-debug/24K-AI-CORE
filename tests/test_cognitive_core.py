@@ -1,0 +1,70 @@
+import pytest
+
+torch = pytest.importorskip("torch")
+
+from core24k.models.cognitive_core import NativeCognitiveCore
+from core24k.training.cognition import cognitive_training_loss, train_cognitive_step
+
+
+def make_model():
+    torch.manual_seed(7)
+    return NativeCognitiveCore(
+        vocab_size=41, width=32, depth=2, heads=4,
+        max_sequence_length=16, num_actions=5, dropout=0.0,
+    )
+
+
+def test_native_core_emits_language_value_and_action_outputs():
+    model = make_model()
+    tokens = torch.tensor([[1, 4, 8, 2], [1, 9, 3, 0]])
+    mask = torch.tensor([[1, 1, 1, 1], [1, 1, 1, 0]])
+    output = model(tokens, mask)
+    assert output.token_logits.shape == (2, 4, 41)
+    assert output.value.shape == (2,)
+    assert output.action_logits.shape == (2, 5)
+
+
+def test_causal_attention_prevents_future_tokens_changing_past_logits():
+    model = make_model().eval()
+    first = torch.tensor([[1, 4, 8, 2]])
+    changed_future = torch.tensor([[1, 4, 19, 20]])
+    with torch.no_grad():
+        left = model(first).token_logits
+        right = model(changed_future).token_logits
+    assert torch.allclose(left[:, :2], right[:, :2], atol=1e-6, rtol=1e-6)
+
+
+def test_full_parameter_training_step_updates_native_core():
+    model = make_model()
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 8, 2], [1, 9, 3, 5]]),
+        "attention_mask": torch.ones(2, 4, dtype=torch.bool),
+        "value_targets": torch.tensor([0.75, -0.25]),
+        "action_targets": torch.tensor([2, 4]),
+    }
+    before = model.action_head.weight.detach().clone()
+    metrics = train_cognitive_step(model, batch, optimizer)
+    assert metrics["loss"] > 0
+    assert metrics["language_loss"] > 0
+    assert metrics["value_loss"] >= 0
+    assert metrics["action_loss"] > 0
+    assert not torch.equal(before, model.action_head.weight.detach())
+
+
+def test_loss_rejects_batch_without_valid_next_token_targets():
+    model = make_model()
+    batch = {
+        "input_ids": torch.tensor([[1, 0]]),
+        "attention_mask": torch.tensor([[1, 0]], dtype=torch.bool),
+    }
+    with pytest.raises(ValueError, match="no valid next-token targets"):
+        cognitive_training_loss(model, batch)
+
+
+def test_core_rejects_all_padding_and_overlong_sequences():
+    model = make_model()
+    with pytest.raises(ValueError, match="at least one valid token"):
+        model(torch.tensor([[0, 0]]), torch.zeros(1, 2, dtype=torch.bool))
+    with pytest.raises(ValueError, match="exceeds max_sequence_length"):
+        model(torch.ones(1, 17, dtype=torch.long))
