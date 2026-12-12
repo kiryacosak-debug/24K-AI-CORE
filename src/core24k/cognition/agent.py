@@ -21,6 +21,8 @@ class CognitiveAgentResult:
     value_estimate:float
     memory_attention:tuple[float,...]|None
     plan_recorded:bool
+    decision_confidence:float
+    decision_deferred:bool
 class NativeCognitiveAgent:
     def __init__(self,*,serving:CognitiveServingRuntime,cycle:CognitiveCycle,tokenizer:NativeBPETokenizer,ontology:ActionOntology)->None:
         if not isinstance(cycle,CognitiveCycle): raise TypeError('cycle must be CognitiveCycle')
@@ -52,9 +54,21 @@ class NativeCognitiveAgent:
         scores=tuple((a,float(probs[i].item())) for i,a in enumerate(self.ontology.action_ids))
         unknown={a.action_id for a in actions}-set(self.ontology.action_ids)
         if unknown: raise ValueError(f'actions absent from ontology: {sorted(unknown)}')
-        plan=self.cycle.plan(known_propositions=known_propositions,goals=goals,actions=actions,action_priorities=dict(scores),context_ref=plan_id)
-        recorded = plan.plan.reached_goal
+        decision_confidence = (
+            float(out.decision_confidence[0].item())
+            if out.decision_confidence is not None else 1.0
+        )
+        decision_deferred = (
+            bool(out.decision_defer[0].item())
+            if out.decision_defer is not None else False
+        )
+        # A low-confidence neural policy cannot authorize an action plan.
+        # The symbolic planner receives no operators until confidence recovers.
+        permitted_actions = () if decision_deferred else actions
+        plan=self.cycle.plan(known_propositions=known_propositions,goals=goals,actions=permitted_actions,action_priorities=dict(scores),context_ref=plan_id)
+        recorded = plan.plan.reached_goal and not decision_deferred
         if recorded:
             self.cycle.record_plan(plan_id,strategy_id,plan,created_at=created_at,context_ref=plan_id)
         att=None if out.memory_attention is None else tuple(float(x) for x in out.memory_attention[0].cpu().tolist())
-        return CognitiveAgentResult(snap.version.version,plan_id,plan,plan.plan.actions[0] if plan.plan.actions else None,scores,float(out.value[0].item()),att,recorded)
+        selected_action = None if decision_deferred or not plan.plan.actions else plan.plan.actions[0]
+        return CognitiveAgentResult(snap.version.version,plan_id,plan,selected_action,scores,float(out.value[0].item()),att,recorded,decision_confidence,decision_deferred)
