@@ -116,3 +116,39 @@ def test_image_resolver_rejects_generic_ids_and_invalid_extractor_shapes():
     )
     with pytest.raises(ValueError, match="identity features"):
         resolver.resolve_visual_inputs(wrong_shape)
+
+
+def test_video_resolver_loads_face_and_pose_as_private_rgb_images():
+    assets, owner, face, pose = setup_assets()
+    resolver = PrivateVideoReferenceResolver(assets, owner)
+    request = GenerationRequest(
+        TaskType.IMAGE_TO_VIDEO, "animate",
+        face_reference_id=face.asset_id, pose_reference_id=pose.asset_id,
+        frames=24, fps=24,
+    )
+    resolved = resolver.resolve_video_inputs(request)
+    assert len(resolved["reference_images"]) == 2
+    assert all(image.mode == "RGB" and image.size == (24, 24)
+               for image in resolved["reference_images"])
+
+
+def test_video_resolver_rejects_cross_tenant_reference():
+    assets, _, face, _ = setup_assets()
+    resolver = PrivateVideoReferenceResolver(assets, context("attacker"))
+    request = GenerationRequest(
+        TaskType.IMAGE_TO_VIDEO, "animate",
+        face_reference_id=face.asset_id, frames=24, fps=24,
+    )
+    with pytest.raises(AssetStorageError):
+        resolver.resolve_video_inputs(request)
+
+
+def test_video_resolver_rejects_reference_role_mismatch():
+    assets, owner, _, pose = setup_assets()
+    resolver = PrivateVideoReferenceResolver(assets, owner)
+    request = GenerationRequest(
+        TaskType.IMAGE_TO_VIDEO, "animate",
+        face_reference_id=pose.asset_id, frames=24, fps=24,
+    )
+    with pytest.raises(AssetStorageError, match="kind"):
+        resolver.resolve_video_inputs(request)
