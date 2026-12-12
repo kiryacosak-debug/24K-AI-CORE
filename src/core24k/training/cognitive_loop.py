@@ -121,7 +121,7 @@ def evaluate_example_difficulty(
     example_ids: tuple[str, ...],
     *,
     device: torch.device,
-) -> dict[str, float]:
+) -> tuple[dict[str, float], dict[str, dict[str, float]]]:
     """Score each train example from the fitted model without exposing its text.
 
     Each task loss is normalized by its batch mean before combination, so the
@@ -134,6 +134,7 @@ def evaluate_example_difficulty(
     was_training = model.training
     model.eval()
     scores: dict[str, list[float]] = {}
+    component_scores: dict[str, dict[str, list[float]]] = {}
     try:
         for raw_batch in batches:
             batch = _move_batch(raw_batch, device)
@@ -158,34 +159,43 @@ def evaluate_example_difficulty(
                 ignore_index=-100, reduction="none",
             )
             valid = targets.ne(-100)
-            components = [(token_losses.sum(dim=1) / valid.sum(dim=1).clamp_min(1))]
+            components = {"language": token_losses.sum(dim=1) / valid.sum(dim=1).clamp_min(1)}
             if "action_targets" in batch:
-                components.append(F.cross_entropy(
+                components["action"] = F.cross_entropy(
                     output.action_logits, batch["action_targets"].long(), reduction="none",
-                ))
+                )
             if "value_targets" in batch:
-                components.append((output.value - batch["value_targets"].to(output.value)).abs())
+                components["value"] = (output.value - batch["value_targets"].to(output.value)).abs()
             if output.predicted_video_next_states is not None and output.video_frame_embeddings is not None:
-                components.append(F.smooth_l1_loss(
+                components["video_transition"] = F.smooth_l1_loss(
                     output.predicted_video_next_states,
                     output.video_frame_embeddings[:, 1:].detach(),
                     reduction="none",
-                ).mean(dim=(1, 2)))
+                ).mean(dim=(1, 2))
             normalized = []
-            for component in components:
+            for component in components.values():
                 scale = component.detach().mean().clamp_min(1e-8)
                 normalized.append(component.detach() / scale)
             combined = torch.stack(normalized, dim=0).mean(dim=0)
-            for index, score in zip(indices.tolist(), combined.tolist()):
+            for row, (index, score) in enumerate(zip(indices.tolist(), combined.tolist())):
                 if type(index) is not int or not 0 <= index < len(example_ids):
                     raise ValueError("batch contains an unknown example index")
-                scores.setdefault(example_ids[index], []).append(float(score))
+                example_id = example_ids[index]
+                scores.setdefault(example_id, []).append(float(score))
+                target = component_scores.setdefault(example_id, {})
+                for name, values in components.items():
+                    target.setdefault(name, []).append(float(values[row].detach()))
     finally:
         model.train(was_training)
     if set(scores) != set(example_ids):
         missing = sorted(set(example_ids) - set(scores))
         raise ValueError(f"difficulty evaluation missed train examples: {missing[:3]}")
-    return {key: sum(values) / len(values) for key, values in sorted(scores.items())}
+    difficulty = {key: sum(values) / len(values) for key, values in sorted(scores.items())}
+    breakdown = {
+        key: {name: sum(values) / len(values) for name, values in sorted(rows.items())}
+        for key, rows in sorted(component_scores.items())
+    }
+    return difficulty, breakdown
 
 def save_cognitive_checkpoint(path: str | Path, *, model: NativeCognitiveCore,
                               optimizer: Optimizer, epoch: int, global_step: int,

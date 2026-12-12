@@ -58,6 +58,7 @@ class ControlledLearningResult:
     training_examples_used: int = 0
     replay_examples_used: int = 0
     per_example_difficulty: Mapping[str, float] | None = None
+    per_example_error_components: Mapping[str, Mapping[str, float]] | None = None
 
 
 def _replay_rank(seed: str, example_id: str) -> bytes:
@@ -252,6 +253,7 @@ def learn_and_promote(
         )
     history: list[dict[str, float]] = []
     per_example_difficulty: dict[str, float] = {}
+    per_example_error_components: dict[str, dict[str, float]] = {}
 
     def train_candidate(candidate: NativeCognitiveCore) -> None:
         optimizer = torch.optim.AdamW(
@@ -264,10 +266,12 @@ def learn_and_promote(
                 device=device, config=config.training,
                 checkpoint_path=Path(directory) / "best-candidate.pt",
             ))
-        per_example_difficulty.update(evaluate_example_difficulty(
+        difficulty, breakdown = evaluate_example_difficulty(
             candidate, train_loader, tuple(item.example_id for item in train_examples),
             device=device,
-        ))
+        )
+        per_example_difficulty.update(difficulty)
+        per_example_error_components.update(breakdown)
 
     promotion = promote_cognitive_candidate(
         active_model, train_candidate=train_candidate,
@@ -280,4 +284,5 @@ def learn_and_promote(
         training_examples_used=len(train_examples),
         replay_examples_used=replay_used,
         per_example_difficulty=per_example_difficulty,
+        per_example_error_components=per_example_error_components,
     )

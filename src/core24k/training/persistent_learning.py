@@ -185,7 +185,26 @@ def train_from_persistent_experiences(
         bounded_difficulty = dict(sorted(
             accumulated_difficulty.items(), key=lambda item: (-item[1], item[0]),
         )[:512])
-        training = replace(training, per_example_difficulty=bounded_difficulty)
+        bounded_ids = set(bounded_difficulty)
+        accumulated_components: dict[str, Mapping[str, float]] = {}
+        for record in matching_history:
+            metrics = record.candidate_metrics
+            stored = metrics.get("per_example_error_components", {}) if isinstance(metrics, Mapping) else {}
+            if isinstance(stored, Mapping):
+                for example_id, values in stored.items():
+                    if isinstance(example_id, str) and isinstance(values, Mapping):
+                        clean = {str(name): float(value) for name, value in values.items()
+                                 if isinstance(name, str) and isinstance(value, (int, float))
+                                 and not isinstance(value, bool) and torch.isfinite(torch.tensor(float(value)))
+                                 and float(value) >= 0}
+                        if clean:
+                            accumulated_components[example_id] = clean
+        accumulated_components.update(training.per_example_error_components or {})
+        training = replace(
+            training, per_example_difficulty=bounded_difficulty,
+            per_example_error_components={key: accumulated_components[key] for key in bounded_ids
+                                          if key in accumulated_components},
+        )
 
     registered = None
     if training.promotion.promoted:

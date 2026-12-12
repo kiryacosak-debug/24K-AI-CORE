@@ -133,6 +133,17 @@ def make_learning_cycle_record(
                 and __import__("math").isfinite(float(score)) and float(score) > 0
             ), key=lambda item: (-item[1], item[0]))[:512])}
             if isinstance(getattr(learning, "per_example_difficulty", None), Mapping) else {}
+        ) | (
+            {"per_example_error_components": {
+                str(example_id): {
+                    str(name): float(value) for name, value in components.items()
+                    if isinstance(name, str) and isinstance(value, (int, float))
+                    and not isinstance(value, bool) and __import__("math").isfinite(float(value))
+                    and float(value) >= 0
+                }
+                for example_id, components in sorted(learning.per_example_error_components.items())
+                if isinstance(example_id, str) and isinstance(components, Mapping)
+            }} if isinstance(getattr(learning, "per_example_error_components", None), Mapping) else {}
         ),
         rejection_reasons=tuple(promotion.reasons),
         registered_artifact_ref=registered_artifact_ref,
