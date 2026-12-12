@@ -24,6 +24,7 @@ class CognitiveOutput:
     semantic_node_embeddings: Tensor | None = None
     semantic_memory_attention: Tensor | None = None
     decision_context_attention: Tensor | None = None
+    predicted_action_outcomes: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -163,6 +164,12 @@ class NativeCognitiveCore(nn.Module):
         hidden_dim = width // 2 or 1
         self.value_head = nn.Sequential(nn.Linear(width, hidden_dim), nn.GELU(), nn.Linear(hidden_dim, 1))
         self.action_head = nn.Linear(width, num_actions)
+        # Predict a distinct next latent state for every candidate action.
+        self.action_embeddings = nn.Embedding(num_actions, width)
+        self.action_outcome_predictor = nn.Sequential(
+            nn.Linear(width * 2, width * 2), nn.GELU(),
+            nn.Linear(width * 2, width), nn.LayerNorm(width),
+        )
         self.visual_alignment_head = nn.Linear(width, width, bias=False)
         self.text_alignment_head = nn.Linear(width, width, bias=False)
 
@@ -458,10 +465,16 @@ class NativeCognitiveCore(nn.Module):
                 average_attn_weights=True,
             )
             pooled = self.decision_context_norm(pooled + decision_context.squeeze(1))
+        action_ids = torch.arange(self.num_actions, device=pooled.device)
+        action_tokens = self.action_embeddings(action_ids).unsqueeze(0).expand(batch_size, -1, -1)
+        repeated_state = pooled.unsqueeze(1).expand(-1, self.num_actions, -1)
+        predicted_action_outcomes = self.action_outcome_predictor(
+            torch.cat((repeated_state, action_tokens), dim=-1)
+        )
         return CognitiveOutput(
             token_logits, self.value_head(pooled).squeeze(-1),
             self.action_head(pooled), alignment_logits, memory_attention,
             video_frame_embeddings, predicted_video_next_states,
             image_video_alignment_logits, graph_output.node_embeddings if graph_output is not None else None,
-            semantic_memory_attention, decision_context_attention,
+            semantic_memory_attention, decision_context_attention, predicted_action_outcomes,
         )

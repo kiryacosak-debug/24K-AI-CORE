@@ -26,6 +26,7 @@ class CognitiveTrainingConfig:
     semantic_relation_weight: float = 0.2
     semantic_event_transition_weight: float = 0.2
     semantic_memory_retrieval_weight: float = 0.1
+    action_outcome_prediction_weight: float = 0.1
     seed: int = 24
 
     def validate(self) -> None:
@@ -38,7 +39,7 @@ class CognitiveTrainingConfig:
             self.alignment_weight, self.cross_modal_alignment_weight,
             self.next_state_prediction_weight, self.memory_retrieval_weight,
             self.semantic_relation_weight, self.semantic_event_transition_weight,
-            self.semantic_memory_retrieval_weight,
+            self.semantic_memory_retrieval_weight, self.action_outcome_prediction_weight,
         ) < 0:
             raise ValueError("auxiliary loss weights must be non-negative")
         if self.next_state_prediction_weight > 2.0:
@@ -84,7 +85,8 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
               "memory_retrieval_loss": 0.0,
               "semantic_relation_loss": 0.0,
               "semantic_event_transition_loss": 0.0,
-              "semantic_memory_retrieval_loss": 0.0}
+              "semantic_memory_retrieval_loss": 0.0,
+              "action_outcome_prediction_loss": 0.0}
     count = 0
     for batch in batches:
         metrics = train_cognitive_step(
@@ -98,6 +100,7 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
             semantic_relation_weight=config.semantic_relation_weight,
             semantic_event_transition_weight=config.semantic_event_transition_weight,
                 semantic_memory_retrieval_weight=config.semantic_memory_retrieval_weight,
+                action_outcome_prediction_weight=config.action_outcome_prediction_weight,
         )
         for name in totals:
             totals[name] += metrics[name]
@@ -121,7 +124,9 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
               "next_state_prediction_loss": 0.0,
               "memory_retrieval_loss": 0.0,
               "semantic_relation_loss": 0.0,
-              "semantic_event_transition_loss": 0.0}
+              "semantic_event_transition_loss": 0.0,
+              "semantic_memory_retrieval_loss": 0.0,
+              "action_outcome_prediction_loss": 0.0}
     count = 0
     try:
         for batch in batches:

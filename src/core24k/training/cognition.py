@@ -128,8 +128,10 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
                             memory_retrieval_weight: float = 0.1,
                             semantic_relation_weight: float = 0.2,
                             semantic_event_transition_weight: float = 0.2,
-                            semantic_memory_retrieval_weight: float = 0.1) -> dict[str, Tensor]:
-    if min(language_weight, value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight, cross_modal_alignment_weight, memory_retrieval_weight, semantic_relation_weight, semantic_event_transition_weight, semantic_memory_retrieval_weight) < 0:
+                            semantic_memory_retrieval_weight: float = 0.1,
+                            action_outcome_prediction_weight: float = 0.1) -> dict[str, Tensor]:
+    if min(language_weight, value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight, cross_modal_alignment_weight, memory_retrieval_weight, semantic_relation_weight, semantic_event_transition_weight, semantic_memory_retrieval_weight,
+            action_outcome_prediction_weight) < 0:
         raise ValueError("loss weights must be non-negative")
     input_ids = batch["input_ids"]
     attention_mask = batch.get("attention_mask")
@@ -176,6 +178,23 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         if bool(((action_targets < 0) | (action_targets >= model.num_actions)).any()):
             raise ValueError("action_targets contain an unknown action index")
         action_loss = F.cross_entropy(output.action_logits, action_targets)
+    action_outcome_loss = language_loss.new_zeros(())
+    outcome_targets = batch.get("action_outcome_targets")
+    if outcome_targets is not None:
+        if action_targets is None:
+            raise ValueError("action_outcome_targets require action_targets to select the observed action")
+        predicted = output.predicted_action_outcomes
+        if predicted is None:
+            raise RuntimeError("native action outcome predictor is missing")
+        outcome_targets = outcome_targets.to(device=predicted.device, dtype=predicted.dtype)
+        if outcome_targets.shape != (input_ids.shape[0], model.width):
+            raise ValueError("action_outcome_targets must have shape [batch, model_width]")
+        if not bool(torch.isfinite(outcome_targets).all()):
+            raise ValueError("action_outcome_targets must be finite")
+        selected_outcomes = predicted.gather(
+            1, action_targets.view(-1, 1, 1).expand(-1, 1, model.width),
+        ).squeeze(1)
+        action_outcome_loss = F.smooth_l1_loss(selected_outcomes, outcome_targets.detach())
     if output.alignment_logits is None:
         if alignment_weight > 0:
             raise ValueError("alignment loss requires paired visual inputs")
@@ -315,6 +334,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         + semantic_relation_weight * semantic_relation_loss
         + semantic_event_transition_weight * semantic_event_transition_loss_value
         + semantic_memory_retrieval_weight * semantic_memory_retrieval_loss
+        + action_outcome_prediction_weight * action_outcome_loss
     )
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
@@ -324,6 +344,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         "semantic_relation_loss": semantic_relation_loss,
         "semantic_event_transition_loss": semantic_event_transition_loss_value,
         "semantic_memory_retrieval_loss": semantic_memory_retrieval_loss,
+        "action_outcome_prediction_loss": action_outcome_loss,
         "temporal_order_loss": temporal_order_loss,
         "next_state_prediction_loss": next_state_loss,
         "video_difficulty_weight_mean": video_difficulty_weight_mean,
@@ -341,7 +362,8 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
                          memory_retrieval_weight: float = 0.1,
                          semantic_relation_weight: float = 0.2,
                          semantic_event_transition_weight: float = 0.2,
-                         semantic_memory_retrieval_weight: float = 0.1) -> dict[str, float]:
+                         semantic_memory_retrieval_weight: float = 0.1,
+                         action_outcome_prediction_weight: float = 0.1) -> dict[str, float]:
     if max_grad_norm <= 0:
         raise ValueError("max_grad_norm must be positive")
     model.train()
@@ -357,6 +379,7 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
         semantic_relation_weight=semantic_relation_weight,
         semantic_event_transition_weight=semantic_event_transition_weight,
         semantic_memory_retrieval_weight=semantic_memory_retrieval_weight,
+        action_outcome_prediction_weight=action_outcome_prediction_weight,
     )
     metrics["loss"].backward()
     nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
