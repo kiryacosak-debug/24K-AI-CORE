@@ -6,13 +6,20 @@ The provider-neutral service is in `src/core24k/storage/private_assets.py`.
 
 - Upload requires a verified `PrincipalContext` and an existing profile.
 - Only the profile owner (or an explicitly authorized admin under the profile policy) can attach references.
-- Accepted file signatures: PNG, JPEG, WebP. SVG/HTML and unknown formats are rejected.
+- Accepted image formats are decoded PNG, JPEG, and WebP. Matching a file signature alone is no longer sufficient.
 - Upload size is capped at 20 MiB.
-- The server determines media type from file bytes; it does not trust a browser-supplied MIME type or filename.
-- SHA-256, byte size, media type, asset kind, owner and tenant are recorded.
+- Pillow fully decodes the image; malformed, truncated, animated, oversized-dimension and excessive-pixel inputs are rejected.
+- EXIF orientation is applied, then the image is re-encoded from pixel data into its original supported format. EXIF, camera identifiers, embedded thumbnails, comments and other source metadata are not copied.
+- SHA-256, normalized byte size, media type, asset kind, owner and tenant are recorded.
 - Object keys contain a one-way tenant namespace hash plus a random UUID; original filenames are not used.
 - Downloads require metadata lookup under the authenticated tenant and use a signed URL capped at five minutes.
 - Upload compensates by deleting the object if metadata persistence fails.
+
+## Image resource limits
+
+Default sanitizer limits are 20 MiB compressed bytes, 10,000 pixels per dimension and 40 million total pixels. These are server-side defaults and can be tightened by deployment policy. Pillow decompression-bomb warnings are treated as errors. Animated references are rejected to keep the reference path deterministic; video ingestion belongs in a separate pipeline.
+
+Install the optional `images` extra (or `dev` for tests) to provide Pillow.
 
 ## Production adapters and composition
 
@@ -22,9 +29,9 @@ The provider-neutral service is in `src/core24k/storage/private_assets.py`.
 
 Install the optional `postgres` and `s3` dependency extras. The backend must supply a trusted connection factory and configured S3 client. The bucket must block public access; the adapter never sets a public ACL and requests server-side AES256 encryption.
 
-## Production image validation still required
+## Still required before production
 
-The initial service checks file signatures, not complete image decoding. Before production, decode images in a resource-limited worker, enforce pixel/dimension limits, strip or normalize EXIF metadata as appropriate, scan uploads, and reject malformed or decompression-bomb files. The service does not yet generate thumbnails or run face/pose preprocessing.
+Run image decoding in a resource-limited worker/container with memory, CPU and wall-clock limits. Consider malware scanning and content policy checks before making references available to inference workers. The current service does not yet generate thumbnails or run face/pose preprocessing.
 
 ## Deletion consistency
 

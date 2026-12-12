@@ -48,7 +48,7 @@ def test_upload_stores_private_object_and_sha256_metadata():
     assert record.byte_size == len(PNG)
     assert len(record.content_sha256) == 64
     assert record.object_key.startswith("private/")
-    assert objects.objects[record.object_key][0] == PNG
+    stored_bytes = objects.objects[record.object_key][0]\n    assert stored_bytes != PNG  # decoded and re-encoded; metadata is not copied\n    with Image.open(BytesIO(stored_bytes)) as stored:\n        assert stored.size == (32, 24)\n        assert stored.getexif() == {}
     assert metadata.get(record.asset_id, owner) == record
 
 
@@ -93,7 +93,7 @@ def test_rejects_svg_html_and_unknown_content():
     svc, profiles, _, _ = service()
     owner = context("owner")
     profiles.create(ProfileRecord("profile", "owner", ProfileVisibility.PRIVATE), owner)
-    for payload in (b"<svg></svg>", b"<html>not an image</html>", b"random"):
+    for payload in (b"<svg></svg>", b"<html>not an image</html>", b"random", b"\\x89PNG\\r\\n\\x1a\\ntruncated"):
         with pytest.raises(AssetStorageError):
             svc.upload(profile_id="profile", asset_kind=AssetKind.OTHER, content=payload, context=owner)
 

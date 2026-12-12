@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from core24k.auth.session import PrincipalContext, require_same_tenant
 from core24k.profiles.access import ProfileAccessError, can_update_profile
-from core24k.profiles.store import ProfileRepository
+from core24k.profiles.store import ProfileRepository\nfrom core24k.storage.image_validation import ImageSanitizer, ImageValidationError
 
 
 class AssetStorageError(PermissionError):
@@ -132,7 +132,7 @@ class PrivateAssetService:
     ) -> None:
         self._profiles = profiles
         self._objects = objects
-        self._metadata = metadata
+        self._metadata = metadata\n        self._image_sanitizer = image_sanitizer or ImageSanitizer(max_bytes=self.MAX_BYTES)
 
     @classmethod
     def _detect_media_type(cls, content: bytes) -> str:
