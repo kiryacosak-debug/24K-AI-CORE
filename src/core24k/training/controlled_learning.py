@@ -73,9 +73,11 @@ def _select_incremental_training_examples(
     replay_limit: int,
     seed: str,
 ) -> tuple[tuple, int]:
-    """Mix newly admitted examples with bounded, train-split-only replay."""
+    """Mix new examples with deterministic, action- and group-diverse replay."""
     if not isinstance(new_example_ids, frozenset) or not new_example_ids:
         raise ValueError("training_example_ids must be a non-empty frozenset")
+    if type(replay_limit) is not int or replay_limit < 0:
+        raise ValueError("replay_limit must be a non-negative integer")
 
     available = {item.example_id for item in train_examples}
     if not new_example_ids <= available:
@@ -87,16 +89,38 @@ def _select_incremental_training_examples(
     if not new_examples:
         raise ValueError("incremental training selection is empty")
 
-    previous_examples = (
-        item for item in train_examples if item.example_id not in new_example_ids
-    )
-    replay = tuple(sorted(
-        previous_examples,
-        key=lambda item: (_replay_rank(seed, item.example_id), item.example_id),
-    )[:replay_limit])
+    # Partition old train-only examples by action, then group. Round-robin
+    # across partitions prevents a frequent action or source group from
+    # monopolizing the bounded replay budget.
+    partitions: dict[tuple[str, str], list] = {}
+    for item in train_examples:
+        if item.example_id in new_example_ids:
+            continue
+        key = (str(item.action_id), str(item.group_id))
+        partitions.setdefault(key, []).append(item)
+    queues = {
+        key: iter(sorted(rows, key=lambda item: (
+            _replay_rank(seed, item.example_id), item.example_id,
+        )))
+        for key, rows in sorted(partitions.items())
+    }
+    replay_rows = []
+    active_keys = list(queues)
+    while active_keys and len(replay_rows) < replay_limit:
+        remaining = []
+        for key in active_keys:
+            if len(replay_rows) >= replay_limit:
+                remaining.append(key)
+                continue
+            item = next(queues[key], None)
+            if item is not None:
+                replay_rows.append(item)
+                remaining.append(key)
+        active_keys = remaining
 
-    # Keep the new batch first; replay is bounded and never draws from
-    # validation or test, so evaluation data cannot leak into optimization.
+    replay = tuple(replay_rows)
+    # New examples are always retained; replay is bounded and cannot draw
+    # from validation or test partitions.
     return new_examples + replay, len(replay)
 
 
