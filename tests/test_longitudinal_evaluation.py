@@ -58,3 +58,29 @@ def test_tolerance_prevents_tiny_noise_from_becoming_regression():
         accuracy_tolerance=0.002, error_tolerance=0.002,
     )
     assert result.status == "stable"
+
+
+def test_detects_forgetting_in_one_action_even_when_aggregate_is_flat():
+    old = {**BASE, "per_action_accuracy": [
+        {"action": "observe", "accuracy": 0.9, "count": 10},
+        {"action": "create", "accuracy": 0.7, "count": 10},
+    ]}
+    new = {**BASE, "per_action_accuracy": [
+        {"action": "observe", "accuracy": 0.6, "count": 10},
+        {"action": "create", "accuracy": 1.0, "count": 10},
+    ]}
+    result = compare_benchmark_metrics(
+        old, new, previous_benchmark_sha256=HASH, current_benchmark_sha256=HASH,
+    )
+    assert result.status == "regression"
+    assert result.forgotten_actions == ("observe",)
+    assert ("observe", -0.30000000000000004) in result.per_action_accuracy_deltas
+
+
+def test_rejects_changed_action_coverage_for_same_benchmark():
+    old = {**BASE, "per_action_accuracy": [{"action": "observe", "accuracy": 0.8, "count": 10}]}
+    new = {**BASE, "per_action_accuracy": [{"action": "create", "accuracy": 0.8, "count": 10}]}
+    with pytest.raises(ValueError, match="coverage changed"):
+        compare_benchmark_metrics(
+            old, new, previous_benchmark_sha256=HASH, current_benchmark_sha256=HASH,
+        )

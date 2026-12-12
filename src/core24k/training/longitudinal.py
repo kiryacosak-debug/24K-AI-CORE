@@ -17,6 +17,8 @@ class LongitudinalComparison:
     action_accuracy_delta: float | None
     value_mae_delta: float | None
     value_rmse_delta: float | None
+    per_action_accuracy_deltas: tuple[tuple[str, float], ...]
+    forgotten_actions: tuple[str, ...]
     status: str
     recommendation: str
 
@@ -43,7 +45,7 @@ def compare_benchmark_metrics(
     if previous_benchmark_sha256 != current_benchmark_sha256:
         return LongitudinalComparison(
             False, previous_benchmark_sha256, current_benchmark_sha256,
-            None, None, None, "incomparable",
+            None, None, None, (), (), "incomparable",
             "Benchmark content changed; do not interpret metric differences as learning progress.",
         )
 
@@ -56,8 +58,41 @@ def compare_benchmark_metrics(
     accuracy = metric(current_metrics, "action_accuracy") - metric(previous_metrics, "action_accuracy")
     mae = metric(current_metrics, "value_mae") - metric(previous_metrics, "value_mae")
     rmse = metric(current_metrics, "value_rmse") - metric(previous_metrics, "value_rmse")
-    regression = accuracy < -accuracy_tolerance or mae > error_tolerance or rmse > error_tolerance
-    improvement = accuracy > accuracy_tolerance or mae < -error_tolerance or rmse < -error_tolerance
+    def action_scores(source):
+        rows = source.get("per_action_accuracy")
+        if rows is None:
+            return {}
+        if not isinstance(rows, (list, tuple)):
+            raise ValueError("per_action_accuracy must be a sequence")
+        scores = {}
+        for row in rows:
+            if not isinstance(row, Mapping) or not isinstance(row.get("action"), str):
+                raise ValueError("per-action metric rows require an action name")
+            name = row["action"]
+            score = float(row["accuracy"])
+            if not math.isfinite(score) or not 0.0 <= score <= 1.0 or name in scores:
+                raise ValueError("per-action accuracy must be unique, finite, and between zero and one")
+            scores[name] = score
+        return scores
+
+    old_actions = action_scores(previous_metrics)
+    new_actions = action_scores(current_metrics)
+    if old_actions and new_actions and old_actions.keys() != new_actions.keys():
+        raise ValueError("per-action benchmark coverage changed despite matching benchmark fingerprint")
+    action_deltas = tuple(
+        (name, new_actions[name] - old_actions[name])
+        for name in sorted(old_actions.keys() & new_actions.keys())
+    )
+    forgotten = tuple(name for name, delta in action_deltas if delta < -accuracy_tolerance)
+    regression = (
+        accuracy < -accuracy_tolerance or mae > error_tolerance
+        or rmse > error_tolerance or bool(forgotten)
+    )
+    improvement = (
+        accuracy > accuracy_tolerance or mae < -error_tolerance
+        or rmse < -error_tolerance
+        or any(delta > accuracy_tolerance for _, delta in action_deltas)
+    )
     status = "regression" if regression else "improved" if improvement else "stable"
     recommendation = (
         "Review the candidate and consider rollback to the prior approved version; activation is never automatic."
@@ -68,5 +103,5 @@ def compare_benchmark_metrics(
     )
     return LongitudinalComparison(
         True, previous_benchmark_sha256, current_benchmark_sha256,
-        accuracy, mae, rmse, status, recommendation,
+        accuracy, mae, rmse, action_deltas, forgotten, status, recommendation,
     )
