@@ -115,11 +115,13 @@ class CognitiveCycle:
 
     def memory_model_inputs_for_context(self, *, model: Any, context: Any, input_ids: Any,
                                         attention_mask: Any = None, visual_inputs: Any = None,
-                                        images: Any = None, limit: int = 8):
+                                        images: Any = None, video_clips: Any = None,
+                                        limit: int = 8):
         if self.associative_memory is None:
             raise RuntimeError("durable associative memory is not configured")
         keys, _ = model.encode_memory_experience(
             input_ids, attention_mask, visual_inputs, images=images,
+            video_clips=video_clips,
         )
         if keys.shape[0] != 1:
             raise ValueError("memory retrieval currently requires exactly one context")
