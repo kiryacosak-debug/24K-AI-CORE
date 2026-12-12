@@ -91,6 +91,10 @@ def ingest_verified_plan_experience(
             raise ValueError(
                 "multimodal recovery requires private visual_asset_refs; raw tensors are not persisted"
             )
+        if visual_asset_refs is not None and visual_inputs is None:
+            raise ValueError(
+                "initial multimodal consolidation requires resolved visual_inputs alongside durable asset IDs"
+            )
         payload = {
             "format_version": 1,
             "entry_id": memory_entry_id,
