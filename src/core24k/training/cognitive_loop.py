@@ -248,6 +248,16 @@ def evaluate_example_difficulty(
                     components["action_outcome_advantage"] = (
                         output.value.reshape(-1) - observed_outcomes
                     ).abs()[observed_mask]
+                    chosen_uncertainties = output.predicted_action_uncertainties.gather(
+                        1, batch["action_targets"].long().unsqueeze(1),
+                    ).squeeze(1).clamp(min=1e-3, max=2.0)
+                    standardized_residual = (
+                        (observed_outcomes - chosen_values).abs()
+                        / chosen_uncertainties
+                    )
+                    components["action_outcome_uncertainty"] = (
+                        standardized_residual - 1.0
+                    ).abs()[observed_mask]
                     chosen_log_probs = F.log_softmax(output.action_logits, dim=-1).gather(
                         1, batch["action_targets"].long().unsqueeze(1),
                     ).squeeze(1)
