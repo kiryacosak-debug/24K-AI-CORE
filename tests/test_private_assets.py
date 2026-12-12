@@ -228,3 +228,37 @@ def test_upload_is_compensated_when_audit_persistence_fails():
     assert objects.objects == {}
     with pytest.raises(KeyError):
         metadata.get("missing", owner)
+
+
+def test_read_private_asset_checks_owner_kind_and_content_integrity():
+    svc, profiles, objects, _ = service()
+    owner = context("owner")
+    profiles.create(ProfileRecord("profile", "owner", ProfileVisibility.PRIVATE), owner)
+    record = svc.upload(
+        profile_id="profile", asset_kind=AssetKind.FACE_REFERENCE,
+        content=PNG, context=owner,
+    )
+    resolved, raw = svc.read_private_asset(
+        record.asset_id, owner, expected_kind=AssetKind.FACE_REFERENCE,
+    )
+    assert resolved == record
+    assert raw == objects.objects[record.object_key][0]
+    with pytest.raises(AssetStorageError, match="kind"):
+        svc.read_private_asset(
+            record.asset_id, owner, expected_kind=AssetKind.POSE_REFERENCE,
+        )
+    with pytest.raises(AssetStorageError):
+        svc.read_private_asset(record.asset_id, context("attacker"))
+
+
+def test_read_private_asset_detects_object_corruption():
+    svc, profiles, objects, _ = service()
+    owner = context("owner")
+    profiles.create(ProfileRecord("profile", "owner", ProfileVisibility.PRIVATE), owner)
+    record = svc.upload(
+        profile_id="profile", asset_kind=AssetKind.POSE_REFERENCE,
+        content=PNG, context=owner,
+    )
+    objects.objects[record.object_key] = (b"tampered", "image/png")
+    with pytest.raises(AssetStorageError, match="integrity|checksum"):
+        svc.read_private_asset(record.asset_id, owner)
