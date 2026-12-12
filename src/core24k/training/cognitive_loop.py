@@ -231,6 +231,14 @@ def evaluate_example_difficulty(
                         chosen_values[observed_mask]
                         - batch["action_outcome_value_targets"].to(chosen_values)[observed_mask]
                     ).abs()
+                    chosen_log_probs = F.log_softmax(output.action_logits, dim=-1).gather(
+                        1, batch["action_targets"].long().unsqueeze(1),
+                    ).squeeze(1)
+                    policy_error = (
+                        -batch["action_outcome_value_targets"].to(chosen_log_probs)
+                        * chosen_log_probs
+                    ).abs()
+                    components["action_outcome_policy"] = policy_error[observed_mask]
             if output.predicted_video_next_states is not None and output.video_frame_embeddings is not None:
                 components["video_transition"] = F.smooth_l1_loss(
                     output.predicted_video_next_states,
