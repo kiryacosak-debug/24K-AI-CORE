@@ -228,10 +228,15 @@ def evaluate_example_difficulty(
                     chosen_values = output.predicted_action_values.gather(
                         1, batch["action_targets"].long().unsqueeze(1),
                     ).squeeze(1)
+                    observed_outcomes = batch["action_outcome_value_targets"].to(chosen_values)
                     components["action_outcome_value"] = (
-                        chosen_values[observed_mask]
-                        - batch["action_outcome_value_targets"].to(chosen_values)[observed_mask]
+                        chosen_values[observed_mask] - observed_outcomes[observed_mask]
                     ).abs()
+                    # Temporal-difference residual: how far the actual outcome
+                    # lies from the model's pre-action state-value prediction.
+                    components["action_outcome_advantage"] = (
+                        output.value.reshape(-1) - observed_outcomes
+                    ).abs()[observed_mask]
                     chosen_log_probs = F.log_softmax(output.action_logits, dim=-1).gather(
                         1, batch["action_targets"].long().unsqueeze(1),
                     ).squeeze(1)

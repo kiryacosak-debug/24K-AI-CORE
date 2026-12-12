@@ -91,3 +91,30 @@ def test_observed_reward_corrects_policy_against_predicted_state_value_baseline(
     metrics["loss"].backward()
     assert model.action_head.weight.grad is not None
     assert torch.isfinite(model.action_head.weight.grad).all()
+
+
+
+def test_observed_advantage_error_is_recorded_for_replay_priority():
+    from core24k.training.cognitive_loop import evaluate_example_difficulty
+
+    model = _model()
+    tokens = torch.tensor([[1, 4, 7, 2], [1, 3, 5, 2]])
+    outcomes = torch.tensor([0.95, -0.75])
+    with torch.no_grad():
+        state_values = model(tokens).value
+    difficulty, components = evaluate_example_difficulty(
+        model,
+        [{
+            "input_ids": tokens,
+            "action_targets": torch.tensor([1, 3]),
+            "action_outcome_value_targets": outcomes,
+            "action_outcome_value_mask": torch.tensor([True, True]),
+            "example_indices": torch.tensor([0, 1]),
+        }],
+        ("positive-feedback", "negative-feedback"),
+        device=torch.device("cpu"),
+    )
+    assert set(difficulty) == {"positive-feedback", "negative-feedback"}
+    for index, key in enumerate(("positive-feedback", "negative-feedback")):
+        expected = abs(float(state_values[index] - outcomes[index]))
+        assert abs(components[key]["action_outcome_advantage"] - expected) < 1e-6
