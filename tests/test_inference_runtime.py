@@ -110,3 +110,18 @@ def test_native_flow_dit_rejects_unsupported_negative_prompt():
     adapter=FlowDiTImageEngine(info,Pipe(),Sink())
     with pytest.raises(ValueError,match="negative-prompt conditioning"):
         adapter.generate(GenerationRequest(task=TaskType.TEXT_TO_IMAGE,prompt="portrait",negative_prompt="blur"))
+
+
+def test_video_job_with_face_reference_routes_to_image_to_video(tmp_path):
+    class VideoEngine(DemoEngine):
+        def __init__(self):
+            super().__init__((TaskType.IMAGE_TO_VIDEO,))
+    engine=VideoEngine()
+    backend=InferenceRuntime(registry(tmp_path,engine)).backend(JobOperation.VIDEO)
+    payload={
+        "prompt":"animate portrait", "model_id":"demo",
+        "face_reference_id":"face_ref123", "frames":24, "fps":24,
+    }
+    assert backend.execute(job(JobOperation.VIDEO,payload),Ctx())=="asset_12345678"
+    assert engine.calls[0].task is TaskType.IMAGE_TO_VIDEO
+    assert engine.calls[0].face_reference_id=="face_ref123"
