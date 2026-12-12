@@ -332,9 +332,6 @@ class PostgresCognitiveExperienceStore:
         import torch
         from datetime import datetime
 
-        accept = getattr(durable_memory, "accept_experience", None)
-        if not callable(accept):
-            raise TypeError("durable_memory must expose accept_experience")
         tenant_id = self._tenant(context)
         with self._connection_factory() as connection:
             with connection.transaction():
@@ -362,6 +359,9 @@ class PostgresCognitiveExperienceStore:
                     continue
                 if payload.get("visual_inputs") is not None:
                     continue
+                accept = getattr(durable_memory, "accept_experience", None)
+                if not callable(accept):
+                    raise TypeError("durable_memory must expose accept_experience for replayable events")
                 input_ids = torch.tensor(payload["input_ids"], dtype=torch.long)
                 attention = payload.get("attention_mask")
                 attention_mask = None if attention is None else torch.tensor(attention, dtype=torch.bool)
