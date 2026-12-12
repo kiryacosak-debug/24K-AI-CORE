@@ -95,7 +95,6 @@ class CognitiveCycle:
 
     def learn_from_corpus(self, model: Any, corpus: Any, *, ontology: Any, device: Any,
                           config: Any = None, promotion_policy: Any = None):
-        """Run rights-aware staged learning and return the gated candidate result."""
         from core24k.training.controlled_learning import (
             ControlledLearningConfig, learn_and_promote,
         )
@@ -107,6 +106,14 @@ class CognitiveCycle:
         return learn_and_promote(
             model, corpus, ontology=ontology, device=device,
             config=config, promotion_policy=promotion_policy,
+        )
+
+    def ingest_verified_training_feedback(self, corpus: Any, *, prediction_id: str, example: Any):
+        """Add explicitly labeled feedback only after ledger verification."""
+        from core24k.training.feedback_ingestion import ingest_verified_feedback
+        return ingest_verified_feedback(
+            self.learning_ledger, corpus,
+            prediction_id=prediction_id, example=example,
         )
 
     def decide(self, candidates: Iterable[DecisionCandidate]) -> DecisionResult:
