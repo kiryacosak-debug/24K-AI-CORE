@@ -65,7 +65,12 @@ class NativeCognitiveAgent:
         # A low-confidence neural policy cannot authorize an action plan.
         # The symbolic planner receives no operators until confidence recovers.
         permitted_actions = () if decision_deferred else actions
-        plan=self.cycle.plan(known_propositions=known_propositions,goals=goals,actions=permitted_actions,action_priorities=dict(scores),context_ref=plan_id)
+        plan=self.cycle.plan(
+            known_propositions=known_propositions, goals=goals,
+            actions=permitted_actions,
+            action_priorities={} if decision_deferred else dict(scores),
+            context_ref=plan_id,
+        )
         recorded = plan.plan.reached_goal and not decision_deferred
         if recorded:
             self.cycle.record_plan(plan_id,strategy_id,plan,created_at=created_at,context_ref=plan_id)
