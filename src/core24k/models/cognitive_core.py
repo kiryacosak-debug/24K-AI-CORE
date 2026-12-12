@@ -27,6 +27,7 @@ class CognitiveOutput:
     predicted_action_outcomes: Tensor | None = None
     predicted_action_values: Tensor | None = None
     predicted_action_uncertainties: Tensor | None = None
+    action_risk_aversion: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -82,7 +83,7 @@ class NeuralAssociativeReader(nn.Module):
 class NativeCognitiveCore(nn.Module):
     """Causal sequence model with language, value, action, visual and memory paths."""
     architecture_id = "24k-native-cognitive-transformer"
-    architecture_revision = "10"
+    architecture_revision = "11"
 
     def __init__(
         self, *, vocab_size: int, width: int = 256, depth: int = 6,
@@ -180,6 +181,9 @@ class NativeCognitiveCore(nn.Module):
             nn.Linear(width, width // 2 or 1), nn.GELU(), nn.Linear(width // 2 or 1, 1),
         )
         self.action_outcome_risk_aversion = nn.Parameter(torch.tensor(-2.2))
+        self.action_outcome_context_risk = nn.Sequential(
+            nn.Linear(width, width // 2 or 1), nn.GELU(), nn.Linear(width // 2 or 1, 1),
+        )
         self.action_outcome_policy_gate = nn.Parameter(torch.tensor(-2.0))
         self.visual_alignment_head = nn.Linear(width, width, bias=False)
         self.text_alignment_head = nn.Linear(width, width, bias=False)
@@ -486,8 +490,13 @@ class NativeCognitiveCore(nn.Module):
         predicted_action_uncertainties = F.softplus(
             self.action_outcome_uncertainty_head(predicted_action_outcomes).squeeze(-1)
         ).clamp(min=1e-3, max=2.0)
-        risk_aversion = 0.5 * torch.sigmoid(self.action_outcome_risk_aversion)
-        conservative_action_values = predicted_action_values - risk_aversion * predicted_action_uncertainties
+        # Risk tolerance is state-dependent: the same uncertainty can be treated
+        # differently when the current context and recalled experience differ.
+        risk_aversion = 0.5 * torch.sigmoid(
+            self.action_outcome_risk_aversion
+            + self.action_outcome_context_risk(pooled).squeeze(-1)
+        )
+        conservative_action_values = predicted_action_values - risk_aversion.unsqueeze(-1) * predicted_action_uncertainties
         action_logits = self.action_head(pooled) + torch.sigmoid(self.action_outcome_policy_gate) * conservative_action_values
         return CognitiveOutput(
             token_logits, self.value_head(pooled).squeeze(-1),
@@ -496,4 +505,5 @@ class NativeCognitiveCore(nn.Module):
             image_video_alignment_logits, graph_output.node_embeddings if graph_output is not None else None,
             semantic_memory_attention, decision_context_attention,
             predicted_action_outcomes, predicted_action_values, predicted_action_uncertainties,
+            risk_aversion,
         )

@@ -193,3 +193,25 @@ def test_observed_policy_feedback_adapts_uncertainty_risk_aversion():
     assert gradient is not None
     assert torch.isfinite(gradient)
     assert gradient.abs().item() > 0
+
+
+def test_observed_policy_feedback_trains_context_dependent_risk_estimator():
+    model = _model()
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 7, 2], [1, 3, 5, 2]]),
+        "action_targets": torch.tensor([1, 3]),
+        "action_outcome_value_targets": torch.tensor([0.95, -0.85]),
+        "action_outcome_value_mask": torch.tensor([True, True]),
+    }
+    output = model(batch["input_ids"])
+    assert output.action_risk_aversion is not None
+    assert output.action_risk_aversion.shape == (2,)
+    assert torch.all(output.action_risk_aversion > 0)
+    assert torch.all(output.action_risk_aversion < 0.5)
+    metrics = cognitive_training_loss(model, batch, action_outcome_policy_weight=0.9)
+    metrics["loss"].backward()
+    gradients = [
+        parameter.grad for parameter in model.action_outcome_context_risk.parameters()
+        if parameter.grad is not None
+    ]
+    assert gradients and any(torch.count_nonzero(gradient).item() for gradient in gradients)
