@@ -38,6 +38,10 @@ class NativeSemanticGraphEncoder(nn.Module):
         )
         self.updates = nn.ModuleList(nn.GRUCell(width, width) for _ in range(depth))
         self.norms = nn.ModuleList(nn.LayerNorm(width) for _ in range(depth))
+        # Shared directed-edge classifier used by the semantic learning objective.
+        self.relation_predictor = nn.Sequential(
+            nn.Linear(width * 2, width), nn.GELU(), nn.Linear(width, num_relations),
+        )
 
     def forward(
         self, node_features: Tensor, edge_index: Tensor, relation_ids: Tensor,
