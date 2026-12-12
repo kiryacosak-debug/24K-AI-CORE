@@ -29,7 +29,7 @@ class NativeCognitiveAgent:
         if not isinstance(tokenizer,NativeBPETokenizer): raise TypeError('tokenizer must be NativeBPETokenizer')
         if not isinstance(ontology,ActionOntology): raise TypeError('ontology must be ActionOntology')
         self.serving,self.cycle,self.tokenizer,self.ontology=serving,cycle,tokenizer,ontology
-    def reason(self,text:str,*,known_propositions:Sequence[Any],goals:Sequence[Any],actions:Sequence[ActionOperator],plan_id:str,strategy_id:str,created_at:datetime,context:Any=None,visual_inputs:Mapping[str,Tensor]|None=None,memory_limit:int=8)->CognitiveAgentResult:
+    def reason(self,text:str,*,known_propositions:Sequence[Any],goals:Sequence[Any],actions:Sequence[ActionOperator],plan_id:str,strategy_id:str,created_at:datetime,context:Any=None,visual_inputs:Mapping[str,Tensor]|None=None,memory_limit:int=8,feedback_store=None)->CognitiveAgentResult:
         if not isinstance(text,str) or not text.strip(): raise ValueError('text must be non-empty')
         if not plan_id or not strategy_id: raise ValueError('plan_id and strategy_id are required')
         if not isinstance(created_at,datetime) or created_at.tzinfo is None: raise ValueError('created_at must be timezone-aware')
@@ -73,7 +73,11 @@ class NativeCognitiveAgent:
         )
         recorded = plan.plan.reached_goal and not decision_deferred
         if recorded:
-            self.cycle.record_plan(plan_id,strategy_id,plan,created_at=created_at,context_ref=plan_id)
+            self.cycle.record_plan(
+                plan_id, strategy_id, plan, created_at=created_at,
+                context_ref=plan_id, feedback_store=feedback_store,
+                context=context if feedback_store is not None else None,
+            )
         att=None if out.memory_attention is None else tuple(float(x) for x in out.memory_attention[0].cpu().tolist())
         selected_action = None if decision_deferred or not plan.plan.actions else plan.plan.actions[0]
         return CognitiveAgentResult(snap.version.version,plan_id,plan,selected_action,scores,float(out.value[0].item()),att,recorded,decision_confidence,decision_deferred)

@@ -43,7 +43,8 @@ class PlanExecutionObserver:
         ]
 
     def record_plan(self, plan_id: str, strategy_id: str, plan: GroundedPlan, *,
-                    created_at: datetime, context_ref: str | None = None) -> Prediction:
+                    created_at: datetime, context_ref: str | None = None,
+                    feedback_store=None, context=None) -> Prediction:
         for name, value in (("plan_id", plan_id), ("strategy_id", strategy_id)):
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} must be a non-empty string")
@@ -56,13 +57,21 @@ class PlanExecutionObserver:
             ensure_ascii=False, sort_keys=True, separators=(",", ":"),
         )
         prediction = Prediction(plan_id, strategy_id, expected, created_at, context_ref)
+        if (feedback_store is None) != (context is None):
+            raise ValueError("feedback_store and authenticated context must be supplied together")
+        if feedback_store is not None:
+            if not callable(getattr(feedback_store, "append_prediction", None)):
+                raise TypeError("feedback_store must provide append_prediction(prediction, context=...)")
+            feedback_store.append_prediction(prediction, context=context)
         self.ledger.record_prediction(prediction)
         self._plans[plan_id] = (plan, expected)
         return prediction
 
     def observe(self, plan_id: str, *, outcome_id: str, observed_actions: tuple[str, ...],
                 final_state: WorldState, observed_at: datetime, source: str,
-                verified: bool = False, provenance: str | None = None) -> PlanObservation:
+                verified: bool = False, provenance: str | None = None,
+                observed_value: float | None = None, feedback_store=None,
+                context=None) -> PlanObservation:
         if plan_id not in self._plans:
             raise KeyError(f"unknown plan_id: {plan_id}")
         if not isinstance(observed_actions, tuple) or any(
@@ -83,8 +92,15 @@ class PlanExecutionObserver:
         )
         outcome = PredictionOutcome(
             outcome_id=outcome_id, prediction_id=plan_id, observed_outcome=observed,
-            observed_at=observed_at, source=source, verified=verified, provenance=provenance,
+            observed_at=observed_at, source=source, verified=verified,
+            provenance=provenance, observed_value=observed_value,
         )
+        if (feedback_store is None) != (context is None):
+            raise ValueError("feedback_store and authenticated context must be supplied together")
+        if feedback_store is not None:
+            if not callable(getattr(feedback_store, "append_outcome", None)):
+                raise TypeError("feedback_store must provide append_outcome(outcome, context=...)")
+            feedback_store.append_outcome(outcome, context=context)
         self.ledger.record_outcome(outcome)
         assessment = self.ledger.assess(plan_id)
         return PlanObservation(

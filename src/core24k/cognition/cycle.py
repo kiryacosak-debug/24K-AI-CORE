@@ -412,12 +412,15 @@ class CognitiveCycle:
                                observed_actions: tuple[str, ...],
                                final_state: WorldState, observed_at: datetime,
                                source: str, verified: bool = False,
-                               provenance: str | None = None):
+                               provenance: str | None = None,
+                               observed_value: float | None = None,
+                               feedback_store=None, context=None):
         """Feed an externally observed execution trace back into the shared ledger."""
         return self.observer.observe(
             plan_id, outcome_id=outcome_id, observed_actions=observed_actions,
             final_state=final_state, observed_at=observed_at, source=source,
-            verified=verified, provenance=provenance,
+            verified=verified, provenance=provenance, observed_value=observed_value,
+            feedback_store=feedback_store, context=context,
         )
 
     def propose_revision_from_observation(
@@ -531,9 +534,11 @@ class CognitiveCycle:
         )
 
     def record_plan(self, plan_id: str, strategy_id: str, plan: GroundedPlan, *,
-                    created_at: datetime, context_ref: str | None = None):
+                    created_at: datetime, context_ref: str | None = None,
+                    feedback_store=None, context=None):
         return self.observer.record_plan(
-            plan_id, strategy_id, plan, created_at=created_at, context_ref=context_ref,
+            plan_id, strategy_id, plan, created_at=created_at,
+            context_ref=context_ref, feedback_store=feedback_store, context=context,
         )
 
     def observe_plan(self, plan_id: str, *, outcome_id: str,
