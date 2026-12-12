@@ -145,7 +145,9 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
               "action_outcome_value_loss": 0.0,
               "action_outcome_policy_loss": 0.0,
               "action_outcome_baseline_loss": 0.0,
-              "action_outcome_uncertainty_loss": 0.0}
+              "action_outcome_uncertainty_loss": 0.0,
+              "action_risk_aversion_mean": 0.0,
+              "action_outcome_risk_adjustment_mean": 0.0}
     count = 0
     try:
         for batch in batches:

@@ -215,3 +215,16 @@ def test_observed_policy_feedback_trains_context_dependent_risk_estimator():
         if parameter.grad is not None
     ]
     assert gradients and any(torch.count_nonzero(gradient).item() for gradient in gradients)
+
+
+def test_policy_metrics_expose_context_risk_and_risk_adjustment():
+    model = _model()
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 7, 2], [1, 3, 5, 2]]),
+        "action_targets": torch.tensor([1, 3]),
+        "action_outcome_value_targets": torch.tensor([0.95, -0.85]),
+        "action_outcome_value_mask": torch.tensor([True, True]),
+    }
+    metrics = cognitive_training_loss(model, batch)
+    assert 0.0 < metrics["action_risk_aversion_mean"].item() < 0.5
+    assert metrics["action_outcome_risk_adjustment_mean"].item() > 0.0

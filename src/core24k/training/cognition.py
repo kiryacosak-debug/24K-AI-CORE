@@ -425,6 +425,15 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         "action_outcome_baseline_loss": action_outcome_baseline_loss,
         "action_outcome_uncertainty_loss": action_outcome_uncertainty_loss,
         "action_outcome_advantage_mean": action_outcome_advantage_mean,
+        "action_risk_aversion_mean": (
+            output.action_risk_aversion.mean() if output.action_risk_aversion is not None
+            else language_loss.new_zeros(())
+        ),
+        "action_outcome_risk_adjustment_mean": (
+            (output.predicted_action_uncertainties * output.action_risk_aversion.unsqueeze(-1)).mean()
+            if output.predicted_action_uncertainties is not None and output.action_risk_aversion is not None
+            else language_loss.new_zeros(())
+        ),
         "temporal_order_loss": temporal_order_loss,
         "next_state_prediction_loss": next_state_loss,
         "video_difficulty_weight_mean": video_difficulty_weight_mean,
