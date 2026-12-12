@@ -120,7 +120,7 @@ def test_request_payload_is_bounded_and_json_only():
 def test_job_migration_adds_rls_claim_index_and_append_only_history():
     from pathlib import Path
     sql = Path("migrations/postgres/0003_generation_job_queue.sql").read_text()
-    assert "FOR UPDATE SKIP LOCKED" in Path("src/core24k/jobs/postgres.py").read_text()
+    postgres = Path("src/core24k/jobs/postgres.py").read_text()\n    assert "ORDER BY available_at, created_at LIMIT 1 FOR UPDATE SKIP LOCKED" in postgres\n    assert "FOR UPDATE SKIP LOCKED" in postgres
     assert "ENABLE ROW LEVEL SECURITY" in sql
     assert "FORCE ROW LEVEL SECURITY" in sql
     assert "core_generation_jobs_claim_idx" in sql

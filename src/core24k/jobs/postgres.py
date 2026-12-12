@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from typing import Any, Callable, ContextManager
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from core24k.auth.session import PrincipalContext, require_same_tenant
 from core24k.jobs.engine import (
@@ -164,7 +164,7 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                     cursor.execute(
                         f"""SELECT {_COLUMNS} FROM core_generation_jobs
                         WHERE status = 'queued' AND cancel_requested = FALSE AND available_at <= %s
-                        ORDER BY available_at, created_at FOR UPDATE SKIP LOCKED LIMIT 1""",
+                        ORDER BY available_at, created_at LIMIT 1 FOR UPDATE SKIP LOCKED""",
                         (_dt(now),),
                     )
                     row = cursor.fetchone()
