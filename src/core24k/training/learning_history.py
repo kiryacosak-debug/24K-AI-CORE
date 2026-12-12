@@ -117,6 +117,113 @@ def make_learning_cycle_record(
     )
 
 
+
+@dataclass(frozen=True)
+class BenchmarkLearningTrend:
+    """Comparable candidate outcomes measured against one fixed benchmark."""
+    benchmark_sha256: str
+    cycles: int
+    improved_cycles: int
+    regressed_cycles: int
+    latest_cycle_id: str
+    latest_candidate_version: str
+    latest_status: str
+    best_candidate_version: str
+    best_action_accuracy: float
+    best_value_mae: float
+
+
+@dataclass(frozen=True)
+class LearningHistoryAnalysis:
+    """Read-only summary derived from the append-only cycle ledger."""
+    total_cycles: int
+    registered_cycles: int
+    rejected_cycles: int
+    improved_cycles: int
+    regressed_cycles: int
+    benchmark_trends: tuple[BenchmarkLearningTrend, ...]
+    latest_cycle_id: str | None
+    latest_status: str | None
+
+
+def analyze_learning_history(
+    records: tuple[LearningCycleRecord, ...] | list[LearningCycleRecord],
+    *, benchmark_sha256: str | None = None, tolerance: float = 1e-9,
+) -> LearningHistoryAnalysis:
+    """Compare outcomes only within identical benchmark fingerprints."""
+    import math
+    if not isinstance(records, (tuple, list)):
+        raise TypeError("records must be a tuple or list of LearningCycleRecord")
+    if (not isinstance(tolerance, (int, float)) or isinstance(tolerance, bool)
+            or not math.isfinite(float(tolerance)) or tolerance < 0):
+        raise ValueError("tolerance must be a finite non-negative number")
+    if benchmark_sha256 is not None and (
+        not isinstance(benchmark_sha256, str) or not _HEX.fullmatch(benchmark_sha256)
+    ):
+        raise ValueError("benchmark_sha256 must be a SHA-256 digest")
+    if any(not isinstance(item, LearningCycleRecord) for item in records):
+        raise TypeError("history contains an invalid learning cycle record")
+    ordered = tuple(sorted(records, key=lambda item: (item.created_at, item.cycle_id)))
+    if benchmark_sha256 is not None:
+        ordered = tuple(item for item in ordered if item.benchmark_sha256 == benchmark_sha256)
+
+    grouped: dict[str, list[LearningCycleRecord]] = {}
+    for record in ordered:
+        grouped.setdefault(record.benchmark_sha256, []).append(record)
+
+    trends = []
+    improved_total = regressed_total = 0
+    for fingerprint, cycles in sorted(grouped.items()):
+        improved = regressed = 0
+        candidates = []
+        for record in cycles:
+            try:
+                base_accuracy = float(record.baseline_metrics["action_accuracy"])
+                candidate_accuracy = float(record.candidate_metrics["action_accuracy"])
+                base_mae = float(record.baseline_metrics["value_mae"])
+                candidate_mae = float(record.candidate_metrics["value_mae"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError("learning history contains incomplete evaluation metrics") from exc
+            values = (base_accuracy, candidate_accuracy, base_mae, candidate_mae)
+            if not all(math.isfinite(value) for value in values):
+                raise ValueError("learning history contains non-finite evaluation metrics")
+            accuracy_delta = candidate_accuracy - base_accuracy
+            mae_delta = candidate_mae - base_mae
+            if accuracy_delta > tolerance or mae_delta < -tolerance:
+                improved += 1
+            if accuracy_delta < -tolerance or mae_delta > tolerance:
+                regressed += 1
+            if record.status == "candidate_registered":
+                candidates.append((candidate_accuracy, candidate_mae, record.candidate_version))
+        latest = cycles[-1]
+        if candidates:
+            best_accuracy, best_mae, best_version = sorted(
+                candidates, key=lambda row: (-row[0], row[1], row[2])
+            )[0]
+        else:
+            best_accuracy, best_mae, best_version = 0.0, 0.0, ""
+        improved_total += improved
+        regressed_total += regressed
+        trends.append(BenchmarkLearningTrend(
+            benchmark_sha256=fingerprint, cycles=len(cycles),
+            improved_cycles=improved, regressed_cycles=regressed,
+            latest_cycle_id=latest.cycle_id,
+            latest_candidate_version=latest.candidate_version,
+            latest_status=latest.status,
+            best_candidate_version=best_version,
+            best_action_accuracy=best_accuracy, best_value_mae=best_mae,
+        ))
+    return LearningHistoryAnalysis(
+        total_cycles=len(ordered),
+        registered_cycles=sum(item.status == "candidate_registered" for item in ordered),
+        rejected_cycles=sum(item.status == "candidate_rejected" for item in ordered),
+        improved_cycles=improved_total, regressed_cycles=regressed_total,
+        benchmark_trends=tuple(trends),
+        latest_cycle_id=ordered[-1].cycle_id if ordered else None,
+        latest_status=ordered[-1].status if ordered else None,
+    )
+
+
 class InMemoryLearningCycleLedger:
     """Thread-safe test adapter; production deployments use PostgreSQL."""
     def __init__(self) -> None:

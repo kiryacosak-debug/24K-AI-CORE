@@ -23,7 +23,8 @@ from core24k.training.controlled_learning import (
     ControlledLearningConfig, ControlledLearningResult, learn_and_promote,
 )
 from core24k.training.learning_history import (
-    LearningCycleLedger, LearningCycleRecord, make_learning_cycle_record,
+    LearningCycleLedger, LearningCycleRecord, LearningHistoryAnalysis,
+    analyze_learning_history, examples_fingerprint, make_learning_cycle_record,
 )
 from core24k.training.promotion import PromotionPolicy
 
@@ -35,6 +36,7 @@ class PersistentLearningCycleResult:
     training: ControlledLearningResult
     registered_version: CognitiveModelVersion | None
     cycle_record: LearningCycleRecord | None = None
+    history_analysis: LearningHistoryAnalysis | None = None
 
 
 def train_from_persistent_experiences(
@@ -82,8 +84,11 @@ def train_from_persistent_experiences(
         or any(not isinstance(value, str) or not value for value in training_example_ids)
     ):
         raise ValueError("training_example_ids must be a non-empty frozenset of IDs")
-    if cycle_ledger is not None and not callable(getattr(cycle_ledger, "append", None)):
-        raise TypeError("cycle_ledger must provide append(record, context=...)")
+    if cycle_ledger is not None and (
+        not callable(getattr(cycle_ledger, "append", None))
+        or not callable(getattr(cycle_ledger, "list", None))
+    ):
+        raise TypeError("cycle_ledger must provide append(record, context=...) and list(context=..., model_id=...)")
 
     count = store.count(context=context)
     corpus = store.load(context=context)
@@ -122,11 +127,19 @@ def train_from_persistent_experiences(
             registered_artifact_ref=(
                 registered.artifact_ref if registered is not None else None
             ),
+            benchmark_sha256=examples_fingerprint(splits["test"]),
         )
         cycle_ledger.append(cycle_record, context=context)
+        history_analysis = analyze_learning_history(
+            cycle_ledger.list(context=context, model_id=model_id),
+            benchmark_sha256=cycle_record.benchmark_sha256,
+        )
+
+    else:
+        history_analysis = None
 
     return PersistentLearningCycleResult(
         experience_count=count, split_counts=split_counts,
         training=training, registered_version=registered,
-        cycle_record=cycle_record,
+        cycle_record=cycle_record, history_analysis=history_analysis,
     )
