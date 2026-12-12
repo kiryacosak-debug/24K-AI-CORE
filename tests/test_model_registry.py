@@ -1,6 +1,6 @@
 import hashlib
 import pytest
-from core24k.contracts import ComponentLicense, GenerationRequest, GenerationResult, ModelInfo, Modality, TaskType
+from core24k.contracts import ComponentLicense, EngineCapabilities, GenerationRequest, GenerationResult, ModelInfo, Modality, TaskType
 from core24k.factory.manifest import ModelManifest
 from core24k.registry.models import VerifiedModelRegistry
 
@@ -9,8 +9,11 @@ class Engine:
     @property
     def info(self):
         return ModelInfo("demo","1",(TaskType.TEXT_TO_IMAGE,),Modality.IMAGE,LICENSE,LICENSE,enabled=True)
+    @property
+    def capabilities(self):
+        return EngineCapabilities("test-image-engine", Modality.IMAGE, (TaskType.TEXT_TO_IMAGE,))
     def supports(self,task):
-        return task is TaskType.TEXT_TO_IMAGE
+        return task in self.capabilities.tasks
     def generate(self,request):
         return GenerationResult("r","demo","ok")
 
@@ -48,3 +51,33 @@ def test_disabled_model_cannot_resolve(tmp_path):
     registry.register(manifest(checkpoint),checkpoint,Engine(),enabled=False)
     with pytest.raises(PermissionError):
         registry.resolve("demo",TaskType.TEXT_TO_IMAGE)
+
+
+def test_registry_rejects_manifest_claim_not_attested_by_engine(tmp_path):
+    checkpoint=tmp_path/"model.bin"
+    checkpoint.write_bytes(b"approved weights")
+    class OverclaimingEngine(Engine):
+        @property
+        def capabilities(self):
+            return EngineCapabilities("test-image-engine", Modality.IMAGE, (TaskType.TEXT_TO_IMAGE,))
+        @property
+        def info(self):
+            return ModelInfo("demo","1",(TaskType.TEXT_TO_IMAGE,TaskType.IMAGE_EDIT),Modality.IMAGE,LICENSE,LICENSE,enabled=True)
+        def supports(self,task):
+            return task in self.capabilities.tasks
+    overclaim_manifest=ModelManifest("demo","1",(TaskType.TEXT_TO_IMAGE,TaskType.IMAGE_EDIT),LICENSE,LICENSE,checkpoint_sha256=hashlib.sha256(b"approved weights").hexdigest())
+    with pytest.raises(ValueError, match="capability tasks"):
+        VerifiedModelRegistry().register(overclaim_manifest,checkpoint,OverclaimingEngine())
+
+
+def test_registry_rejects_engine_without_capability_report(tmp_path):
+    checkpoint=tmp_path/"model.bin"
+    checkpoint.write_bytes(b"approved weights")
+    engine=Engine()
+    delattr(engine, "capabilities") if hasattr(engine, "capabilities") else None
+    class LegacyEngine:
+        info=engine.info
+        def supports(self,task): return engine.supports(task)
+        def generate(self,request): return engine.generate(request)
+    with pytest.raises(TypeError, match="EngineCapabilities"):
+        VerifiedModelRegistry().register(manifest(checkpoint),checkpoint,LegacyEngine())

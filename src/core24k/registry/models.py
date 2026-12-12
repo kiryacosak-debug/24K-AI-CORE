@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
 from typing import Any
-from core24k.contracts import Engine, TaskType
+from core24k.contracts import Engine, EngineCapabilities, TaskType
 from core24k.factory.manifest import ModelManifest
 from core24k.pipeline.compatibility import PipelineCompatibilitySpec, validate_image_stack
 from .checkpoints import CheckpointLoadReport, VerifiedCheckpointLoader
@@ -76,6 +76,13 @@ class VerifiedModelRegistry:
         if actual.lower() != manifest.checkpoint_sha256.lower():
             raise PermissionError("checkpoint checksum does not match approved manifest")
         info = engine.info
+        capabilities = getattr(engine, "capabilities", None)
+        if not isinstance(capabilities, EngineCapabilities):
+            raise TypeError("engine must expose an explicit EngineCapabilities report")
+        if capabilities.modality is not info.modality:
+            raise ValueError("engine capability modality does not match model info")
+        if set(capabilities.tasks) != set(info.tasks):
+            raise ValueError("engine capability tasks do not match model info")
         if info.model_id != manifest.model_id or info.version != manifest.version:
             raise ValueError("engine identity does not match model manifest")
         if set(info.tasks) != set(manifest.tasks):

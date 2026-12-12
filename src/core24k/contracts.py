@@ -19,6 +19,20 @@ class Modality(str, Enum):
 
 
 @dataclass(frozen=True)
+class EngineCapabilities:
+    """Implementation-level capability declaration, separate from model manifests."""
+    implementation_id: str
+    modality: Modality
+    tasks: tuple[TaskType, ...]
+
+    def __post_init__(self) -> None:
+        if not self.implementation_id.strip():
+            raise ValueError("implementation_id is required")
+        if not self.tasks or len(set(self.tasks)) != len(self.tasks):
+            raise ValueError("capabilities require unique supported tasks")
+
+
+@dataclass(frozen=True)
 class ResourceRequirements:
     minimum_vram_mb: int = 0
     minimum_ram_mb: int = 0
@@ -119,6 +133,8 @@ class GenerationResult:
 class Engine(Protocol):
     @property
     def info(self) -> ModelInfo: ...
+    @property
+    def capabilities(self) -> EngineCapabilities: ...
     def supports(self, task: TaskType) -> bool: ...
     def generate(self, request: GenerationRequest) -> GenerationResult: ...
 

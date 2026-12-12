@@ -6,7 +6,7 @@ already-loaded pipelines, authorized reference resolvers and private asset sinks
 from __future__ import annotations
 import re
 from typing import Any, Callable, Mapping, Protocol
-from core24k.contracts import Engine, GenerationRequest, GenerationResult, ModelInfo, TaskType
+from core24k.contracts import Engine, EngineCapabilities, GenerationRequest, GenerationResult, ModelInfo, Modality, TaskType
 
 class ImageAssetSink(Protocol):
     def store_generated_image(self, image: Any, request: GenerationRequest, model_id: str) -> str: ...
@@ -48,8 +48,12 @@ class FlowDiTImageEngine:
     def info(self) -> ModelInfo:
         return self._info
 
+    @property
+    def capabilities(self) -> EngineCapabilities:
+        return EngineCapabilities("24k-flow-dit-image", Modality.IMAGE, tuple(self._info.tasks))
+
     def supports(self, task: TaskType) -> bool:
-        return task in self._info.tasks
+        return task in self.capabilities.tasks
 
     def generate(self, request: GenerationRequest) -> GenerationResult:
         request.validate()
@@ -238,8 +242,12 @@ class PipelineVideoEngine:
     def info(self) -> ModelInfo:
         return self._info
 
+    @property
+    def capabilities(self) -> EngineCapabilities:
+        return EngineCapabilities("pipeline-video", Modality.VIDEO, tuple(self._info.tasks))
+
     def supports(self, task: TaskType) -> bool:
-        return task in self._info.tasks
+        return task in self.capabilities.tasks
 
     def generate(self, request: GenerationRequest) -> GenerationResult:
         request.validate()
