@@ -389,6 +389,21 @@ def train_from_verified_feedback(*, ledger, feedback_records, **training_argumen
         raise TypeError("authenticated PrincipalContext is required")
     if not isinstance(config, ControlledLearningConfig):
         raise TypeError("config must be ControlledLearningConfig")
+    active_model = training_arguments.get("active_model")
+    ontology = training_arguments.get("ontology")
+    device = training_arguments.get("device")
+    model_id = training_arguments.get("model_id")
+    candidate_version = training_arguments.get("candidate_version")
+    if not isinstance(active_model, NativeCognitiveCore):
+        raise TypeError("active_model must be a NativeCognitiveCore")
+    if not isinstance(ontology, ActionOntology):
+        raise TypeError("ontology must be an ActionOntology")
+    if not isinstance(device, torch.device):
+        raise TypeError("device must be a torch.device")
+    if not isinstance(model_id, str) or not model_id.strip():
+        raise ValueError("model_id must be non-empty")
+    if not isinstance(candidate_version, str) or not candidate_version.strip():
+        raise ValueError("candidate_version must be non-empty")
 
     # Validate the full prospective corpus before committing any new labels.
     existing = store.load(context=context)
@@ -420,6 +435,10 @@ def train_from_verified_feedback(*, ledger, feedback_records, **training_argumen
         if not isinstance(item.experience_text, str) or not item.experience_text.strip():
             raise ValueError("experience_text must be non-empty")
         assessment = ledger.assess(item.prediction_id)
+        if assessment.prediction.strategy_id not in ontology.action_ids:
+            raise ValueError(
+                f"feedback strategy {assessment.prediction.strategy_id!r} is absent from the action ontology"
+            )
         outcome = assessment.outcome
         if outcome is None or not outcome.verified:
             raise PermissionError("only verified feedback can enter the training corpus")
