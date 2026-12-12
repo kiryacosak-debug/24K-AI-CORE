@@ -153,3 +153,26 @@ def test_replanning_rejects_unverified_execution_state():
         cycle.replan_after_observation(
             observation, known_goals=(done,), actions=(),
         )
+
+
+def test_cycle_compares_multiple_routes_from_evidence_grounded_state():
+    cycle = CognitiveCycle()
+    ready = Proposition("task", "state", "ready")
+    done = Proposition("task", "state", "done")
+    cycle.beliefs.add(
+        Evidence("ready-proof", ready, "verified-input", 0.96, NOW, True, "signed")
+    )
+    routes = cycle.compare_plans(
+        known_propositions=(ready, done), goals=(done,),
+        actions=(
+            ActionOperator("direct", frozenset({proposition_fact(ready)}),
+                           frozenset({proposition_fact(done)}), cost=4),
+            ActionOperator("safe", frozenset({proposition_fact(ready)}),
+                           frozenset({proposition_fact(done)}), cost=2),
+        ),
+        max_plans=2,
+    )
+    assert len(routes) == 2
+    assert routes[0].plan.actions == ("safe",)
+    assert routes[1].plan.actions == ("direct",)
+    assert all(route.projection.included == (ready,) for route in routes)
