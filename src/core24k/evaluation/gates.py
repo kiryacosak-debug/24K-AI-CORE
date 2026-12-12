@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .body_pose import BodyPoseReport
+from .microdetail import MicroDetailReport
 from core24k.pose.hand import HandPoseReport
 
 @dataclass(frozen=True)
@@ -15,7 +16,7 @@ def hard_quality_gate(*, identity_score: float, anatomy_passed: bool,
                       prompt_score: float, identity_floor: float = .72,
                       prompt_floor: float = .45,
                       body_pose: BodyPoseReport | None = None,
-                      hand_reports: tuple[HandPoseReport, ...] | None = None) -> GateResult:
+                      hand_reports: tuple[HandPoseReport, ...] | None = None,\n                      microdetail_reports: tuple[MicroDetailReport, ...] | None = None) -> GateResult:
     if not 0 <= identity_score <= 1 or not 0 <= prompt_score <= 1:
         raise ValueError("scores must be in [0, 1]")
     failures: list[str] = []
