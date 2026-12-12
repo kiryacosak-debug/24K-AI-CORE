@@ -1,4 +1,4 @@
-"""Composition layer joining episodes, concepts, relations, and evidence."""
+"""Composition layer joining episodes, concepts, evidence, and retrieved memory."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,6 +8,10 @@ from core24k.cognition.beliefs import (
     BeliefAssessment, BeliefLedger, BeliefStatus, Evidence, Proposition,
 )
 from .episodic import Episode, EpisodicMemory
+from .retrieval import (
+    ErrorObservation, ErrorPattern, MemoryRecord, ProvenanceMemory,
+    RepeatedErrorTracker, RetrievalHit,
+)
 from .semantic import Concept, SemanticMemory, SemanticRelation
 
 if TYPE_CHECKING:
@@ -22,6 +26,7 @@ class CognitiveContext:
     relations: tuple[SemanticRelation, ...]
     episodes: tuple[Episode, ...]
     evidence: tuple[Evidence, ...]
+    retrieved_memories: tuple[RetrievalHit, ...] = ()
 
 
 class CognitiveMemory:
@@ -33,10 +38,14 @@ class CognitiveMemory:
         episodic: EpisodicMemory | None = None,
         semantic: SemanticMemory | None = None,
         beliefs: BeliefLedger | None = None,
+        provenance: ProvenanceMemory | None = None,
+        error_tracker: RepeatedErrorTracker | None = None,
     ) -> None:
         self.episodic = episodic if episodic is not None else EpisodicMemory()
         self.semantic = semantic if semantic is not None else SemanticMemory()
         self.beliefs = beliefs if beliefs is not None else BeliefLedger()
+        self.provenance = provenance if provenance is not None else ProvenanceMemory()
+        self.error_tracker = error_tracker if error_tracker is not None else RepeatedErrorTracker()
 
     def record_episode(self, episode: Episode) -> None:
         self.episodic.add(episode)
@@ -46,6 +55,30 @@ class CognitiveMemory:
 
     def add_evidence(self, evidence: Evidence) -> None:
         self.beliefs.add(evidence)
+
+    def remember(self, record: MemoryRecord) -> None:
+        """Store an explicitly sourced, rights-verified memory record."""
+        self.provenance.add(record)
+
+    def retrieve(
+        self, query: str, *, tenant_id: str, limit: int = 5,
+        memory_types: tuple[str, ...] | None = None,
+    ) -> tuple[RetrievalHit, ...]:
+        """Retrieve relevant memories only inside the caller-supplied tenant."""
+        return self.provenance.retrieve(
+            query, tenant_id=tenant_id, limit=limit, memory_types=memory_types,
+            require_verified=True,
+        )
+
+    def record_error(self, observation: ErrorObservation) -> None:
+        self.error_tracker.record(observation)
+
+    def repeated_errors(
+        self, *, tenant_id: str, minimum_occurrences: int = 2,
+    ) -> tuple[ErrorPattern, ...]:
+        return self.error_tracker.patterns(
+            tenant_id=tenant_id, minimum_occurrences=minimum_occurrences,
+        )
 
     def add_relation(self, relation: SemanticRelation) -> None:
         if relation.evidence_id is not None:
@@ -65,13 +98,7 @@ class CognitiveMemory:
         object_concept_id: str,
         evidence_id: str,
     ) -> SemanticRelation:
-        """Explicitly accept a supported proposal against matching belief evidence.
-
-        This operation is never called by induction itself. It requires a
-        separate caller decision, exact concept-label alignment, and a
-        non-contested belief assessment in the ledger. Context is retained on
-        the resulting semantic edge.
-        """
+        """Accept a supported proposal only after explicit evidence validation."""
         from core24k.learning.induction import RelationProposal
 
         if not isinstance(proposal, RelationProposal):
@@ -97,19 +124,17 @@ class CognitiveMemory:
             raise ValueError("evidence_id must identify supporting evidence for this proposition")
 
         relation = SemanticRelation(
-            assertion_id=assertion_id,
-            subject_id=subject_concept_id,
-            predicate=proposal.predicate,
-            object_id=object_concept_id,
-            source=selected.source,
-            evidence_id=selected.evidence_id,
-            polarity=proposal.polarity,
-            context_ref=proposal.context_ref,
+            assertion_id=assertion_id, subject_id=subject_concept_id,
+            predicate=proposal.predicate, object_id=object_concept_id,
+            source=selected.source, evidence_id=selected.evidence_id,
+            polarity=proposal.polarity, context_ref=proposal.context_ref,
         )
         self.add_relation(relation)
         return relation
 
-    def context_for(self, concept_id: str) -> CognitiveContext:
+    def context_for(
+        self, concept_id: str, *, tenant_id: str | None = None, limit: int = 5,
+    ) -> CognitiveContext:
         concept = self.semantic.concept(concept_id)
         if concept is None:
             raise KeyError(f"unknown concept_id: {concept_id}")
@@ -121,7 +146,8 @@ class CognitiveMemory:
         episodes = self.episodic.query(subject=concept_id)
         if not episodes:
             episodes = self.episodic.query(subject=concept.label)
-        return CognitiveContext(concept, relations, episodes, evidence)
+        memories = self.retrieve(concept.label, tenant_id=tenant_id, limit=limit) if tenant_id else ()
+        return CognitiveContext(concept, relations, episodes, evidence, memories)
 
     def assess_relation_evidence(self, relation: SemanticRelation) -> BeliefAssessment | None:
         """Return the ledger assessment for evidence linked to a relation."""
