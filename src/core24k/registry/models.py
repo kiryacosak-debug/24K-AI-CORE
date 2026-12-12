@@ -1,7 +1,7 @@
 """Fail-closed registry for explicitly installed model artifacts.
 
-No downloads, model loading, or license assumptions occur here. The deployment
-operator supplies an already-loaded engine and a local checkpoint path.
+No downloads or license assumptions occur here. Production deployments supply
+reviewed manifests, local artifacts, and already-constructed engine adapters.
 """
 from __future__ import annotations
 import hashlib
@@ -9,8 +9,11 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
+from typing import Any
 from core24k.contracts import Engine, TaskType
 from core24k.factory.manifest import ModelManifest
+from core24k.pipeline.compatibility import PipelineCompatibilitySpec, validate_image_stack
+from .checkpoints import CheckpointLoadReport, VerifiedCheckpointLoader
 
 def sha256_file(path: str | Path, *, chunk_size: int = 1024 * 1024) -> str:
     if chunk_size < 4096:
@@ -59,6 +62,37 @@ class VerifiedModelRegistry:
                 raise ValueError("model id is already registered")
             self._models[manifest.model_id] = record
         return record
+
+    def register_loaded_flow_dit(
+        self,
+        manifest: ModelManifest,
+        checkpoint_path: str | Path,
+        engine: Engine,
+        *,
+        model: Any,
+        autoencoder: Any,
+        text_encoder: Any,
+        compatibility: PipelineCompatibilitySpec,
+        loader: VerifiedCheckpointLoader | None = None,
+        enabled: bool = True,
+    ) -> tuple[RegisteredModel, CheckpointLoadReport]:
+        """Load, verify the complete image stack, then expose its engine.
+
+        Registration happens only after the checkpoint loader and full
+        pipeline compatibility gate both succeed.
+        """
+        if compatibility.model_id != manifest.model_id:
+            raise ValueError("compatibility model identity does not match manifest")
+        if compatibility.model_version != manifest.version:
+            raise ValueError("compatibility model version does not match manifest")
+        if compatibility.checkpoint_sha256.lower() != manifest.checkpoint_sha256.lower():
+            raise ValueError("compatibility checksum does not match manifest")
+        report = (loader or VerifiedCheckpointLoader()).load_flow_dit(
+            checkpoint_path, model=model, manifest=manifest
+        )
+        validate_image_stack(model, autoencoder, text_encoder, compatibility)
+        record = self.register(manifest, checkpoint_path, engine, enabled=enabled)
+        return record, report
 
     def get(self, model_id: str) -> RegisteredModel:
         with self._lock:
