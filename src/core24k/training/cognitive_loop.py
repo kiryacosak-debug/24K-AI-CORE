@@ -102,7 +102,11 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
               "action_outcome_uncertainty_loss": 0.0,
               "action_utility_alignment_loss": 0.0,
               "action_confidence_calibration_loss": 0.0,
-              "action_outcome_advantage_mean": 0.0}
+              "action_outcome_advantage_mean": 0.0,
+              "action_risk_aversion_mean": 0.0,
+              "action_outcome_risk_adjustment_mean": 0.0,
+              "decision_confidence_mean": 0.0,
+              "decision_defer_rate": 0.0}
     count = 0
     for batch in batches:
         metrics = train_cognitive_step(
@@ -153,8 +157,13 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
               "action_outcome_policy_loss": 0.0,
               "action_outcome_baseline_loss": 0.0,
               "action_outcome_uncertainty_loss": 0.0,
+              "action_utility_alignment_loss": 0.0,
+              "action_confidence_calibration_loss": 0.0,
+              "action_outcome_advantage_mean": 0.0,
               "action_risk_aversion_mean": 0.0,
-              "action_outcome_risk_adjustment_mean": 0.0}
+              "action_outcome_risk_adjustment_mean": 0.0,
+              "decision_confidence_mean": 0.0,
+              "decision_defer_rate": 0.0}
     count = 0
     try:
         for batch in batches:
