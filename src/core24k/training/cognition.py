@@ -90,7 +90,9 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
             torch.zeros(reverse_pairs.shape[:2], dtype=torch.long, device=frames.device),
         ), dim=0)
         temporal_logits = model.video_encoder.temporal_order_head(pair_features)
-        predicted_next = model.video_encoder.next_state_head(frames[:, :-1])
+        predicted_next = output.predicted_video_next_states
+        if predicted_next is None:
+            raise RuntimeError("video transition predictor is missing from cognitive output")
         next_state_loss = F.smooth_l1_loss(predicted_next, frames[:, 1:].detach())
         temporal_order_loss = F.cross_entropy(
             temporal_logits.reshape(-1, 2), pair_labels.reshape(-1),
