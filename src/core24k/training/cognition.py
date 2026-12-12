@@ -281,6 +281,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         + cross_modal_alignment_weight * cross_modal_alignment_loss
         + memory_retrieval_weight * memory_retrieval_loss
         + semantic_relation_weight * semantic_relation_loss
+        + semantic_event_transition_weight * semantic_event_transition_loss_value
     )
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
@@ -288,6 +289,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         "cross_modal_alignment_loss": cross_modal_alignment_loss,
         "memory_retrieval_loss": memory_retrieval_loss,
         "semantic_relation_loss": semantic_relation_loss,
+        "semantic_event_transition_loss": semantic_event_transition_loss_value,
         "temporal_order_loss": temporal_order_loss,
         "next_state_prediction_loss": next_state_loss,
         "video_difficulty_weight_mean": video_difficulty_weight_mean,
@@ -318,6 +320,7 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
         cross_modal_alignment_weight=cross_modal_alignment_weight,
         memory_retrieval_weight=memory_retrieval_weight,
         semantic_relation_weight=semantic_relation_weight,
+        semantic_event_transition_weight=semantic_event_transition_weight,
     )
     metrics["loss"].backward()
     nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
