@@ -152,6 +152,21 @@ def test_postgres_store_is_shared_and_tenant_scoped():
     assert store.count(context=make_context("tenant-b")) == 0
 
 
+def test_postgres_store_round_trips_observed_action_outcome():
+    database = FakeDatabase()
+    store = PostgresCognitiveExperienceStore(database.connect)
+    context = make_context()
+    original = CognitiveTrainingExample(
+        example_id="pg-outcome", group_id="group-pg", text="Observed action result.",
+        action_id="inspect", value_target=0.7, source="owned-source",
+        license_id="license:owned", rights_verified=True,
+        observed_action_outcome_value=-0.25,
+    )
+    store.append(original, context=context)
+    loaded = store.load(context=context)
+    assert loaded.examples() == (original,)
+
+
 def test_postgres_store_rejects_canonical_duplicates():
     database = FakeDatabase()
     store = PostgresCognitiveExperienceStore(database.connect)
