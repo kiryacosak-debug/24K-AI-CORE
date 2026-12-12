@@ -75,6 +75,23 @@ class CognitiveCycle:
             raise RuntimeError("durable associative memory is not configured")
         return self.associative_memory.retrieve(query, context=context, limit=limit)
 
+    def accept_experience(self, *, model: Any, context: Any, **experience: Any):
+        """Encode and consolidate an accepted text/multimodal experience natively."""
+        if self.associative_memory is None:
+            raise RuntimeError("durable associative memory is not configured")
+        return self.associative_memory.accept_experience(model=model, context=context, **experience)
+
+    def memory_model_inputs_for_context(self, *, model: Any, context: Any, input_ids: Any,
+                                        attention_mask: Any = None, visual_inputs: Any = None,
+                                        limit: int = 8):
+        """Encode the current context natively, then retrieve matching tenant memories."""
+        if self.associative_memory is None:
+            raise RuntimeError("durable associative memory is not configured")
+        keys, _ = model.encode_memory_experience(input_ids, attention_mask, visual_inputs)
+        if keys.shape[0] != 1:
+            raise ValueError("memory retrieval currently requires exactly one context")
+        return self.associative_memory.model_inputs(keys[0], context=context, limit=limit)
+
     def memory_model_inputs(self, query: Any, *, context: Any, limit: int = 8):
         """Build memory_keys/values/mask for NativeCognitiveCore.forward."""
         if self.associative_memory is None:

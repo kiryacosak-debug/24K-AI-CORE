@@ -69,6 +69,58 @@ class PersistentAssociativeMemory:
         return ConsolidationResult(ConsolidationAction.DEFERRED, score, None,
                                    "verified experience did not meet durable retention threshold")
 
+
+    def accept_experience(
+        self, *, model: Any, context: PrincipalContext, entry_id: str,
+        input_ids: Tensor, source: str, license_id: str, rights_verified: bool,
+        salience: float, confidence: float, support_count: int,
+        occurred_at: datetime, attention_mask: Tensor | None = None,
+        visual_inputs: Any = None, protected: bool = False,
+    ) -> ConsolidationResult:
+        """Encode an accepted experience with native 24K weights and consolidate it."""
+        if rights_verified is not True:
+            raise PermissionError("accepted experience requires verified usage rights")
+        encoder = getattr(model, "encode_memory_experience", None)
+        if not callable(encoder):
+            raise TypeError("model must expose native encode_memory_experience")
+        if getattr(model, "width", None) != self.width:
+            raise ValueError("model width does not match persistent memory width")
+        tenant_id = context.tenant.tenant_id
+        require_same_tenant(tenant_id, context)
+        was_training = bool(model.training)
+        try:
+            model.eval()
+            keys, values = encoder(input_ids, attention_mask, visual_inputs)
+        finally:
+            model.train(was_training)
+        if keys.ndim != 2 or values.shape != keys.shape or keys.shape[0] != 1:
+            raise ValueError("accepted experience encoding must produce exactly one key/value pair")
+        candidate = MemoryCandidate(
+            entry_id=entry_id, tenant_id=tenant_id, key=keys[0].detach().cpu(),
+            value=values[0].detach().cpu(), source=source, license_id=license_id,
+            rights_verified=True, salience=salience, confidence=confidence,
+            support_count=support_count, occurred_at=occurred_at, protected=protected,
+        )
+        return self.consolidate(candidate, context=context)
+
+    def retrieve_for_experience(
+        self, model: Any, input_ids: Tensor, *, context: PrincipalContext,
+        attention_mask: Tensor | None = None, visual_inputs: Any = None, limit: int = 8,
+    ) -> NeuralMemoryBatch:
+        """Encode current text/visual context and retrieve matching durable memories."""
+        encoder = getattr(model, "encode_memory_experience", None)
+        if not callable(encoder) or getattr(model, "width", None) != self.width:
+            raise TypeError("model must be a width-compatible native cognitive core")
+        was_training = bool(model.training)
+        try:
+            model.eval()
+            keys, _ = encoder(input_ids, attention_mask, visual_inputs)
+        finally:
+            model.train(was_training)
+        if keys.ndim != 2 or keys.shape[0] != 1:
+            raise ValueError("memory retrieval currently requires exactly one context")
+        return self.retrieve(keys[0].detach().cpu(), context=context, limit=limit)
+
     def retrieve(self, query: Tensor, *, context: PrincipalContext, limit: int = 8) -> NeuralMemoryBatch:
         if not isinstance(query, Tensor) or query.ndim != 1 or query.numel() != self.width:
             raise ValueError("query must be a vector matching persistent memory width")

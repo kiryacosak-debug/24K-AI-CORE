@@ -21,11 +21,20 @@ class NeuralAssociativeReader(nn.Module):
     """Differentiable content-addressed read over externally supplied memory slots."""
     def __init__(self, width: int) -> None:
         super().__init__()
+        self.experience_key = nn.Linear(width, width, bias=False)
+        self.experience_value = nn.Linear(width, width, bias=False)
         self.query = nn.Linear(width, width, bias=False)
         self.key = nn.Linear(width, width, bias=False)
         self.value = nn.Linear(width, width, bias=False)
         self.gate = nn.Linear(width * 2, width)
         self.norm = nn.LayerNorm(width)
+
+    def encode_experience(self, pooled_state: Tensor) -> tuple[Tensor, Tensor]:
+        if pooled_state.ndim != 2 or pooled_state.shape[-1] != self.experience_key.in_features:
+            raise ValueError("pooled experience state must have shape [batch, model_width]")
+        if not bool(torch.isfinite(pooled_state).all()):
+            raise ValueError("pooled experience state must be finite")
+        return self.experience_key(pooled_state), self.experience_value(pooled_state)
 
     def forward(self, query_state: Tensor, keys: Tensor, values: Tensor,
                 mask: Tensor | None = None) -> tuple[Tensor, Tensor]:
@@ -61,7 +70,7 @@ class NeuralAssociativeReader(nn.Module):
 class NativeCognitiveCore(nn.Module):
     """Causal sequence model with language, value, action, visual and memory paths."""
     architecture_id = "24k-native-cognitive-transformer"
-    architecture_revision = "5"
+    architecture_revision = "6"
 
     def __init__(
         self, *, vocab_size: int, width: int = 256, depth: int = 6,
@@ -119,6 +128,66 @@ class NativeCognitiveCore(nn.Module):
         self.action_head = nn.Linear(width, num_actions)
         self.visual_alignment_head = nn.Linear(width, width, bias=False)
         self.text_alignment_head = nn.Linear(width, width, bias=False)
+
+
+    @torch.no_grad()
+    def encode_memory_experience(
+        self, input_ids: Tensor, attention_mask: Tensor | None = None,
+        visual_inputs: Mapping[str, Tensor] | None = None,
+    ) -> tuple[Tensor, Tensor]:
+        """Encode one or more accepted experiences into native memory key/value vectors.
+
+        Uses this model's current token, visual and transformer weights. No external
+        embedding service or pretrained encoder is called.
+        """
+        if not isinstance(input_ids, Tensor) or input_ids.ndim != 2 or input_ids.shape[1] == 0:
+            raise ValueError("input_ids must have shape [batch, non-empty sequence]")
+        if input_ids.dtype not in (torch.int32, torch.int64):
+            raise ValueError("input_ids must use an integer token dtype")
+        batch_size, text_length = input_ids.shape
+        valid = torch.ones_like(input_ids, dtype=torch.bool) if attention_mask is None else attention_mask.to(
+            device=input_ids.device, dtype=torch.bool
+        )
+        if attention_mask is not None and attention_mask.shape != input_ids.shape:
+            raise ValueError("attention_mask must match input_ids shape")
+        if not bool(valid.any(dim=1).all()):
+            raise ValueError("each experience must contain at least one valid token")
+        visual_tokens: list[Tensor] = []
+        visual_masks: list[Tensor] = []
+        if visual_inputs:
+            if self.visual_tokenizer is None:
+                raise ValueError("visual inputs supplied but no visual branches are configured")
+            contexts, masks = self.visual_tokenizer(visual_inputs)
+            for name, tokens in contexts.items():
+                if tokens.shape[0] != batch_size:
+                    raise ValueError(f"visual branch {name!r} batch size must match input_ids")
+                visual_tokens.append(tokens)
+                mask = masks.get(name)
+                visual_masks.append(mask.to(device=input_ids.device, dtype=torch.bool) if mask is not None
+                                    else torch.ones(tokens.shape[:2], device=input_ids.device, dtype=torch.bool))
+        elif visual_inputs is not None and len(visual_inputs) == 0:
+            raise ValueError("visual_inputs cannot be an empty mapping")
+        prefix_length = sum(tokens.shape[1] for tokens in visual_tokens)
+        total_length = prefix_length + text_length
+        if total_length > self.max_sequence_length:
+            raise ValueError("combined visual and text sequence exceeds max_sequence_length")
+        text = self.token_embedding(input_ids)
+        if visual_tokens:
+            hidden = torch.cat((torch.cat(visual_tokens, dim=1), text), dim=1)
+            combined_valid = torch.cat((torch.cat(visual_masks, dim=1), valid), dim=1)
+        else:
+            hidden, combined_valid = text, valid
+        positions = torch.arange(total_length, device=input_ids.device)
+        hidden = self.input_dropout(hidden + self.position_embedding(positions)[None, :, :])
+        causal_mask = torch.triu(torch.ones(total_length, total_length, device=input_ids.device,
+                                            dtype=torch.bool), diagonal=1)
+        hidden = self.final_norm(self.layers(hidden, mask=causal_mask,
+                                             src_key_padding_mask=~combined_valid))
+        text_hidden = hidden[:, prefix_length:, :]
+        positions = torch.arange(text_length, device=input_ids.device)[None, :]
+        last_valid = positions.expand(batch_size, -1).masked_fill(~valid, -1).max(dim=1).values
+        pooled = text_hidden[torch.arange(batch_size, device=input_ids.device), last_valid]
+        return self.associative_memory.encode_experience(pooled)
 
     def forward(
         self, input_ids: Tensor, attention_mask: Tensor | None = None,
