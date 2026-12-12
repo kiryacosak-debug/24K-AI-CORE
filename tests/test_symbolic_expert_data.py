@@ -25,7 +25,7 @@ def ontology():
 
 def test_native_symbolic_planner_generates_action_and_value_demonstrations():
     corpus = SymbolicExpertDataBuilder().build((task(1),), ontology=ontology())
-    examples = corpus.examples()
+    examples = sorted(corpus.examples(), key=lambda item: item.value_target)
     assert len(examples) == 3
     assert [item.action_id for item in examples] == ["move", "finish", "STOP"]
     assert examples[0].value_target < examples[1].value_target < examples[2].value_target
@@ -49,12 +49,12 @@ def test_builder_rejects_missing_stop_or_unlicensed_task():
         SymbolicExpertDataBuilder().build(
             (task(1),), ontology=ActionOntology("no-stop", ("move", "finish"))
         )
-    unlicensed = PlanningTask(
-        "bad", "group-bad", WorldState(frozenset({"ready"})), ("done",),
-        (ActionOperator("move", frozenset({"ready"}), frozenset({"done"})),),
-        "unknown", "unknown", False,
-    )
-    with pytest.raises(PermissionError):
+    with pytest.raises(PermissionError, match="verified rights"):
+        unlicensed = PlanningTask(
+            "bad", "group-bad", WorldState(frozenset({"ready"})), ("done",),
+            (ActionOperator("move", frozenset({"ready"}), frozenset({"done"})),),
+            "unknown", "unknown", False,
+        )
         SymbolicExpertDataBuilder().build(
             (unlicensed,), ontology=ActionOntology("actions", ("move", "STOP"))
         )
