@@ -41,11 +41,18 @@ def context(subject: str) -> PrincipalContext:
     )
 
 
-def service():
+def service(audit=None):
     profiles = InMemoryProfileRepository()
     objects = InMemoryPrivateObjectStore()
     metadata = InMemoryAssetMetadataRepository()
-    return PrivateAssetService(profiles=profiles, objects=objects, metadata=metadata), profiles, objects, metadata
+    return (
+        PrivateAssetService(
+            profiles=profiles, objects=objects, metadata=metadata, audit_repository=audit
+        ),
+        profiles,
+        objects,
+        metadata,
+    )
 
 
 def test_upload_stores_sanitized_private_object_and_sha256_metadata():
@@ -116,9 +123,7 @@ def test_rejects_svg_html_unknown_and_truncated_content():
         b"<svg></svg>",
         b"<html>not an image</html>",
         b"random",
-        b"\\x89PNG\\r\
-\\x1a\
-truncated",
+        b"truncated image bytes",
     ):
         with pytest.raises(AssetStorageError):
             svc.upload(profile_id="profile", asset_kind=AssetKind.OTHER, content=payload, context=owner)

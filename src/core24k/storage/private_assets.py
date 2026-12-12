@@ -1,9 +1,4 @@
-"""Private reference-image storage with tenant authorization and fail-closed validation.
-
-This module defines provider-neutral contracts and in-memory test adapters.
-A production object-store adapter must use a private bucket/container and
-short-lived signed URLs; never expose object keys as public URLs.
-"""
+"""Private reference-image storage with tenant authorization and fail-closed validation."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -77,7 +72,6 @@ class InMemoryPrivateObjectStore:
         with self._lock:
             if object_key not in self.objects:
                 raise KeyError(object_key)
-        # A fake URL makes this adapter unsuitable for real downloads.
         return f"memory://private/{object_key}?expires_in={expires_in_seconds}"
 
 
@@ -106,6 +100,8 @@ class InMemoryAssetMetadataRepository:
                 require_same_tenant(metadata.tenant_id, context)
             except PermissionError as exc:
                 raise AssetStorageError("asset is private or unavailable") from exc
+            if metadata.owner_subject != context.principal.user_id:
+                raise AssetStorageError("asset is private or unavailable")
             return metadata
 
     def delete(self, asset_id: str, context: PrincipalContext) -> AssetMetadata:
@@ -116,10 +112,11 @@ class InMemoryAssetMetadataRepository:
 
 
 class PrivateAssetService:
-    """Authorizes profile ownership, validates bytes, and stores private assets."""
+    """Authorizes, sanitizes, stores and audits private reference assets."""
 
     MAX_BYTES = 20 * 1024 * 1024
     MAX_SIGNED_URL_SECONDS = 300
+
     def __init__(
         self,
         *,
@@ -127,6 +124,7 @@ class PrivateAssetService:
         objects: PrivateObjectStore,
         metadata: AssetMetadataRepository,
         image_sanitizer: ImageSanitizer | None = None,
+        audit_repository: AuditRepository | None = None,
     ) -> None:
         self._profiles = profiles
         self._objects = objects
@@ -169,10 +167,34 @@ class PrivateAssetService:
         )
 
         self._objects.put_private(object_key, content, media_type)
+        metadata_created = False
         try:
             self._metadata.create(record, context)
+            metadata_created = True
+            if self._audit is not None:
+                self._audit.append(
+                    AuditEventDraft(
+                        tenant_id=tenant_id,
+                        actor_subject=context.principal.user_id,
+                        action="asset.uploaded",
+                        resource_type="profile_assets",
+                        resource_id=profile_id,
+                        metadata={
+                            "asset_id": asset_id,
+                            "content_sha256": record.content_sha256,
+                            "media_type": media_type,
+                            "byte_size": record.byte_size,
+                            "asset_kind": asset_kind.value,
+                        },
+                    ),
+                    context,
+                )
         except Exception:
-            # Compensate for an object written without a metadata row.
+            if metadata_created:
+                try:
+                    self._metadata.delete(asset_id, context)
+                except Exception:
+                    pass
             self._objects.delete(object_key)
             raise
         return record
@@ -193,5 +215,35 @@ class PrivateAssetService:
     def delete(self, asset_id: str, context: PrincipalContext) -> None:
         record = self._metadata.get(asset_id, context)
         require_same_tenant(record.tenant_id, context)
+        if self._audit is not None:
+            self._audit.append(
+                AuditEventDraft(
+                    tenant_id=record.tenant_id,
+                    actor_subject=context.principal.user_id,
+                    action="asset.delete_requested",
+                    resource_type="profile_assets",
+                    resource_id=record.profile_id,
+                    metadata={
+                        "asset_id": asset_id,
+                        "content_sha256": record.content_sha256,
+                    },
+                ),
+                context,
+            )
         self._objects.delete(record.object_key)
         self._metadata.delete(asset_id, context)
+        if self._audit is not None:
+            self._audit.append(
+                AuditEventDraft(
+                    tenant_id=record.tenant_id,
+                    actor_subject=context.principal.user_id,
+                    action="asset.deleted",
+                    resource_type="profile_assets",
+                    resource_id=record.profile_id,
+                    metadata={
+                        "asset_id": asset_id,
+                        "content_sha256": record.content_sha256,
+                    },
+                ),
+                context,
+            )
