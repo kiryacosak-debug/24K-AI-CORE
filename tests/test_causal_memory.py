@@ -39,10 +39,14 @@ def test_memory_retrieves_only_same_tenant_model_benchmark_and_intervention():
     memory = InMemoryCausalLearningMemory()
     item = record()
     memory.append(item, context=context())
-    assert memory.similar(
+    retrieved = memory.similar(
         context=context(), model_id="native-core", benchmark_sha256="a" * 64,
         intervention_sha256=item.intervention_sha256,
-    ) == (item,)
+    )
+    assert len(retrieved) == 1
+    assert retrieved[0].event_id == item.event_id
+    assert retrieved[0].event_sha256
+    assert retrieved[0].previous_event_sha256 == "0" * 64
     assert memory.similar(
         context=context("tenant-b"), model_id="native-core", benchmark_sha256="a" * 64,
         intervention_sha256=item.intervention_sha256,

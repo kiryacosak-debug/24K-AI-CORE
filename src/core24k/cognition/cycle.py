@@ -155,10 +155,18 @@ class CognitiveCycle:
         tenant_id = getattr(getattr(context, "tenant", None), "tenant_id", None)
         if not isinstance(tenant_id, str) or not tenant_id.strip():
             raise ValueError("authenticated context must expose tenant.tenant_id")
-        return self.knowledge_engine.retrieve(
-            tenant_id=tenant_id, model_id=model_id, benchmark_sha256=benchmark_sha256,
-            protocol_sha256=protocol_sha256, parameter=parameter,
+        if benchmark_sha256 is None:
+            raise ValueError("benchmark_sha256 is required to keep causal knowledge evidence-scoped")
+        records = self.causal_memory.for_benchmark(
+            context=context, model_id=model_id, benchmark_sha256=benchmark_sha256,
         )
+        report = self.causal_learning_engine.analyze(records)
+        derived = self.knowledge_engine.integrate(
+            report, tenant_id=tenant_id, model_id=model_id,
+        ).integrated
+        return tuple(item for item in derived
+            if (protocol_sha256 is None or item.protocol_sha256 == protocol_sha256)
+            and (parameter is None or item.parameter == parameter))
 
     def recommend_causal_experiment(
         self, *, context: Any, model_id: str, benchmark_sha256: str,
