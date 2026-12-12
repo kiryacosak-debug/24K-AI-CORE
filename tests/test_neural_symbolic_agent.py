@@ -87,4 +87,4 @@ def test_cognitive_cycle_fuses_neural_policy_with_verified_action_outcomes():
   actions=(unreliable,reliable,finish_bad,finish_good),
   action_priorities={"unreliable":0.9,"reliable":0.1,"finish_bad":0.5,"finish_good":0.5},
  )
- assert result.plan.plan.actions == ("reliable","finish_good")
+ assert result.actions == ("reliable","finish_good")
