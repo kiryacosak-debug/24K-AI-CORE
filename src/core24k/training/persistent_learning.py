@@ -150,7 +150,7 @@ def train_from_persistent_experiences(
             per_example = metrics.get("per_example_error_components", {}) if isinstance(metrics, Mapping) else {}
             means: dict[str, float] = {}
             if isinstance(per_example, Mapping):
-                for task in ("action", "value", "video_transition"):
+                for task in ("language", "action", "value", "video_transition"):
                     values = [
                         float(row[task]) for row in per_example.values()
                         if isinstance(row, Mapping)
@@ -169,6 +169,7 @@ def train_from_persistent_experiences(
         if len(component_history) >= 2:
             previous, latest = component_history[-2], component_history[-1]
             weights = {
+                "language": config.training.language_weight,
                 "action": config.training.action_weight,
                 "value": config.training.value_weight,
                 "video_transition": config.training.next_state_prediction_weight,
@@ -187,6 +188,7 @@ def train_from_persistent_experiences(
                     adjusted[task] = weight
             config = replace(config, training=replace(
                 config.training,
+                language_weight=adjusted["language"],
                 action_weight=adjusted["action"],
                 value_weight=adjusted["value"],
                 next_state_prediction_weight=adjusted["video_transition"],

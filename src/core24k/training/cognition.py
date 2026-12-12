@@ -47,11 +47,11 @@ def _visual_inputs(batch: Mapping[str, Tensor]) -> dict[str, Tensor] | None:
 
 
 def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tensor], *,
-                            value_weight: float = 1.0, action_weight: float = 1.0,
-                            alignment_weight: float = 0.0,
+                            language_weight: float = 1.0, value_weight: float = 1.0,
+                            action_weight: float = 1.0, alignment_weight: float = 0.0,
                             temporal_order_weight: float = 0.25,
                             next_state_prediction_weight: float = 0.25) -> dict[str, Tensor]:
-    if min(value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight) < 0:
+    if min(language_weight, value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight) < 0:
         raise ValueError("loss weights must be non-negative")
     input_ids = batch["input_ids"]
     attention_mask = batch.get("attention_mask")
@@ -136,7 +136,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
     elif temporal_order_weight > 0 and batch.get("video_clip") is not None:
         raise RuntimeError("video clips were provided but the cognitive model returned no temporal features")
     total = (
-        language_loss + value_weight * value_loss
+        language_weight * language_loss + value_weight * value_loss
         + action_weight * action_loss + alignment_weight * alignment_loss
         + temporal_order_weight * temporal_order_loss
         + next_state_prediction_weight * next_state_loss
@@ -152,7 +152,8 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
 
 
 def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor], optimizer: Optimizer, *,
-                         max_grad_norm: float = 1.0, value_weight: float = 1.0,
+                         max_grad_norm: float = 1.0, language_weight: float = 1.0,
+                         value_weight: float = 1.0,
                          action_weight: float = 1.0, alignment_weight: float = 0.0,
                          temporal_order_weight: float = 0.25,
                          next_state_prediction_weight: float = 0.25) -> dict[str, float]:
@@ -161,7 +162,8 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
     model.train()
     optimizer.zero_grad(set_to_none=True)
     metrics = cognitive_training_loss(
-        model, batch, value_weight=value_weight, action_weight=action_weight,
+        model, batch, language_weight=language_weight,
+        value_weight=value_weight, action_weight=action_weight,
         alignment_weight=alignment_weight,
         temporal_order_weight=temporal_order_weight,
         next_state_prediction_weight=next_state_prediction_weight,

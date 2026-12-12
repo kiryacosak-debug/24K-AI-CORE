@@ -16,6 +16,7 @@ from .cognition import cognitive_training_loss, train_cognitive_step, _visual_in
 class CognitiveTrainingConfig:
     epochs: int = 1
     max_grad_norm: float = 1.0
+    language_weight: float = 1.0
     value_weight: float = 0.0
     action_weight: float = 0.0
     alignment_weight: float = 0.0
@@ -27,7 +28,7 @@ class CognitiveTrainingConfig:
             raise ValueError("epochs must be a positive integer")
         if self.max_grad_norm <= 0:
             raise ValueError("max_grad_norm must be positive")
-        if min(self.value_weight, self.action_weight, self.alignment_weight, self.next_state_prediction_weight) < 0:
+        if min(self.language_weight, self.value_weight, self.action_weight, self.alignment_weight, self.next_state_prediction_weight) < 0:
             raise ValueError("auxiliary loss weights must be non-negative")
         if self.next_state_prediction_weight > 2.0:
             raise ValueError("next_state_prediction_weight must be <= 2.0")
@@ -72,7 +73,8 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
     for batch in batches:
         metrics = train_cognitive_step(
             model, _move_batch(batch, device), optimizer,
-            max_grad_norm=config.max_grad_norm, value_weight=config.value_weight,
+            max_grad_norm=config.max_grad_norm, language_weight=config.language_weight,
+            value_weight=config.value_weight,
             action_weight=config.action_weight, alignment_weight=config.alignment_weight,
             next_state_prediction_weight=config.next_state_prediction_weight,
         )
@@ -99,6 +101,7 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
         for batch in batches:
             metrics = cognitive_training_loss(
                 model, _move_batch(batch, device),
+                language_weight=config.language_weight,
                 value_weight=config.value_weight, action_weight=config.action_weight,
                 alignment_weight=config.alignment_weight,
                 next_state_prediction_weight=config.next_state_prediction_weight,
