@@ -38,6 +38,8 @@ class RegressionDiagnosticInput:
     replay_examples_by_action: Mapping[str, int] | None = None
     training_accuracy_delta: float | None = None
     validation_accuracy_delta: float | None = None
+    training_loss_delta: float | None = None
+    validation_loss_delta: float | None = None
 
 
 @dataclass(frozen=True)
@@ -105,8 +107,12 @@ def diagnose_regression(
 
     train_delta = data.training_accuracy_delta
     validation_delta = data.validation_accuracy_delta
+    train_loss_delta = data.training_loss_delta
+    validation_loss_delta = data.validation_loss_delta
     for name, value in (("training_accuracy_delta", train_delta),
-                        ("validation_accuracy_delta", validation_delta)):
+                        ("validation_accuracy_delta", validation_delta),
+                        ("training_loss_delta", train_loss_delta),
+                        ("validation_loss_delta", validation_loss_delta)):
         if value is not None and not math.isfinite(value):
             raise ValueError(f"{name} must be finite when supplied")
 
@@ -155,16 +161,34 @@ def diagnose_regression(
     else:
         limitations.append("Replay counts were not supplied; forgetting due to insufficient replay cannot be assessed.")
 
-    if train_delta is not None and validation_delta is not None:
-        if (train_delta > thresholds.train_validation_gap
-                and validation_delta < -thresholds.regression_delta):
-            findings.append(DiagnosticFinding(
-                "overfitting", "medium", regressed,
-                (f"Training accuracy changed by {train_delta:.4f} while validation accuracy "
-                 f"changed by {validation_delta:.4f}.",),
-            ))
-    else:
-        limitations.append("Both training and validation deltas are required to assess overfitting.")
+    accuracy_overfit = (
+        train_delta is not None and validation_delta is not None
+        and train_delta > thresholds.train_validation_gap
+        and validation_delta < -thresholds.regression_delta
+    )
+    loss_overfit = (
+        train_loss_delta is not None and validation_loss_delta is not None
+        and train_loss_delta < -thresholds.train_validation_gap
+        and validation_loss_delta > thresholds.train_validation_gap
+    )
+    if accuracy_overfit or loss_overfit:
+        evidence = []
+        if accuracy_overfit:
+            evidence.append(
+                f"Training accuracy changed by {train_delta:.4f} while validation accuracy "
+                f"changed by {validation_delta:.4f}."
+            )
+        if loss_overfit:
+            evidence.append(
+                f"Training loss changed by {train_loss_delta:.4f} while validation loss "
+                f"changed by {validation_loss_delta:.4f}."
+            )
+        findings.append(DiagnosticFinding("overfitting", "medium", regressed, tuple(evidence)))
+    elif ((train_delta is None or validation_delta is None)
+          and (train_loss_delta is None or validation_loss_delta is None)):
+        limitations.append(
+            "Paired training/validation accuracy or loss deltas are required to assess overfitting."
+        )
 
     if improved:
         findings.append(DiagnosticFinding(

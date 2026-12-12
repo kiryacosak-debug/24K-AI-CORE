@@ -173,11 +173,22 @@ def run_persistent_learning_cycle(
                 for row in record.candidate_metrics.get("per_action_accuracy", ())
             }
             if previous_actions and current_actions:
+                loss_deltas = {}
+                if len(learning.training_history) >= 2:
+                    first_epoch = learning.training_history[0]
+                    last_epoch = learning.training_history[-1]
+                    required = ("train_loss", "validation_loss")
+                    if all(key in first_epoch and key in last_epoch for key in required):
+                        loss_deltas = {
+                            "training_loss_delta": float(last_epoch["train_loss"] - first_epoch["train_loss"]),
+                            "validation_loss_delta": float(last_epoch["validation_loss"] - first_epoch["validation_loss"]),
+                        }
                 diagnosis = diagnose_regression(RegressionDiagnosticInput(
                     previous_action_accuracy=previous_actions,
                     current_action_accuracy=current_actions,
                     new_examples_by_action=new_examples_by_action,
                     replay_examples_by_action=replay_examples_by_action,
+                    **loss_deltas,
                 ))
     return PersistentLearningCycleResult(
         corpus_examples=corpus_examples,

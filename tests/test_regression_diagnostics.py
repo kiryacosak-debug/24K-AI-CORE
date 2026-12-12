@@ -35,6 +35,15 @@ def test_identifies_overfitting_only_with_train_and_validation_evidence():
     assert result.findings[0].cause == "overfitting"
 
 
+def test_training_and_validation_loss_trend_can_flag_overfitting():
+    result = diagnose_regression(sample(
+        training_loss_delta=-0.12, validation_loss_delta=0.09,
+    ))
+    finding = next(item for item in result.findings if item.cause == "overfitting")
+    assert finding.confidence == "medium"
+    assert "Training loss changed" in finding.evidence[0]
+
+
 def test_interference_is_low_confidence_and_requires_mixed_action_outcomes():
     result = diagnose_regression(sample(
         current_action_accuracy={"observe": 0.7, "create": 0.9},
