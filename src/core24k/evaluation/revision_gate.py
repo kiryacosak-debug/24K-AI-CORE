@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Mapping
+import math
 
 
 class CandidateStatus(str, Enum):
@@ -35,7 +36,6 @@ class RevisionGatePolicy:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise ValueError(f"{name} must be a finite non-negative number")
-            import math
             if not math.isfinite(float(value)) or value < 0:
                 raise ValueError(f"{name} must be a finite non-negative number")
 
@@ -70,7 +70,6 @@ def _number(mapping: Mapping[str, Any], key: str, label: str) -> float:
     value = mapping.get(key)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{label} is missing numeric {key}")
-    import math
     if not math.isfinite(float(value)):
         raise ValueError(f"{label} has non-finite {key}")
     return float(value)
@@ -109,11 +108,13 @@ def evaluate_revision_candidate(
         if not task_names:
             raise ValueError("no per-task evaluation results")
         failures: list[str] = []
+        # Both correction metrics must meet their configured minimum. A gain in
+        # one metric cannot conceal a flat or negative result in the other.
         if (
             corr_exact < policy.minimum_correction_exact_match_gain
-            and corr_token < policy.minimum_correction_token_accuracy_gain
+            or corr_token < policy.minimum_correction_token_accuracy_gain
         ):
-            failures.append("Correction benchmark did not meet the minimum gain threshold.")
+            failures.append("Correction benchmark did not meet both minimum gain thresholds.")
         if ret_exact < -policy.maximum_retention_exact_match_regression:
             failures.append("Retention exact-match regression exceeds policy.")
         if ret_token < -policy.maximum_retention_token_accuracy_regression:
