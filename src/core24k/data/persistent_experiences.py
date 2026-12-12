@@ -136,6 +136,63 @@ class SQLiteCognitiveExperienceStore:
             raise ValueError("corpus contains duplicates or overlaps existing tenant experiences") from exc
         return len(rows)
 
+    def load_video_feature_records(
+        self, *, context: PrincipalContext,
+        resolve_video_clips: Callable[[Mapping[str, str], PrincipalContext], Tensor],
+    ):
+        """Resolve ready, rights-verified video assets into native training records.
+
+        The database stores only private asset references, never raw clip tensors.
+        The resolver must enforce tenant authorization when fetching the clip.
+        """
+        import torch
+        from core24k.data.multimodal_experiences import VideoFeatureRecord
+
+        if not callable(resolve_video_clips):
+            raise TypeError("resolve_video_clips must be callable")
+        tenant_id = self._tenant(context)
+        with self._connection_factory() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    self._install_tenant(cursor, context)
+                    cursor.execute(
+                        """SELECT example_id, source, license_id, rights_verified, memory_payload
+                        FROM core_cognitive_experiences
+                        WHERE tenant_id=%s AND ingestion_state='ready_for_training'
+                        ORDER BY example_id""",
+                        (tenant_id,),
+                    )
+                    rows = cursor.fetchall()
+        records = []
+        for example_id, source, license_id, rights_verified, raw_payload in rows:
+            if not bool(rights_verified) or not str(license_id).strip():
+                raise PermissionError("video training record lacks verified rights or license")
+            payload = raw_payload
+            if isinstance(payload, str):
+                payload = json.loads(payload)
+            if not isinstance(payload, dict):
+                continue
+            refs = payload.get("video_asset_refs")
+            if refs is None:
+                continue
+            if (
+                not isinstance(refs, dict) or set(refs) != {"clip_reference_id"}
+                or any(not isinstance(value, str) or not value.strip() for value in refs.values())
+            ):
+                raise ValueError("stored video asset reference is malformed")
+            clip = resolve_video_clips(refs, context)
+            if not isinstance(clip, torch.Tensor):
+                raise TypeError("video resolver must return a tensor")
+            if clip.ndim == 5:
+                if clip.shape[0] != 1:
+                    raise ValueError("resolver must return one clip per experience")
+                clip = clip[0]
+            records.append(VideoFeatureRecord(
+                example_id=str(example_id), clip=clip, source=str(source),
+                license_id=str(license_id), rights_verified=True,
+            ))
+        return tuple(records)
+
     def load(self, *, context: PrincipalContext) -> CognitiveExperienceCorpus:
         tenant_id = self._tenant(context)
         corpus = CognitiveExperienceCorpus()
