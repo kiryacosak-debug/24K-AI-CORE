@@ -19,6 +19,11 @@ CREATE TABLE IF NOT EXISTS core_cognitive_experiences (
     UNIQUE (tenant_id, text_sha256)
 );
 
+-- Also upgrades databases created by an earlier draft of this migration.
+ALTER TABLE core_cognitive_experiences
+    ADD COLUMN IF NOT EXISTS ingestion_state TEXT NOT NULL DEFAULT 'ready_for_training'
+    CHECK (ingestion_state IN ('pending_memory','memory_committed','ready_for_training'));
+
 CREATE INDEX IF NOT EXISTS core_cognitive_experiences_groups_idx
     ON core_cognitive_experiences (tenant_id, group_id, example_id);
 CREATE INDEX IF NOT EXISTS core_cognitive_experiences_created_idx
