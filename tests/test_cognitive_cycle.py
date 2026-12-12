@@ -85,7 +85,7 @@ def test_cycle_refuses_revision_from_unverified_observation():
         final_state=WorldState(frozenset()), observed_at=NOW,
         source="untrusted", verified=False,
     )
-    with pytest.raises(ValueError, match="verified plan-goal mismatch"):
+    with pytest.raises(ValueError, match="verified plan-goal or action-sequence mismatch"):
         cycle.propose_revision(
             "plan-2", proposal_id="revision-2",
             error_kind=ReasoningErrorKind.EXECUTION,
