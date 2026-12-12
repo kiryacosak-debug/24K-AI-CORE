@@ -206,10 +206,6 @@ def train_from_persistent_experiences(
                     and not isinstance(score, bool) and torch.isfinite(torch.tensor(float(score)))
                     and float(score) > 0
                 }
-            if isinstance(raw_difficulty, Mapping) and isinstance(raw_components, Mapping):
-                replay_example_priority = _component_aware_replay_priorities(
-                    replay_example_priority or raw_difficulty, raw_components,
-                )
         component_history: list[dict[str, float]] = []
         for record in matching_history:
             metrics = record.candidate_metrics
@@ -232,6 +228,21 @@ def train_from_persistent_experiences(
                 if isinstance(legacy, (int, float)) and not isinstance(legacy, bool) and legacy >= 0:
                     means["video_transition"] = float(legacy)
             component_history.append(means)
+        if isinstance(raw_difficulty, Mapping) and isinstance(raw_components, Mapping):
+            emphasis = {}
+            if len(component_history) >= 2:
+                previous_errors, latest_errors = component_history[-2], component_history[-1]
+                for task in ("language", "action", "value", "video_transition"):
+                    before, after = previous_errors.get(task), latest_errors.get(task)
+                    if before is not None and after is not None and before > 1e-8:
+                        if after > before * 1.02:
+                            emphasis[task] = 1.25
+                        elif after < before * 0.98:
+                            emphasis[task] = 0.8
+            replay_example_priority = _component_aware_replay_priorities(
+                replay_example_priority or raw_difficulty, raw_components,
+                task_emphasis=emphasis,
+            )
         if len(component_history) >= 2:
             previous, latest = component_history[-2], component_history[-1]
             weights = {
