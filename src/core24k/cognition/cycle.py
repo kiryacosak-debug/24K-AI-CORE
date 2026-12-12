@@ -19,6 +19,9 @@ from core24k.cognition.revision import (
 )
 from core24k.cognition.symbolic import ActionOperator, WorldState
 from core24k.learning.feedback import LearningLedger, Prediction, PredictionOutcome
+from core24k.learning.induction import (
+    ConceptInductionEngine, InductionObservation, RelationProposal,
+)
 from core24k.learning.planner_guidance import LearningGuidedPlanner
 
 
@@ -32,6 +35,7 @@ class CognitiveCycle:
         memory: Any | None = None,
         learning_ledger: LearningLedger | None = None,
         min_verified_action_examples: int = 3,
+        induction_engine: ConceptInductionEngine | None = None,
         decision_engine: DecisionEngine | None = None,
         planner: EvidenceGroundedPlanner | None = None,
         observer: PlanExecutionObserver | None = None,
@@ -60,6 +64,7 @@ class CognitiveCycle:
             self.planner.planner,
             min_verified_examples=min_verified_action_examples,
         )
+        self.induction_engine = induction_engine if induction_engine is not None else ConceptInductionEngine()
         self.revisions = revisions if revisions is not None else ReasoningRevisionLedger()
 
     def decide(self, candidates: Iterable[DecisionCandidate]) -> DecisionResult:
@@ -80,7 +85,6 @@ class CognitiveCycle:
         priorities, _ = self.learning_planner.action_priorities(
             operators, context_ref=context_ref
         )
-        # Explicit priorities override learned tie-breaks; no implicit global fallback.
         priorities.update(action_priorities or {})
         return self.planner.plan(
             self.beliefs,
@@ -88,6 +92,32 @@ class CognitiveCycle:
             goals=goals,
             actions=operators,
             action_priorities=priorities,
+        )
+
+    def induce_relations(
+        self, observations: Iterable[InductionObservation]
+    ) -> tuple[RelationProposal, ...]:
+        """Generate candidate relations; induction never writes semantic memory."""
+        return self.induction_engine.induce(observations)
+
+    def accept_induced_relation(
+        self,
+        proposal: RelationProposal,
+        *,
+        assertion_id: str,
+        subject_concept_id: str,
+        object_concept_id: str,
+        evidence_id: str,
+    ):
+        """Require explicit memory acceptance and a matching supported belief."""
+        if self.memory is None or not hasattr(self.memory, "accept_induced_relation"):
+            raise RuntimeError("accepting an induced relation requires CognitiveMemory")
+        return self.memory.accept_induced_relation(
+            proposal,
+            assertion_id=assertion_id,
+            subject_concept_id=subject_concept_id,
+            object_concept_id=object_concept_id,
+            evidence_id=evidence_id,
         )
 
     def record_action_feedback(
