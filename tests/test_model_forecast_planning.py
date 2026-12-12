@@ -1,0 +1,70 @@
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from core24k.cognition.beliefs import Evidence, Proposition
+from core24k.cognition.cycle import CognitiveCycle
+from core24k.cognition.projection import proposition_fact
+from core24k.cognition.symbolic import ActionOperator, SymbolicPlanner, WorldState
+
+
+NOW = datetime(2026, 12, 12, 12, tzinfo=timezone.utc)
+
+
+def test_native_forecast_costs_change_ranked_symbolic_routes():
+    planner = SymbolicPlanner()
+    initial = WorldState(frozenset({"ready"}))
+    actions = (
+        ActionOperator("fast_but_bad", frozenset({"ready"}), frozenset({"done"}), cost=1),
+        ActionOperator("slower_but_good", frozenset({"ready"}), frozenset({"done"}), cost=1),
+    )
+    plans = planner.plan_alternatives(
+        initial, {"done"}, actions, max_plans=2,
+        action_forecast_costs={"fast_but_bad": 1.0, "slower_but_good": 0.0},
+    )
+    assert plans[0].actions == ("slower_but_good",)
+    assert plans[0].total_cost == 1.0
+    assert plans[1].actions == ("fast_but_bad",)
+    assert plans[1].total_cost == 2.0
+
+
+def test_cognitive_cycle_maps_native_utilities_and_confidence_to_routes():
+    cycle = CognitiveCycle()
+    ready = Proposition("task", "state", "ready")
+    done = Proposition("task", "state", "done")
+    cycle.beliefs.add(
+        Evidence("ready-proof", ready, "verified-input", 0.96, NOW, True, "signed")
+    )
+    actions = (
+        ActionOperator("low_forecast", frozenset({proposition_fact(ready)}),
+                       frozenset({proposition_fact(done)}), cost=1),
+        ActionOperator("high_forecast", frozenset({proposition_fact(ready)}),
+                       frozenset({proposition_fact(done)}), cost=1),
+    )
+    output = SimpleNamespace(
+        predicted_action_utilities=torch.tensor([[-0.8, 0.9]]),
+        predicted_action_confidences=torch.tensor([[0.95, 0.95]]),
+    )
+    routes = cycle.compare_plans_with_model_forecasts(
+        model_output=output, action_indices={"low_forecast": 0, "high_forecast": 1},
+        known_propositions=(ready, done), goals=(done,), actions=actions,
+        max_plans=2,
+    )
+    assert routes[0].plan.actions == ("high_forecast",)
+    assert routes[1].plan.actions == ("low_forecast",)
+
+
+def test_native_forecast_planning_rejects_incomplete_action_mapping():
+    cycle = CognitiveCycle()
+    output = SimpleNamespace(
+        predicted_action_utilities=torch.tensor([[0.1]]),
+        predicted_action_confidences=torch.tensor([[0.9]]),
+    )
+    action = ActionOperator("go", frozenset({"ready"}), frozenset({"done"}))
+    with pytest.raises(ValueError, match="map every supplied action"):
+        cycle.compare_plans_with_model_forecasts(
+            model_output=output, action_indices={}, known_propositions=(),
+            goals=(), actions=(action,),
+        )
