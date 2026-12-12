@@ -54,25 +54,56 @@ class VisualFeatureRecord:
         object.__setattr__(self, "features", copied)
 
 
+@dataclass(frozen=True)
+class VideoFeatureRecord:
+    """Rights-cleared RGB clip linked to one canonical cognitive experience."""
+    example_id: str
+    clip: Tensor
+    source: str
+    license_id: str
+    rights_verified: bool
+
+    def __post_init__(self) -> None:
+        for name in ("example_id", "source", "license_id"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+            object.__setattr__(self, name, value.strip())
+        if type(self.rights_verified) is not bool or not self.rights_verified:
+            raise PermissionError("video feature record requires verified usage rights")
+        if not isinstance(self.clip, Tensor) or self.clip.ndim != 4 or self.clip.shape[0] != 3:
+            raise ValueError("video clip must have shape [3,T,H,W]")
+        clip = self.clip.detach().to(device="cpu", dtype=torch.float32).contiguous().clone()
+        if clip.numel() == 0 or not bool(torch.isfinite(clip).all()):
+            raise ValueError("video clip must be non-empty and finite")
+        if clip.amin() < 0 or clip.amax() > 1:
+            raise ValueError("video RGB clip must be normalized to [0,1]")
+        object.__setattr__(self, "clip", clip)
+
+
 class NativeCognitiveMultimodalDataset(Dataset[dict[str, Tensor]]):
     def __init__(self, examples: Sequence[CognitiveTrainingExample],
-                 visual_records: Sequence[VisualFeatureRecord],
+                 visual_records: Sequence[VisualFeatureRecord] | None,
                  tokenizer: NativeBPETokenizer, ontology: ActionOntology, *,
-                 max_length: int, visual_input_dims: Mapping[str, int]) -> None:
+                 max_length: int, visual_input_dims: Mapping[str, int] | None,
+                 video_records: Sequence[VideoFeatureRecord] | None = None) -> None:
         if not examples:
             raise ValueError("multimodal dataset requires examples")
-        if not visual_input_dims or set(visual_input_dims) - _VISUAL_KEYS:
+        if visual_input_dims is not None and (not visual_input_dims or set(visual_input_dims) - _VISUAL_KEYS):
             raise ValueError("visual_input_dims must configure supported visual branches")
-        if any(type(size) is not int or size <= 0 for size in visual_input_dims.values()):
+        if visual_input_dims is not None and any(type(size) is not int or size <= 0 for size in visual_input_dims.values()):
             raise ValueError("visual input dimensions must be positive integers")
         example_map = {item.example_id: item for item in examples}
         if len(example_map) != len(examples):
             raise ValueError("example IDs must be unique")
+        visual_records = tuple(visual_records or ())
         record_map = {item.example_id: item for item in visual_records}
         if len(record_map) != len(visual_records):
             raise ValueError("visual feature record IDs must be unique")
-        if set(record_map) != set(example_map):
+        if record_map and set(record_map) != set(example_map):
             raise ValueError("visual feature records must match every example exactly")
+        if bool(record_map) != bool(visual_input_dims):
+            raise ValueError("visual records and visual_input_dims must be supplied together")
         branch_shapes: dict[str, tuple[int, ...]] = {}
         for example_id, record in record_map.items():
             example = example_map[example_id]
@@ -80,10 +111,10 @@ class NativeCognitiveMultimodalDataset(Dataset[dict[str, Tensor]]):
                 raise PermissionError("visual feature provenance must match its training example")
             if not record.rights_verified or not example.rights_verified:
                 raise PermissionError("multimodal training requires verified text and visual rights")
-            if set(record.features) != set(visual_input_dims):
+            if set(record.features) != set(visual_input_dims or {}):
                 raise ValueError("every visual record must contain exactly the configured branches")
             for name, tensor in record.features.items():
-                expected = visual_input_dims[name]
+                expected = (visual_input_dims or {})[name]
                 actual = tensor.shape[-1] if name == "identity" else (
                     3 if name == "pose" else (3 if name == "image" else tensor.shape[0])
                 )
@@ -94,8 +125,21 @@ class NativeCognitiveMultimodalDataset(Dataset[dict[str, Tensor]]):
                     raise ValueError("visual feature tensor shapes must be batch-compatible")
                 branch_shapes[name] = shape
         self._text = NativeCognitiveDataset(examples, tokenizer, ontology, max_length=max_length)
+        video_records = tuple(video_records or ())
+        video_map = {item.example_id: item for item in video_records}
+        if len(video_map) != len(video_records):
+            raise ValueError("video feature record IDs must be unique")
+        if video_map and set(video_map) != set(example_map):
+            raise ValueError("video records must match every example exactly")
+        for example_id, record in video_map.items():
+            example = example_map[example_id]
+            if record.source != example.source or record.license_id != example.license_id:
+                raise PermissionError("video provenance must match its training example")
+            if not record.rights_verified or not example.rights_verified:
+                raise PermissionError("video training requires verified text and clip rights")
         self._example_ids = tuple(item.example_id for item in examples)
         self._records = record_map
+        self._video_records = video_map
 
     def __len__(self) -> int:
         return len(self._example_ids)
@@ -103,8 +147,11 @@ class NativeCognitiveMultimodalDataset(Dataset[dict[str, Tensor]]):
     def __getitem__(self, index: int) -> dict[str, Tensor]:
         example_id = self._example_ids[index]
         row = self._text[index]
-        for name, tensor in self._records[example_id].features.items():
-            row[f"visual_{name}"] = tensor.clone()
+        if example_id in self._records:
+            for name, tensor in self._records[example_id].features.items():
+                row[f"visual_{name}"] = tensor.clone()
+        if example_id in self._video_records:
+            row["video_clip"] = self._video_records[example_id].clip.clone()
         return row
 
 
@@ -130,7 +177,8 @@ def collate_cognitive_multimodal(rows: Sequence[dict[str, Tensor]], *,
 def build_cognitive_multimodal_dataloader(
     examples: Sequence[CognitiveTrainingExample], visual_records: Sequence[VisualFeatureRecord],
     tokenizer: NativeBPETokenizer, ontology: ActionOntology, *,
-    visual_input_dims: Mapping[str, int], max_length: int = 512,
+    visual_input_dims: Mapping[str, int] | None = None,
+    video_records: Sequence[VideoFeatureRecord] | None = None, max_length: int = 512,
     batch_size: int = 8, seed: int = 24, shuffle: bool,
 ) -> DataLoader[dict[str, Tensor]]:
     if type(batch_size) is not int or batch_size < 1:
@@ -140,6 +188,7 @@ def build_cognitive_multimodal_dataloader(
     dataset = NativeCognitiveMultimodalDataset(
         examples, visual_records, tokenizer, ontology,
         max_length=max_length, visual_input_dims=visual_input_dims,
+        video_records=video_records,
     )
     generator = torch.Generator().manual_seed(seed)
     return DataLoader(

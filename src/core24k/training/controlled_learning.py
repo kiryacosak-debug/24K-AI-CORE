@@ -13,7 +13,7 @@ from core24k.data.cognitive_experiences import (
     ActionOntology, CognitiveExperienceCorpus, build_cognitive_dataloader,
 )
 from core24k.data.multimodal_experiences import (
-    VisualFeatureRecord, build_cognitive_multimodal_dataloader,
+    VisualFeatureRecord, VideoFeatureRecord, build_cognitive_multimodal_dataloader,
 )
 from core24k.models.cognitive_core import NativeCognitiveCore
 from .cognitive_loop import CognitiveTrainingConfig, fit_cognitive_core
@@ -111,6 +111,7 @@ def learn_and_promote(
     training_example_ids: frozenset[str] | None = None,
     visual_records: Sequence[VisualFeatureRecord] | None = None,
     visual_input_dims: Mapping[str, int] | None = None,
+    video_records: Sequence[VideoFeatureRecord] | None = None,
 ) -> ControlledLearningResult:
     """Train a private candidate with optional incremental replay, then gate it."""
     if not isinstance(corpus, CognitiveExperienceCorpus):
@@ -136,7 +137,7 @@ def learn_and_promote(
         )
     if (visual_records is None) != (visual_input_dims is None):
         raise ValueError("visual_records and visual_input_dims must be supplied together")
-    if visual_records is None:
+    if visual_records is None and video_records is None:
         train_loader = build_cognitive_dataloader(
             train_examples, tokenizer, ontology, max_length=config.max_length,
             batch_size=config.batch_size, seed=config.loader_seed, shuffle=True,
@@ -150,23 +151,34 @@ def learn_and_promote(
             batch_size=config.batch_size, seed=config.loader_seed, shuffle=False,
         )
     else:
-        records = tuple(visual_records)
+        records = tuple(visual_records or ())
+        videos = tuple(video_records or ())
         if any(not isinstance(item, VisualFeatureRecord) for item in records):
             raise TypeError("visual_records must contain VisualFeatureRecord items")
-        record_ids = [item.example_id for item in records]
+        if any(not isinstance(item, VideoFeatureRecord) for item in videos):
+            raise TypeError("video_records must contain VideoFeatureRecord items")
         corpus_ids = {item.example_id for item in corpus.examples()}
-        if len(record_ids) != len(set(record_ids)) or set(record_ids) != corpus_ids:
-            raise ValueError("visual records must match every corpus example exactly")
+        if records:
+            record_ids = [item.example_id for item in records]
+            if len(record_ids) != len(set(record_ids)) or set(record_ids) != corpus_ids:
+                raise ValueError("visual records must match every corpus example exactly")
+        if videos:
+            video_ids = [item.example_id for item in videos]
+            if len(video_ids) != len(set(video_ids)) or set(video_ids) != corpus_ids:
+                raise ValueError("video records must match every corpus example exactly")
         dimensions = dict(visual_input_dims or {})
-        if not dimensions:
+        if records and not dimensions:
             raise ValueError("visual_input_dims must configure at least one visual branch")
         by_id = {item.example_id: item for item in records}
+        video_by_id = {item.example_id: item for item in videos}
 
         def multimodal_loader(rows, *, seed: int, shuffle: bool):
-            selected_records = tuple(by_id[item.example_id] for item in rows)
+            selected_records = tuple(by_id[item.example_id] for item in rows) if records else None
+            selected_videos = tuple(video_by_id[item.example_id] for item in rows) if videos else None
             return build_cognitive_multimodal_dataloader(
                 rows, selected_records, tokenizer, ontology,
-                visual_input_dims=dimensions, max_length=config.max_length,
+                visual_input_dims=dimensions if records else None,
+                video_records=selected_videos, max_length=config.max_length,
                 batch_size=config.batch_size, seed=seed, shuffle=shuffle,
             )
 
