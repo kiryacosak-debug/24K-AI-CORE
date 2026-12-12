@@ -127,6 +127,41 @@ class CognitiveCycle:
             raise ValueError("memory retrieval currently requires exactly one context")
         return self.associative_memory.model_inputs(keys[0], context=context, limit=limit)
 
+    def reason_with_persistent_memory(
+        self, *, model: Any, context: Any, input_ids: Any,
+        attention_mask: Any = None, visual_inputs: Any = None,
+        images: Any = None, video_clips: Any = None, limit: int = 8,
+    ):
+        """Run one native reasoning pass conditioned on retrieved durable experience.
+
+        The current text/image/video context creates the retrieval query. Retrieved
+        tenant-scoped memories are then supplied to the same model forward pass;
+        an empty memory store safely falls back to native context-only reasoning.
+        """
+        if self.associative_memory is None:
+            raise RuntimeError("durable associative memory is not configured")
+        if not callable(model):
+            raise TypeError("model must be callable")
+        if getattr(model, "width", None) is None:
+            raise TypeError("model must expose its native width")
+        if getattr(input_ids, "ndim", None) != 2 or input_ids.shape[0] != 1:
+            raise ValueError("persistent-memory reasoning currently requires one context")
+        memory_inputs = self.memory_model_inputs_for_context(
+            model=model, context=context, input_ids=input_ids,
+            attention_mask=attention_mask, visual_inputs=visual_inputs,
+            images=images, video_clips=video_clips, limit=limit,
+        )
+        if memory_inputs is not None:
+            memory_inputs = {
+                name: tensor.to(device=input_ids.device)
+                for name, tensor in memory_inputs.items()
+            }
+        return model(
+            input_ids, attention_mask=attention_mask, visual_inputs=visual_inputs,
+            images=images, video_clips=video_clips,
+            **(memory_inputs or {}),
+        )
+
     def memory_model_inputs(self, query: Any, *, context: Any, limit: int = 8):
         if self.associative_memory is None:
             raise RuntimeError("durable associative memory is not configured")
