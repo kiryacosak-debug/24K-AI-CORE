@@ -18,6 +18,8 @@ from core24k.cognition.revision import (
     ReasoningErrorKind, ReasoningRevisionLedger, RevisionProposal,
 )
 from core24k.cognition.symbolic import ActionOperator, WorldState
+from core24k.learning.feedback import LearningLedger, Prediction, PredictionOutcome
+from core24k.learning.planner_guidance import LearningGuidedPlanner
 
 
 class CognitiveCycle:
@@ -28,6 +30,8 @@ class CognitiveCycle:
         *,
         beliefs: BeliefLedger | None = None,
         memory: Any | None = None,
+        learning_ledger: LearningLedger | None = None,
+        min_verified_action_examples: int = 3,
         decision_engine: DecisionEngine | None = None,
         planner: EvidenceGroundedPlanner | None = None,
         observer: PlanExecutionObserver | None = None,
@@ -37,13 +41,25 @@ class CognitiveCycle:
             raise TypeError("memory must expose a BeliefLedger as .beliefs")
         if beliefs is not None and memory is not None and beliefs is not memory.beliefs:
             raise ValueError("explicit beliefs must be the same ledger owned by memory")
+        if observer is not None and learning_ledger is not None and observer.ledger is not learning_ledger:
+            raise ValueError("observer and cycle must share the same LearningLedger")
         self.memory = memory
         self.beliefs = memory.beliefs if memory is not None else (
             beliefs if beliefs is not None else BeliefLedger()
         )
+        self.learning_ledger = (
+            observer.ledger if observer is not None
+            else learning_ledger if learning_ledger is not None
+            else LearningLedger()
+        )
         self.decision_engine = decision_engine if decision_engine is not None else DecisionEngine()
         self.planner = planner if planner is not None else EvidenceGroundedPlanner()
-        self.observer = observer if observer is not None else PlanExecutionObserver()
+        self.observer = observer if observer is not None else PlanExecutionObserver(self.learning_ledger)
+        self.learning_planner = LearningGuidedPlanner(
+            self.learning_ledger,
+            self.planner.planner,
+            min_verified_examples=min_verified_action_examples,
+        )
         self.revisions = revisions if revisions is not None else ReasoningRevisionLedger()
 
     def decide(self, candidates: Iterable[DecisionCandidate]) -> DecisionResult:
@@ -57,15 +73,49 @@ class CognitiveCycle:
         goals: Iterable[Proposition],
         actions: Iterable[ActionOperator],
         action_priorities: Mapping[str, float] | None = None,
+        context_ref: str | None = None,
     ) -> GroundedPlan:
-        """Create a bounded plan from supported, uncontested beliefs only."""
+        """Plan from verified beliefs; verified local outcomes only break plan ties."""
+        operators = tuple(actions)
+        priorities, _ = self.learning_planner.action_priorities(
+            operators, context_ref=context_ref
+        )
+        # Explicit priorities override learned tie-breaks; no implicit global fallback.
+        priorities.update(action_priorities or {})
         return self.planner.plan(
             self.beliefs,
             known_propositions=known_propositions,
             goals=goals,
-            actions=actions,
-            action_priorities=action_priorities,
+            actions=operators,
+            action_priorities=priorities,
         )
+
+    def record_action_feedback(
+        self,
+        action_id: str,
+        *,
+        prediction_id: str,
+        outcome_id: str,
+        expected_outcome: str,
+        observed_outcome: str,
+        created_at: datetime,
+        observed_at: datetime,
+        source: str,
+        verified: bool = False,
+        provenance: str | None = None,
+        context_ref: str | None = None,
+    ) -> tuple[Prediction, PredictionOutcome]:
+        """Record explicit per-action evaluation; only verified outcomes guide future ties."""
+        prediction = Prediction(
+            prediction_id, action_id, expected_outcome, created_at, context_ref
+        )
+        outcome = PredictionOutcome(
+            outcome_id, prediction_id, observed_outcome, observed_at,
+            source, verified, provenance,
+        )
+        self.learning_ledger.record_prediction(prediction)
+        self.learning_ledger.record_outcome(outcome)
+        return prediction, outcome
 
     def record_plan(
         self,
