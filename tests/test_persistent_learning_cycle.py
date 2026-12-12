@@ -168,7 +168,7 @@ def test_persistent_cycle_trains_new_examples_with_bounded_deterministic_replay(
     store = SQLiteCognitiveExperienceStore(tmp_path / "incremental.sqlite3")
     add_experience(store)
     ledger = InMemoryLearningCycleLedger()
-    promotion = make_promotion(False)
+    promotion = make_promotion(True)
     learning = ControlledLearningResult(
         splits={"train": 1, "validation": 1, "test": 1},
         tokenizer_vocab_size=259, training_history=(), promotion=promotion,
@@ -178,6 +178,10 @@ def test_persistent_cycle_trains_new_examples_with_bounded_deterministic_replay(
         calls.append(kwargs)
         return learning
     monkeypatch.setattr(persistent_cycle, "learn_and_promote", learn)
+    monkeypatch.setattr(
+        persistent_cycle, "save_promoted_cognitive_checkpoint",
+        lambda **kwargs: SimpleNamespace(artifact_ref="private/core/accepted.pt"),
+    )
     first = persistent_cycle.run_persistent_learning_cycle(
         make_model(), store, context=make_context(),
         ontology=ActionOntology("actions", ("observe",)),
