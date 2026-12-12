@@ -70,7 +70,7 @@ class FakeCursor:
                 self.rowcount = 1
             else:
                 self.rowcount = 0
-        elif normalized.startswith("SELECT example_id, group_id, text") and "ingestion_state" in normalized:
+        elif normalized.startswith("SELECT example_id, group_id, text") and "ingestion_state IN ('pending_memory','memory_committed')" in normalized:
             self.rows = [
                 (*record, self.database.states[(tenant, record[0])])
                 for (tenant, _), record in sorted(self.database.records.items())
