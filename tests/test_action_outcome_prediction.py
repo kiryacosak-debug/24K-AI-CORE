@@ -118,3 +118,31 @@ def test_observed_advantage_error_is_recorded_for_replay_priority():
     for index, key in enumerate(("positive-feedback", "negative-feedback")):
         expected = abs(float(state_values[index] - outcomes[index]))
         assert abs(components[key]["action_outcome_advantage"] - expected) < 1e-6
+
+
+
+def test_observed_outcome_trains_state_value_baseline_only_when_masked_as_observed():
+    model = _model()
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 7, 2], [1, 3, 5, 2]]),
+        "action_targets": torch.tensor([1, 3]),
+        "action_outcome_value_targets": torch.tensor([0.85, -0.65]),
+        "action_outcome_value_mask": torch.tensor([True, True]),
+    }
+    metrics = cognitive_training_loss(model, batch, action_outcome_baseline_weight=0.8)
+    assert metrics["action_outcome_baseline_loss"].item() > 0
+    metrics["loss"].backward()
+    gradients = [p.grad for p in model.value_head.parameters() if p.grad is not None]
+    assert gradients and any(torch.count_nonzero(g).item() for g in gradients)
+
+
+def test_unobserved_outcomes_do_not_train_state_value_baseline():
+    model = _model()
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 7, 2], [1, 3, 5, 2]]),
+        "action_targets": torch.tensor([1, 3]),
+        "action_outcome_value_targets": torch.tensor([0.85, -0.65]),
+        "action_outcome_value_mask": torch.tensor([False, False]),
+    }
+    metrics = cognitive_training_loss(model, batch, action_outcome_baseline_weight=0.8)
+    assert metrics["action_outcome_baseline_loss"].item() == 0.0

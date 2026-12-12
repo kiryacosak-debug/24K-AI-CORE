@@ -57,7 +57,7 @@ def _component_aware_replay_priorities(
     if not isinstance(difficulty, Mapping) or not isinstance(components, Mapping):
         raise TypeError("difficulty and components must be mappings")
     emphasis = dict(task_emphasis or {})
-    allowed = {"language", "action", "value", "video_transition", "action_outcome_value", "action_outcome_policy", "action_outcome_advantage"}
+    allowed = {"language", "action", "value", "video_transition", "action_outcome_value", "action_outcome_policy", "action_outcome_advantage", "action_outcome_baseline"
     if any(key not in allowed for key in emphasis):
         raise ValueError("unknown replay task emphasis")
     clean: dict[str, dict[str, float]] = {}
@@ -212,7 +212,7 @@ def train_from_persistent_experiences(
             per_example = metrics.get("per_example_error_components", {}) if isinstance(metrics, Mapping) else {}
             means: dict[str, float] = {}
             if isinstance(per_example, Mapping):
-                for task in ("language", "action", "value", "video_transition", "action_outcome_value", "action_outcome_policy", "action_outcome_advantage"):
+                for task in ("language", "action", "value", "video_transition", "action_outcome_value", "action_outcome_policy", "action_outcome_advantage", "action_outcome_baseline"):
                     values = [
                         float(row[task]) for row in per_example.values()
                         if isinstance(row, Mapping)
@@ -232,7 +232,7 @@ def train_from_persistent_experiences(
             emphasis = {}
             if len(component_history) >= 2:
                 previous_errors, latest_errors = component_history[-2], component_history[-1]
-                for task in ("language", "action", "value", "video_transition", "action_outcome_value", "action_outcome_policy", "action_outcome_advantage"):
+                for task in ("language", "action", "value", "video_transition", "action_outcome_value", "action_outcome_policy", "action_outcome_advantage", "action_outcome_baseline"):
                     before, after = previous_errors.get(task), latest_errors.get(task)
                     if before is not None and after is not None and before > 1e-8:
                         if after > before * 1.02:
@@ -252,6 +252,7 @@ def train_from_persistent_experiences(
                 "video_transition": config.training.next_state_prediction_weight,
                 "action_outcome_value": config.training.action_outcome_value_weight,
                 "action_outcome_policy": config.training.action_outcome_policy_weight,
+                "action_outcome_baseline": config.training.action_outcome_baseline_weight,
             }
             adjusted = {}
             for task, weight in weights.items():
@@ -273,6 +274,7 @@ def train_from_persistent_experiences(
                 next_state_prediction_weight=adjusted["video_transition"],
                 action_outcome_value_weight=adjusted["action_outcome_value"],
                 action_outcome_policy_weight=adjusted["action_outcome_policy"],
+                action_outcome_baseline_weight=adjusted["action_outcome_baseline"],
             ))
 
     training = learn_and_promote(
