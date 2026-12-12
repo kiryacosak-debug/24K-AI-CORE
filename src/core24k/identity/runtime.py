@@ -8,11 +8,28 @@ as face-image quality: a separate FIQA evaluator must supply that signal.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha256
 from math import isfinite
 from pathlib import Path
 from typing import Any, Sequence
 
 from .evaluator import Vector
+
+
+YUNET_SHA256 = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+AURAFACE_SHA256 = "a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60"
+
+
+def verify_model_file(path: str | Path, expected_sha256: str) -> None:
+    """Verify a locally supplied model file against its pinned SHA-256 digest."""
+    if len(expected_sha256) != 64 or any(c not in "0123456789abcdef" for c in expected_sha256):
+        raise ValueError("expected_sha256 must be a lowercase SHA-256 hex digest")
+    digest = sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != expected_sha256:
+        raise ValueError(f"model checksum mismatch: {path}")
 
 
 ARCFACE_TEMPLATE_112: tuple[tuple[float, float], ...] = (
@@ -92,10 +109,14 @@ class YuNetAuraFacePipeline:
         cv2_module: Any | None = None,
         ort_module: Any | None = None,
         numpy_module: Any | None = None,
+        verify_checksums: bool = True,
     ) -> None:
         for label, path in (("YuNet", yunet_model_path), ("AuraFace", auraface_model_path)):
             if not Path(path).is_file():
                 raise FileNotFoundError(f"{label} model file not found: {path}")
+        if verify_checksums:
+            verify_model_file(yunet_model_path, YUNET_SHA256)
+            verify_model_file(auraface_model_path, AURAFACE_SHA256)
         try:
             if cv2_module is None:
                 import cv2 as cv2_module

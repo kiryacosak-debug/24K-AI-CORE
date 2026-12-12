@@ -44,3 +44,23 @@ def test_choose_face_rejects_missing_or_invalid_index():
         choose_face([])
     with pytest.raises(IndexError):
         choose_face(parse_yunet_detections([row()]), 2)
+
+from pathlib import Path
+from core24k.identity.runtime import verify_model_file
+
+
+def test_model_checksum_verification(tmp_path: Path):
+    model = tmp_path / "model.onnx"
+    model.write_bytes(b"24k-model-fixture")
+    import hashlib
+    digest = hashlib.sha256(b"24k-model-fixture").hexdigest()
+    verify_model_file(model, digest)
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        verify_model_file(model, "0" * 64)
+
+
+def test_model_checksum_requires_sha256_hex(tmp_path: Path):
+    model = tmp_path / "model.onnx"
+    model.write_bytes(b"x")
+    with pytest.raises(ValueError, match="lowercase SHA-256"):
+        verify_model_file(model, "NOT-A-HASH")
