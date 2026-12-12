@@ -273,6 +273,14 @@ def evaluate_example_difficulty(
                         * chosen_log_probs
                     ).abs()
                     components["action_outcome_policy"] = policy_error[observed_mask]
+            if output.predicted_action_utilities is not None:
+                utility_targets = F.softmax(
+                    output.predicted_action_utilities.detach() / 0.5, dim=-1,
+                )
+                utility_log_probs = F.log_softmax(output.action_logits, dim=-1)
+                components["action_utility_alignment"] = -(
+                    utility_targets * utility_log_probs
+                ).sum(dim=-1)
             if output.predicted_video_next_states is not None and output.video_frame_embeddings is not None:
                 components["video_transition"] = F.smooth_l1_loss(
                     output.predicted_video_next_states,
