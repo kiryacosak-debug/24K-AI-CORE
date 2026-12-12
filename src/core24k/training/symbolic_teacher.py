@@ -48,7 +48,6 @@ class SymbolicExpertDataBuilder:
     """Create supervised traces from planner solutions, never from an external model."""
 
     STOP_ACTION = "STOP"
-    INTERNAL_SOURCE = "24K-native-symbolic-planner"
 
     def __init__(self, planner: SymbolicPlanner | None = None) -> None:
         self.planner = planner if planner is not None else SymbolicPlanner()
@@ -56,22 +55,17 @@ class SymbolicExpertDataBuilder:
     @staticmethod
     def _observation(task: PlanningTask, state: WorldState, goals: tuple[str, ...],
                      applicable: tuple[str, ...], step: int) -> str:
-        facts = sorted(state.facts)
         return (
             f"TASK: {task.task_id}\n"
             f"STEP: {step}\n"
-            f"STATE: {' | '.join(facts)}\n"
+            f"STATE: {' | '.join(sorted(state.facts))}\n"
             f"GOAL: {' | '.join(sorted(goals))}\n"
             f"AVAILABLE_ACTIONS: {' | '.join(applicable)}\n"
             "CHOOSE_ACTION:"
         )
 
-    def build(
-        self,
-        tasks: Iterable[PlanningTask],
-        *,
-        ontology: ActionOntology,
-    ) -> CognitiveExperienceCorpus:
+    def build(self, tasks: Iterable[PlanningTask], *,
+              ontology: ActionOntology) -> CognitiveExperienceCorpus:
         if not isinstance(ontology, ActionOntology):
             raise TypeError("ontology must be an ActionOntology")
         if self.STOP_ACTION not in ontology.action_ids:
@@ -107,33 +101,28 @@ class SymbolicExpertDataBuilder:
                     f"{task.task_id}:{index}:{action_id}".encode("utf-8")
                 ).hexdigest()[:24]
                 corpus.add(CognitiveTrainingExample(
-                    example_id=example_id,
-                    group_id=task.group_id,
-                    text=text,
-                    action_id=action_id,
-                    value_target=1.0 / (remaining + 1),
-                    source=task.source,
-                    license_id=task.license_id,
+                    example_id=example_id, group_id=task.group_id, text=text,
+                    action_id=action_id, value_target=1.0 / (remaining + 1),
+                    source=task.source, license_id=task.license_id,
                     rights_verified=task.rights_verified,
                 ))
                 state = action_map[action_id].apply(state)
             if not state.satisfies(task.goals):
                 raise RuntimeError("planner trace did not reach the declared goal")
-            applicable = tuple(sorted(
-                action.action_id for action in task.actions if action.applicable(state)
-            ))
-            stop_text = self._observation(task, state, task.goals, applicable, len(plan.actions))
+            applicable = tuple(sorted({
+                *(action.action_id for action in task.actions if action.applicable(state)),
+                self.STOP_ACTION,
+            }))
+            stop_text = self._observation(
+                task, state, task.goals, applicable, len(plan.actions)
+            )
             stop_id = hashlib.sha256(
                 f"{task.task_id}:terminal:STOP".encode("utf-8")
             ).hexdigest()[:24]
             corpus.add(CognitiveTrainingExample(
-                example_id=stop_id,
-                group_id=task.group_id,
-                text=stop_text,
-                action_id=self.STOP_ACTION,
-                value_target=1.0,
-                source=task.source,
-                license_id=task.license_id,
+                example_id=stop_id, group_id=task.group_id, text=stop_text,
+                action_id=self.STOP_ACTION, value_target=1.0,
+                source=task.source, license_id=task.license_id,
                 rights_verified=task.rights_verified,
             ))
         if not seen_tasks:

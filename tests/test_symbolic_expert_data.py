@@ -7,16 +7,14 @@ from core24k.training.symbolic_teacher import PlanningTask, SymbolicExpertDataBu
 
 def task(i):
     return PlanningTask(
-        task_id=f"task-{i}",
-        group_id=f"session-{i}",
+        task_id=f"task-{i}", group_id=f"session-{i}",
         initial_state=WorldState(frozenset({f"ready-{i}"})),
         goals=(f"done-{i}",),
         actions=(
             ActionOperator("move", frozenset({f"ready-{i}"}), frozenset({f"middle-{i}"})),
             ActionOperator("finish", frozenset({f"middle-{i}"}), frozenset({f"done-{i}"})),
         ),
-        source="owner-authored-symbolic-task",
-        license_id="OWNER-ORIGINAL",
+        source="owner-authored-symbolic-task", license_id="OWNER-ORIGINAL",
         rights_verified=True,
     )
 
@@ -33,6 +31,7 @@ def test_native_symbolic_planner_generates_action_and_value_demonstrations():
     assert examples[0].value_target < examples[1].value_target < examples[2].value_target
     assert all(item.source == "owner-authored-symbolic-task" for item in examples)
     assert all(item.rights_verified for item in examples)
+    assert "AVAILABLE_ACTIONS: STOP" in examples[-1].text
 
 
 def test_generated_tasks_remain_grouped_for_leakage_safe_splits():
@@ -47,14 +46,18 @@ def test_generated_tasks_remain_grouped_for_leakage_safe_splits():
 
 def test_builder_rejects_missing_stop_or_unlicensed_task():
     with pytest.raises(ValueError, match="STOP"):
-        SymbolicExpertDataBuilder().build((task(1),), ontology=ActionOntology("no-stop", ("move", "finish")))
+        SymbolicExpertDataBuilder().build(
+            (task(1),), ontology=ActionOntology("no-stop", ("move", "finish"))
+        )
     unlicensed = PlanningTask(
         "bad", "group-bad", WorldState(frozenset({"ready"})), ("done",),
         (ActionOperator("move", frozenset({"ready"}), frozenset({"done"})),),
         "unknown", "unknown", False,
     )
     with pytest.raises(PermissionError):
-        SymbolicExpertDataBuilder().build((unlicensed,), ontology=ActionOntology("actions", ("move", "STOP")))
+        SymbolicExpertDataBuilder().build(
+            (unlicensed,), ontology=ActionOntology("actions", ("move", "STOP"))
+        )
 
 
 def test_builder_rejects_tasks_without_a_plan_or_unknown_actions():
@@ -64,6 +67,10 @@ def test_builder_rejects_tasks_without_a_plan_or_unknown_actions():
         "owner", "OWNER", True,
     )
     with pytest.raises(ValueError, match="no verified planner solution"):
-        SymbolicExpertDataBuilder().build((impossible,), ontology=ActionOntology("actions", ("move", "STOP")))
+        SymbolicExpertDataBuilder().build(
+            (impossible,), ontology=ActionOntology("actions", ("move", "STOP"))
+        )
     with pytest.raises(ValueError, match="absent from the ontology"):
-        SymbolicExpertDataBuilder().build((task(1),), ontology=ActionOntology("actions", ("STOP",)))
+        SymbolicExpertDataBuilder().build(
+            (task(1),), ontology=ActionOntology("actions", ("STOP",))
+        )
