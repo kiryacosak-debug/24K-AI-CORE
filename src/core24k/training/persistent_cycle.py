@@ -24,6 +24,9 @@ from .controlled_learning import (
     ControlledLearningConfig, ControlledLearningResult, learn_and_promote,
 )
 from .promotion import PromotionPolicy
+from .learning_history import (
+    LearningCycleLedger, LearningCycleRecord, make_learning_cycle_record,
+)
 
 
 @dataclass(frozen=True)
@@ -31,6 +34,7 @@ class PersistentLearningCycleResult:
     corpus_examples: int
     learning: ControlledLearningResult
     registered_version: CognitiveModelVersion | None
+    cycle_record: LearningCycleRecord
 
 
 def run_persistent_learning_cycle(
@@ -44,6 +48,7 @@ def run_persistent_learning_cycle(
     version: str,
     checkpoint_store: CognitiveCheckpointStore,
     version_registry: CognitiveModelVersionRepository,
+    cycle_ledger: LearningCycleLedger,
     config: ControlledLearningConfig = ControlledLearningConfig(),
     promotion_policy: PromotionPolicy = PromotionPolicy(),
 ) -> PersistentLearningCycleResult:
@@ -62,6 +67,8 @@ def run_persistent_learning_cycle(
         raise TypeError("authenticated PrincipalContext is required")
     if not isinstance(ontology, ActionOntology) or ontology.size != active_model.num_actions:
         raise ValueError("ontology must match the native model action space")
+    if not callable(getattr(cycle_ledger, "append", None)):
+        raise TypeError("cycle_ledger must expose append(record, context=...)")
 
     corpus = experience_store.load(context=context)
     corpus_examples = len(corpus.examples())
@@ -78,8 +85,15 @@ def run_persistent_learning_cycle(
             model_id=model_id, version=version, promotion=learning.promotion,
             store=checkpoint_store, registry=version_registry, context=context,
         )
+    record = make_learning_cycle_record(
+        context=context, model_id=model_id, candidate_version=version,
+        corpus=corpus, learning=learning,
+        registered_artifact_ref=registered.artifact_ref if registered is not None else None,
+    )
+    cycle_ledger.append(record, context=context)
     return PersistentLearningCycleResult(
         corpus_examples=corpus_examples,
         learning=learning,
         registered_version=registered,
+        cycle_record=record,
     )
