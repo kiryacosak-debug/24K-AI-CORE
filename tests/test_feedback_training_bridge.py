@@ -88,3 +88,48 @@ def test_observed_value_must_be_finite_and_bounded():
             "bad", "prediction-1", "safe", NOW, "source", True,
             "signed", observed_value=1.5,
         )
+
+
+def test_verified_feedback_batch_is_atomic_and_persists_multiple_examples(tmp_path):
+    from core24k.learning.feedback import FeedbackTrainingSpec, persist_verified_feedback_examples
+    cycle = CognitiveCycle()
+    for index, value in enumerate((0.2, 0.7, -0.4)):
+        cycle.record_action_feedback(
+            "inspect", prediction_id=f"batch-p{index}", outcome_id=f"batch-o{index}",
+            expected_outcome="safe", observed_outcome="safe",
+            created_at=NOW, observed_at=NOW + timedelta(minutes=1),
+            source="owned-benchmark", verified=True, provenance="signed",
+            observed_value=value,
+        )
+    store = SQLiteCognitiveExperienceStore(tmp_path / "feedback-batch.sqlite3")
+    specs = tuple(
+        FeedbackTrainingSpec(
+            prediction_id=f"batch-p{index}", example_id=f"batch-e{index}",
+            group_id=f"batch-g{index}",
+            experience_text=f"Distinct verified feedback example {index}.",
+            license_id="license:owned-benchmark", rights_verified=True,
+        )
+        for index in range(3)
+    )
+    examples = persist_verified_feedback_examples(cycle.learning_ledger, store, context(), specs)
+    assert len(examples) == 3
+    assert {item.observed_action_outcome_value for item in store.load(context=context()).examples()} == {0.2, 0.7, -0.4}
+
+
+def test_feedback_batch_rejects_unverified_record_without_partial_write(tmp_path):
+    from core24k.learning.feedback import FeedbackTrainingSpec, persist_verified_feedback_examples
+    cycle = cycle_with_feedback()
+    cycle.record_action_feedback(
+        "inspect", prediction_id="unverified-p", outcome_id="unverified-o",
+        expected_outcome="safe", observed_outcome="unsafe",
+        created_at=NOW, observed_at=NOW + timedelta(minutes=1),
+        source="unverified-source", verified=False,
+    )
+    store = SQLiteCognitiveExperienceStore(tmp_path / "feedback-atomic.sqlite3")
+    specs = (
+        FeedbackTrainingSpec("prediction-1", "valid-id", "g1", "Valid distinct example.", "license:owned", True),
+        FeedbackTrainingSpec("unverified-p", "invalid-id", "g2", "Unverified example.", "license:owned", True),
+    )
+    with pytest.raises(PermissionError, match="only verified feedback"):
+        persist_verified_feedback_examples(cycle.learning_ledger, store, context(), specs)
+    assert store.count(context=context()) == 0

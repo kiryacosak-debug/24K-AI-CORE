@@ -14,7 +14,7 @@ import torch
 from core24k.auth.session import PrincipalContext
 from core24k.data.persistent_experiences import CognitiveExperienceStore
 from core24k.data.persistent_visual_features import SQLiteVisualFeatureStore
-from core24k.data.cognitive_experiences import ActionOntology
+from core24k.data.cognitive_experiences import ActionOntology, CognitiveExperienceCorpus
 from core24k.models.cognitive_core import NativeCognitiveCore
 from core24k.registry.cognitive_checkpoints import (
     CognitiveCheckpointStore, save_promoted_cognitive_checkpoint,
@@ -365,3 +365,92 @@ def train_from_persistent_experiences(
         cycle_record=cycle_record, history_analysis=history_analysis,
         decision_guidance=decision_guidance,
     )
+
+
+def train_from_verified_feedback(*, ledger, feedback_records, **training_arguments):
+    """Persist verified feedback and immediately train an isolated candidate.
+
+    The feedback batch is committed atomically only after the combined tenant
+    corpus has valid independent groups and non-empty train/validation/test
+    partitions. Newly admitted examples are restricted to the train partition;
+    held-out feedback remains evaluation-only. Candidate promotion/registration
+    follows the existing guarded pipeline and never activates the model.
+    """
+    from core24k.learning.feedback import persist_verified_feedback_examples
+
+    if "training_example_ids" in training_arguments:
+        raise ValueError("training_example_ids are derived from the verified feedback batch")
+    store = training_arguments.get("store")
+    context = training_arguments.get("context")
+    config = training_arguments.get("config", ControlledLearningConfig())
+    if not isinstance(store, CognitiveExperienceStore):
+        raise TypeError("store must implement CognitiveExperienceStore")
+    if not isinstance(context, PrincipalContext):
+        raise TypeError("authenticated PrincipalContext is required")
+    if not isinstance(config, ControlledLearningConfig):
+        raise TypeError("config must be ControlledLearningConfig")
+
+    # Validate the full prospective corpus before committing any new labels.
+    existing = store.load(context=context)
+    # Build incoming examples without writing, then validate the exact split.
+    from core24k.learning.feedback import FeedbackTrainingSpec
+    from core24k.data.cognitive_experiences import CognitiveExperienceCorpus
+    specs = tuple(feedback_records)
+    if not specs:
+        raise ValueError("at least one feedback training record is required")
+    if any(not isinstance(item, FeedbackTrainingSpec) for item in specs):
+        raise TypeError("every feedback record must be a FeedbackTrainingSpec")
+    prospective = CognitiveExperienceCorpus()
+    for example in existing.examples():
+        prospective.add(example)
+    # A temporary in-memory append validates all labels and duplicate constraints.
+    from core24k.learning.feedback import LearningLedger
+    if not isinstance(ledger, LearningLedger):
+        raise TypeError("ledger must be a LearningLedger")
+    new_examples = []
+    seen_predictions = set()
+    seen_ids = set()
+    for item in specs:
+        if item.prediction_id in seen_predictions or item.example_id in seen_ids:
+            raise ValueError("feedback batch contains duplicate prediction or example IDs")
+        seen_predictions.add(item.prediction_id)
+        seen_ids.add(item.example_id)
+        if item.rights_verified is not True or not isinstance(item.license_id, str) or not item.license_id.strip():
+            raise PermissionError("training feedback requires verified rights and a non-empty license")
+        if not isinstance(item.experience_text, str) or not item.experience_text.strip():
+            raise ValueError("experience_text must be non-empty")
+        assessment = ledger.assess(item.prediction_id)
+        outcome = assessment.outcome
+        if outcome is None or not outcome.verified:
+            raise PermissionError("only verified feedback can enter the training corpus")
+        if outcome.observed_value is None:
+            raise ValueError("verified feedback requires an explicit numeric observed_value")
+        from core24k.data.cognitive_experiences import CognitiveTrainingExample
+        example = CognitiveTrainingExample(
+            example_id=item.example_id, group_id=item.group_id,
+            text=item.experience_text, action_id=assessment.prediction.strategy_id,
+            value_target=outcome.observed_value, source=outcome.source,
+            license_id=item.license_id, rights_verified=True,
+            observed_action_outcome_value=outcome.observed_value,
+        )
+        prospective.add(example)
+        new_examples.append(example)
+
+    groups = {item.group_id for item in prospective.examples()}
+    if len(groups) < 3:
+        raise ValueError("at least three independent verified experience groups are required")
+    splits = prospective.split(seed=config.split_seed)
+    if any(not splits[name] for name in ("train", "validation", "test")):
+        raise ValueError("verified feedback does not produce non-empty train/validation/test splits")
+    train_ids = {item.example_id for item in splits["train"]}
+    new_train_ids = frozenset(item.example_id for item in new_examples if item.example_id in train_ids)
+    if not new_train_ids:
+        raise ValueError("the feedback batch contains no newly admitted train-split examples")
+
+    # append_corpus is transactional for both SQLite and PostgreSQL stores.
+    new_corpus = CognitiveExperienceCorpus()
+    for item in new_examples:
+        new_corpus.add(item)
+    store.append_corpus(new_corpus, context=context)
+    training_arguments["training_example_ids"] = new_train_ids
+    return train_from_persistent_experiences(**training_arguments)

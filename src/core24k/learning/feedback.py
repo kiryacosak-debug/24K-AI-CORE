@@ -154,3 +154,75 @@ def persist_verified_feedback_example(
     )
     store.append(example, context=context)
     return example
+
+
+@dataclass(frozen=True)
+class FeedbackTrainingSpec:
+    """Caller-supplied, rights-cleared text and identity for one feedback label."""
+    prediction_id: str
+    example_id: str
+    group_id: str
+    experience_text: str
+    license_id: str
+    rights_verified: bool
+
+
+def persist_verified_feedback_examples(
+    ledger: LearningLedger, store, context, specs,
+):
+    """Atomically append a batch of verified numeric outcomes to the tenant corpus.
+
+    All records are validated and deduplicated in memory before the store's
+    append_corpus transaction runs. Unverified or unlicensed records abort the
+    entire batch; no partial set of feedback labels is written.
+    """
+    if not isinstance(ledger, LearningLedger):
+        raise TypeError("ledger must be a LearningLedger")
+    if not callable(getattr(store, "append_corpus", None)):
+        raise TypeError("store must expose append_corpus(corpus, context=...)")
+    from core24k.data.cognitive_experiences import (
+        CognitiveExperienceCorpus, CognitiveTrainingExample,
+    )
+    if isinstance(specs, (str, bytes)):
+        raise TypeError("specs must be a non-empty iterable of FeedbackTrainingSpec")
+    try:
+        records = tuple(specs)
+    except TypeError as exc:
+        raise TypeError("specs must be a non-empty iterable") from exc
+    if not records:
+        raise ValueError("at least one feedback training record is required")
+    if any(not isinstance(item, FeedbackTrainingSpec) for item in records):
+        raise TypeError("every feedback record must be a FeedbackTrainingSpec")
+    prediction_ids = [item.prediction_id for item in records]
+    example_ids = [item.example_id for item in records]
+    if len(set(prediction_ids)) != len(prediction_ids):
+        raise ValueError("a feedback batch cannot repeat prediction IDs")
+    if len(set(example_ids)) != len(example_ids):
+        raise ValueError("a feedback batch cannot repeat example IDs")
+
+    corpus = CognitiveExperienceCorpus()
+    examples = []
+    for item in records:
+        if item.rights_verified is not True:
+            raise PermissionError("training feedback requires explicit rights verification")
+        if not isinstance(item.license_id, str) or not item.license_id.strip():
+            raise PermissionError("training feedback requires a non-empty license")
+        if not isinstance(item.experience_text, str) or not item.experience_text.strip():
+            raise ValueError("experience_text must be non-empty")
+        assessment = ledger.assess(item.prediction_id)
+        outcome = assessment.outcome
+        if outcome is None or not outcome.verified:
+            raise PermissionError("only verified feedback can enter the training corpus")
+        if outcome.observed_value is None:
+            raise ValueError("verified feedback requires an explicit numeric observed_value")
+        example = CognitiveTrainingExample(
+            example_id=item.example_id, group_id=item.group_id,
+            text=item.experience_text, action_id=assessment.prediction.strategy_id,
+            value_target=outcome.observed_value, source=outcome.source,
+            license_id=item.license_id, rights_verified=True,
+            observed_action_outcome_value=outcome.observed_value,
+        )
+        corpus.add(example)
+        examples.append(example)
+    store.append_corpus(corpus, context=context)
+    return tuple(examples)

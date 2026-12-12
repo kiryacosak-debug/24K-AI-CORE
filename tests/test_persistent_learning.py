@@ -138,3 +138,46 @@ def test_confidence_calibration_error_participates_in_adaptive_replay_priority()
         task_emphasis={"action_confidence_calibration": 1.3},
     )
     assert priorities["miscalibrated"] > priorities["calibrated"]
+
+
+def test_verified_feedback_orchestrator_persists_then_trains_incremental_candidate(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from core24k.cognition.cycle import CognitiveCycle
+    from core24k.learning.feedback import FeedbackTrainingSpec
+    context = make_context()
+    store = SQLiteCognitiveExperienceStore(tmp_path / "feedback-orchestrator.sqlite3")
+    cycle = CognitiveCycle()
+    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    for index, value in enumerate((0.2, 0.7, -0.4, 0.9, -0.1, 0.4, 0.3, -0.6, 0.8, 0.5)):
+        cycle.record_action_feedback(
+            "inspect", prediction_id=f"orch-p{index}", outcome_id=f"orch-o{index}",
+            expected_outcome="safe", observed_outcome="safe",
+            created_at=now, observed_at=now + timedelta(minutes=1),
+            source="owned-benchmark", verified=True, provenance="signed",
+            observed_value=value,
+        )
+    specs = tuple(
+        FeedbackTrainingSpec(
+            prediction_id=f"orch-p{index}", example_id=f"orch-e{index}",
+            group_id=f"orch-g{index}", experience_text=f"Unique orchestrated experience {index}.",
+            license_id="license:owned", rights_verified=True,
+        ) for index in range(10)
+    )
+    captured = {}
+    sentinel = object()
+    def fake_train(**kwargs):
+        captured.update(kwargs)
+        return sentinel
+    monkeypatch.setattr(persistent_learning, "train_from_persistent_experiences", fake_train)
+    result = persistent_learning.train_from_verified_feedback(
+        ledger=cycle.learning_ledger, feedback_records=specs,
+        store=store, context=context, active_model=make_model(),
+        ontology=ActionOntology("actions-v1", ("inspect",)),
+        device=torch.device("cpu"), model_id="24k-core",
+        candidate_version="feedback-candidate-1", checkpoint_store=object(),
+        version_registry=object(),
+    )
+    assert result is sentinel
+    assert store.count(context=context()) == 10
+    assert captured["training_example_ids"]
+    assert captured["training_example_ids"] < {f"orch-e{i}" for i in range(10)}
