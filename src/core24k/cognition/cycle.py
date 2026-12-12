@@ -11,7 +11,9 @@ from core24k.cognition.plan_feedback import PlanExecutionObserver, PlanObservati
 from core24k.cognition.planning import EvidenceGroundedPlanner, GroundedPlan
 from core24k.cognition.revision import ReasoningErrorKind, ReasoningRevisionLedger, RevisionProposal
 from core24k.cognition.symbolic import ActionOperator, WorldState
-from core24k.learning.feedback import LearningLedger, Prediction, PredictionOutcome
+from core24k.learning.feedback import (
+    LearningLedger, Prediction, PredictionOutcome, persist_verified_feedback_example,
+)
 from core24k.learning.hypothesis import HypothesisEvaluation, HypothesisEvaluator
 from core24k.learning.induction import (
     ConceptInductionEngine, InductionObservation, RelationProposal,
@@ -489,15 +491,29 @@ class CognitiveCycle:
         expected_outcome: str, observed_outcome: str, created_at: datetime,
         observed_at: datetime, source: str, verified: bool = False,
         provenance: str | None = None, context_ref: str | None = None,
+        observed_value: float | None = None,
     ) -> tuple[Prediction, PredictionOutcome]:
         prediction = Prediction(prediction_id, action_id, expected_outcome, created_at, context_ref)
         outcome = PredictionOutcome(
             outcome_id, prediction_id, observed_outcome, observed_at,
-            source, verified, provenance,
+            source, verified, provenance, observed_value,
         )
         self.learning_ledger.record_prediction(prediction)
         self.learning_ledger.record_outcome(outcome)
         return prediction, outcome
+
+    def persist_verified_action_feedback(
+        self, store, context, *, prediction_id: str, example_id: str,
+        group_id: str, experience_text: str, license_id: str,
+        rights_verified: bool,
+    ):
+        """Persist a verified ledger outcome as a trainable native experience."""
+        return persist_verified_feedback_example(
+            self.learning_ledger, store, context,
+            prediction_id=prediction_id, example_id=example_id,
+            group_id=group_id, experience_text=experience_text,
+            license_id=license_id, rights_verified=rights_verified,
+        )
 
     def record_plan(self, plan_id: str, strategy_id: str, plan: GroundedPlan, *,
                     created_at: datetime, context_ref: str | None = None):

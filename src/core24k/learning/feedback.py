@@ -34,6 +34,7 @@ class PredictionOutcome:
     source: str
     verified: bool=False
     provenance: str | None=None
+    observed_value: float | None = None
     def __post_init__(self):
         for name in ("outcome_id","prediction_id","observed_outcome","source"):
             value=getattr(self,name)
@@ -41,6 +42,13 @@ class PredictionOutcome:
         _require_aware(self.observed_at,"observed_at")
         if self.verified and not (self.provenance and self.provenance.strip()):
             raise ValueError("verified outcomes require non-empty provenance")
+        if self.observed_value is not None:
+            if (isinstance(self.observed_value, bool)
+                    or not isinstance(self.observed_value, (int, float))
+                    or not __import__("math").isfinite(float(self.observed_value))
+                    or not -1.0 <= float(self.observed_value) <= 1.0):
+                raise ValueError("observed_value must be finite and in [-1, 1]")
+            object.__setattr__(self, "observed_value", float(self.observed_value))
 
 @dataclass(frozen=True)
 class FeedbackAssessment:
@@ -107,3 +115,41 @@ class LearningLedger:
 def _require_aware(value,field):
     if not isinstance(value,datetime) or value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(f"{field} must be timezone-aware")
+
+
+def persist_verified_feedback_example(
+    ledger: LearningLedger, store, context, *, prediction_id: str,
+    example_id: str, group_id: str, experience_text: str,
+    license_id: str, rights_verified: bool,
+):
+    """Convert one verified numeric outcome into an append-only train example.
+
+    This is the explicit bridge from the feedback ledger to the native corpus.
+    It never treats unverified observations or unconfirmed data rights as labels.
+    """
+    if not isinstance(ledger, LearningLedger):
+        raise TypeError("ledger must be a LearningLedger")
+    if not isinstance(rights_verified, bool) or rights_verified is not True:
+        raise PermissionError("training feedback requires explicit rights verification")
+    if not isinstance(license_id, str) or not license_id.strip():
+        raise PermissionError("training feedback requires a non-empty license")
+    if not isinstance(experience_text, str) or not experience_text.strip():
+        raise ValueError("experience_text must be non-empty")
+    assessment = ledger.assess(prediction_id)
+    outcome = assessment.outcome
+    if outcome is None or not outcome.verified:
+        raise PermissionError("only verified feedback can enter the training corpus")
+    if outcome.observed_value is None:
+        raise ValueError("verified feedback requires an explicit numeric observed_value")
+    if not callable(getattr(store, "append", None)):
+        raise TypeError("store must expose append(example, context=...)")
+    from core24k.data.cognitive_experiences import CognitiveTrainingExample
+    example = CognitiveTrainingExample(
+        example_id=example_id, group_id=group_id, text=experience_text,
+        action_id=assessment.prediction.strategy_id,
+        value_target=outcome.observed_value, source=outcome.source,
+        license_id=license_id, rights_verified=True,
+        observed_action_outcome_value=outcome.observed_value,
+    )
+    store.append(example, context=context)
+    return example
