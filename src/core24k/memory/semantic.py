@@ -36,12 +36,15 @@ class SemanticRelation:
     source: str
     evidence_id: str | None = None
     polarity: bool = True
+    context_ref: str | None = None
 
     def __post_init__(self) -> None:
         for name in ("assertion_id", "subject_id", "predicate", "object_id", "source"):
             object.__setattr__(self, name, _required(getattr(self, name), name))
         if self.evidence_id is not None:
             object.__setattr__(self, "evidence_id", _required(self.evidence_id, "evidence_id"))
+        if self.context_ref is not None:
+            object.__setattr__(self, "context_ref", _required(self.context_ref, "context_ref"))
         if not isinstance(self.polarity, bool):
             raise ValueError("polarity must be boolean")
 
@@ -105,10 +108,12 @@ class SemanticMemory:
         object_id: str | None = None,
         evidence_id: str | None = None,
         polarity: bool | None = None,
+        context_ref: str | None = None,
     ) -> tuple[SemanticRelation, ...]:
         """Filter directed assertions without collapsing conflicts or duplicates."""
         filters = (("subject_id", subject_id), ("predicate", predicate),
-                   ("object_id", object_id), ("evidence_id", evidence_id))
+                   ("object_id", object_id), ("evidence_id", evidence_id),
+                   ("context_ref", context_ref))
         for name, value in filters:
             if value is not None:
                 _required(value, name)
@@ -121,6 +126,7 @@ class SemanticMemory:
             and (object_id is None or item.object_id == object_id)
             and (evidence_id is None or item.evidence_id == evidence_id)
             and (polarity is None or item.polarity is polarity)
+            and (context_ref is None or item.context_ref == context_ref)
         )
 
     def neighbors(self, concept_id: str) -> tuple[tuple[SemanticRelation, Concept], ...]:

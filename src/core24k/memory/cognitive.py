@@ -2,10 +2,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from core24k.cognition.beliefs import BeliefAssessment, BeliefLedger, Evidence
+from core24k.cognition.beliefs import (
+    BeliefAssessment, BeliefLedger, BeliefStatus, Evidence, Proposition,
+)
 from .episodic import Episode, EpisodicMemory
 from .semantic import Concept, SemanticMemory, SemanticRelation
+
+if TYPE_CHECKING:
+    from core24k.learning.induction import RelationProposal
 
 
 @dataclass(frozen=True)
@@ -19,14 +25,7 @@ class CognitiveContext:
 
 
 class CognitiveMemory:
-    """Coordinate the three memory stores without silently inferring knowledge.
-
-    Episodes record what happened, semantic relations record explicit claims,
-    and the belief ledger records evidence and its polarity. A relation that
-    cites evidence must reference evidence already present in this ledger.
-    This facade does not infer relations from episodes or promote evidence to
-    truth; reasoning code must request explicit belief assessments.
-    """
+    """Coordinate memory stores without silently inferring or promoting knowledge."""
 
     def __init__(
         self,
@@ -56,6 +55,59 @@ class CognitiveMemory:
                     f"relation references evidence absent from belief ledger: {relation.evidence_id}"
                 )
         self.semantic.add_relation(relation)
+
+    def accept_induced_relation(
+        self,
+        proposal: RelationProposal,
+        *,
+        assertion_id: str,
+        subject_concept_id: str,
+        object_concept_id: str,
+        evidence_id: str,
+    ) -> SemanticRelation:
+        """Explicitly accept a supported proposal against matching belief evidence.
+
+        This operation is never called by induction itself. It requires a
+        separate caller decision, exact concept-label alignment, and a
+        non-contested belief assessment in the ledger. Context is retained on
+        the resulting semantic edge.
+        """
+        from core24k.learning.induction import RelationProposal
+
+        if not isinstance(proposal, RelationProposal):
+            raise TypeError("proposal must be a RelationProposal")
+        if proposal.status != "supported":
+            raise ValueError("only supported, non-contested proposals can be accepted")
+        subject = self.semantic.concept(subject_concept_id)
+        object_ = self.semantic.concept(object_concept_id)
+        if subject is None or object_ is None:
+            raise ValueError("proposal concepts must already exist in semantic memory")
+        if subject.label != proposal.subject or object_.label != proposal.object:
+            raise ValueError("proposal labels must exactly match the selected concepts")
+
+        proposition = Proposition(subject.label, proposal.predicate, object_.label)
+        assessment = self.beliefs.assess(proposition)
+        if assessment.status is not BeliefStatus.SUPPORTED:
+            raise ValueError("matching belief evidence must be supported and uncontested")
+        selected = next(
+            (item for item in assessment.supporting_evidence if item.evidence_id == evidence_id),
+            None,
+        )
+        if selected is None:
+            raise ValueError("evidence_id must identify supporting evidence for this proposition")
+
+        relation = SemanticRelation(
+            assertion_id=assertion_id,
+            subject_id=subject_concept_id,
+            predicate=proposal.predicate,
+            object_id=object_concept_id,
+            source=selected.source,
+            evidence_id=selected.evidence_id,
+            polarity=proposal.polarity,
+            context_ref=proposal.context_ref,
+        )
+        self.add_relation(relation)
+        return relation
 
     def context_for(self, concept_id: str) -> CognitiveContext:
         concept = self.semantic.concept(concept_id)
