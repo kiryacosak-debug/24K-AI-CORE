@@ -160,17 +160,25 @@ def collate_cognitive_multimodal(rows: Sequence[dict[str, Tensor]], *,
     if not rows:
         raise ValueError("cannot collate an empty multimodal batch")
     visual_names = sorted(key for key in rows[0] if key.startswith("visual_"))
+    video_present = "video_clip" in rows[0]
     expected = {"input_ids", "action_target", "value_target", *visual_names}
+    if video_present:
+        expected.add("video_clip")
     for row in rows:
         if set(row) != expected:
             raise ValueError("all multimodal examples in a batch must expose the same fields")
-    text_rows = [{key: value for key, value in row.items() if not key.startswith("visual_")} for row in rows]
+    text_rows = [{key: value for key, value in row.items() if not key.startswith("visual_") and key != "video_clip"} for row in rows]
     batch = collate_cognitive_examples(text_rows, pad_token_id=pad_token_id)
     for name in visual_names:
         tensors = [row[name] for row in rows]
         if any(item.shape != tensors[0].shape for item in tensors):
             raise ValueError("visual tensors in a batch must have identical shapes")
         batch[name] = torch.stack(tensors)
+    if video_present:
+        clips = [row["video_clip"] for row in rows]
+        if any(item.shape != clips[0].shape for item in clips):
+            raise ValueError("video clips in a batch must have identical shapes")
+        batch["video_clip"] = torch.stack(clips)
     return batch
 
 
