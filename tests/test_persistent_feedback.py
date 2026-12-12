@@ -1,12 +1,18 @@
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
+import torch
 
 from core24k.auth.session import PrincipalContext, TenantScope
 from core24k.cognition.beliefs import Evidence, Proposition
 from core24k.cognition.cycle import CognitiveCycle
 from core24k.cognition.projection import proposition_fact
 from core24k.cognition.symbolic import ActionOperator, WorldState
+from core24k.cognition.agent import NativeCognitiveAgent
+from core24k.data.cognitive_experiences import ActionOntology
+from core24k.models.cognitive_core import NativeCognitiveCore
+from core24k.tokenization import NativeBPETokenizer
 from core24k.learning.feedback import FeedbackStatus, Prediction, PredictionOutcome
 from core24k.learning.persistent_feedback import SQLiteLearningLedgerStore
 from core24k.profiles.access import ProfilePrincipal
@@ -135,3 +141,44 @@ def test_planned_action_and_observed_execution_are_persisted_separately(tmp_path
     assert store.count(context=context) == (1, 1)
     restored = store.load(context=context)
     assert restored.performance("finish", context_ref="task-1").mean_observed_value == pytest.approx(0.6)
+
+
+def test_native_agent_persists_its_decision_prediction(tmp_path):
+    store = SQLiteLearningLedgerStore(tmp_path / "feedback-agent.sqlite3")
+    context = make_context("tenant-a")
+    cycle = CognitiveCycle.from_persistent_feedback(store, context)
+    tokenizer = NativeBPETokenizer.train(["task ready done"], vocab_size=300)
+    model = NativeCognitiveCore(
+        vocab_size=max(300, tokenizer.vocab_size), width=16, depth=1,
+        heads=2, max_sequence_length=32, num_actions=1,
+    )
+    with torch.no_grad():
+        model.action_outcome_confidence_head[-1].weight.zero_()
+        model.action_outcome_confidence_head[-1].bias.fill_(8.0)
+        model.action_outcome_uncertainty_head[-1].weight.zero_()
+        model.action_outcome_uncertainty_head[-1].bias.fill_(-5.0)
+    serving = SimpleNamespace(
+        snapshot=lambda: SimpleNamespace(
+            model=model, version=SimpleNamespace(version="native-test"),
+        ),
+    )
+    ready = Proposition("task", "state", "ready")
+    done = Proposition("task", "state", "done")
+    cycle.beliefs.add(Evidence("ready-proof", ready, "verified", 0.99, NOW, True, "signed"))
+    finish = ActionOperator(
+        "finish", frozenset({proposition_fact(ready)}),
+        frozenset({proposition_fact(done)}),
+    )
+    agent = NativeCognitiveAgent(
+        serving=serving, cycle=cycle, tokenizer=tokenizer,
+        ontology=ActionOntology("actions-v1", ("finish",)),
+    )
+    result = agent.reason(
+        "task ready", known_propositions=(ready, done), goals=(done,),
+        actions=(finish,), plan_id="agent-plan", strategy_id="finish",
+        created_at=NOW, context=context, feedback_store=store,
+    )
+    assert result.plan_recorded is True
+    assert result.selected_action_id == "finish"
+    assert store.count(context=context) == (1, 0)
+    assert store.load(context=context).predictions("finish")[0].prediction_id == "agent-plan"
