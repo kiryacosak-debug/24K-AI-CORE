@@ -199,8 +199,13 @@ def fit_cognitive_core(
 ) -> list[dict[str, float]]:
     """Train epochs, evaluate held-out data, and save the best validation checkpoint."""
     config.validate()
+    if config.epochs > 1:
+        if iter(train_batches) is train_batches:
+            raise ValueError("multi-epoch training requires a re-iterable training loader")
+        if iter(validation_batches) is validation_batches:
+            raise ValueError("multi-epoch evaluation requires a re-iterable validation loader")
     torch.manual_seed(config.seed)
-    history: list[dict[str, float]] = []
+    history: list[dict[str, float]] =
     best_validation = float("inf")
     global_step = 0
     for epoch in range(config.epochs):

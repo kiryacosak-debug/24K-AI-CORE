@@ -111,3 +111,16 @@ def test_fit_saves_best_validation_checkpoint(tmp_path):
 def test_config_rejects_invalid_epochs():
     with pytest.raises(ValueError):
         CognitiveTrainingConfig(epochs=0).validate()
+
+
+
+def test_multi_epoch_fit_rejects_one_shot_iterators(tmp_path):
+    model = make_model()
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    with pytest.raises(ValueError, match="re-iterable training loader"):
+        fit_cognitive_core(
+            model, iter(batches()), batches(), optimizer,
+            device=torch.device("cpu"),
+            config=CognitiveTrainingConfig(epochs=2),
+            checkpoint_path=tmp_path / "best.pt",
+        )

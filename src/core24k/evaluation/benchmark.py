@@ -103,8 +103,8 @@ def _greedy_completion(
     prompt_ids = tokenizer.encode(prompt, add_bos=True)
     if not prompt_ids:
         raise ValueError("benchmark prompt encoded to an empty sequence")
-    if len(prompt_ids) >= model.max_sequence_length:
-        raise ValueError("benchmark prompt leaves no room for completion")
+    if len(prompt_ids) + max_new_tokens > model.max_sequence_length:
+        raise ValueError("prompt plus requested completion exceeds model max_sequence_length")
     if model.vocab_size < tokenizer.vocab_size:
         raise ValueError("model vocabulary is smaller than the native tokenizer")
     generated: list[int] = []
@@ -183,4 +183,65 @@ def evaluate_native_benchmark(
         "overall": summarize(records),
         "by_task": task_scores,
         "cases": records,
+    }
+
+
+
+@torch.inference_mode()
+def compare_native_benchmark(
+    baseline_model: NativeCognitiveCore,
+    updated_model: NativeCognitiveCore,
+    tokenizer: NativeBPETokenizer,
+    benchmark: CognitiveBenchmark,
+    *,
+    max_new_tokens: int = 64,
+) -> dict[str, object]:
+    """Compare two model states on the exact same untouched held-out test cases."""
+    if baseline_model.architecture_id != updated_model.architecture_id:
+        raise ValueError("model architecture IDs differ")
+    if baseline_model.architecture_revision != updated_model.architecture_revision:
+        raise ValueError("model architecture revisions differ")
+    if (
+        baseline_model.vocab_size != updated_model.vocab_size
+        or baseline_model.max_sequence_length != updated_model.max_sequence_length
+    ):
+        raise ValueError("model inference dimensions differ")
+    before = evaluate_native_benchmark(
+        baseline_model, tokenizer, benchmark, split="test",
+        max_new_tokens=max_new_tokens,
+    )
+    after = evaluate_native_benchmark(
+        updated_model, tokenizer, benchmark, split="test",
+        max_new_tokens=max_new_tokens,
+    )
+    before_overall = before["overall"]
+    after_overall = after["overall"]
+    assert isinstance(before_overall, dict) and isinstance(after_overall, dict)
+    tasks: dict[str, dict[str, float]] = {}
+    before_tasks = before["by_task"]
+    after_tasks = after["by_task"]
+    assert isinstance(before_tasks, dict) and isinstance(after_tasks, dict)
+    for task in sorted(set(before_tasks) | set(after_tasks)):
+        left, right = before_tasks[task], after_tasks[task]
+        tasks[task] = {
+            "exact_match_rate_delta": float(right["exact_match_rate"]) - float(left["exact_match_rate"]),
+            "mean_token_accuracy_delta": float(right["mean_token_accuracy"]) - float(left["mean_token_accuracy"]),
+        }
+    return {
+        "split": "test",
+        "cases_compared": int(before_overall["cases"]),
+        "baseline": before_overall,
+        "updated": after_overall,
+        "delta": {
+            "exact_match_rate": float(after_overall["exact_match_rate"]) - float(before_overall["exact_match_rate"]),
+            "mean_token_accuracy": float(after_overall["mean_token_accuracy"]) - float(before_overall["mean_token_accuracy"]),
+        },
+        "by_task_delta": tasks,
+        "improved": (
+            float(after_overall["exact_match_rate"]) > float(before_overall["exact_match_rate"])
+            or (
+                float(after_overall["exact_match_rate"]) == float(before_overall["exact_match_rate"])
+                and float(after_overall["mean_token_accuracy"]) > float(before_overall["mean_token_accuracy"])
+            )
+        ),
     }
