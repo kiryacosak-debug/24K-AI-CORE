@@ -6,9 +6,9 @@ execute actions, or mutate beliefs/model weights from unverified observations.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Iterable, Mapping
+from typing import Iterable, Mapping, Any
 
-from core24k.cognition.beliefs import Proposition
+from core24k.cognition.beliefs import BeliefLedger, Proposition
 from core24k.cognition.decision import (
     DecisionCandidate, DecisionEngine, DecisionResult,
 )
@@ -18,7 +18,6 @@ from core24k.cognition.revision import (
     ReasoningErrorKind, ReasoningRevisionLedger, RevisionProposal,
 )
 from core24k.cognition.symbolic import ActionOperator, WorldState
-from core24k.memory.cognitive import CognitiveMemory
 
 
 class CognitiveCycle:
@@ -27,13 +26,21 @@ class CognitiveCycle:
     def __init__(
         self,
         *,
-        memory: CognitiveMemory | None = None,
+        beliefs: BeliefLedger | None = None,
+        memory: Any | None = None,
         decision_engine: DecisionEngine | None = None,
         planner: EvidenceGroundedPlanner | None = None,
         observer: PlanExecutionObserver | None = None,
         revisions: ReasoningRevisionLedger | None = None,
     ) -> None:
-        self.memory = memory if memory is not None else CognitiveMemory()
+        if memory is not None and not isinstance(getattr(memory, "beliefs", None), BeliefLedger):
+            raise TypeError("memory must expose a BeliefLedger as .beliefs")
+        if beliefs is not None and memory is not None and beliefs is not memory.beliefs:
+            raise ValueError("explicit beliefs must be the same ledger owned by memory")
+        self.memory = memory
+        self.beliefs = memory.beliefs if memory is not None else (
+            beliefs if beliefs is not None else BeliefLedger()
+        )
         self.decision_engine = decision_engine if decision_engine is not None else DecisionEngine()
         self.planner = planner if planner is not None else EvidenceGroundedPlanner()
         self.observer = observer if observer is not None else PlanExecutionObserver()
@@ -41,7 +48,7 @@ class CognitiveCycle:
 
     def decide(self, candidates: Iterable[DecisionCandidate]) -> DecisionResult:
         """Rank explicit choices against the cycle's current evidence ledger."""
-        return self.decision_engine.decide(candidates, beliefs=self.memory.beliefs)
+        return self.decision_engine.decide(candidates, beliefs=self.beliefs)
 
     def plan(
         self,
@@ -53,7 +60,7 @@ class CognitiveCycle:
     ) -> GroundedPlan:
         """Create a bounded plan from supported, uncontested beliefs only."""
         return self.planner.plan(
-            self.memory.beliefs,
+            self.beliefs,
             known_propositions=known_propositions,
             goals=goals,
             actions=actions,

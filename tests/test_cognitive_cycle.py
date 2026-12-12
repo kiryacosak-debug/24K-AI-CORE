@@ -17,7 +17,7 @@ def test_native_cycle_decides_plans_observes_and_proposes_revision():
     ready = Proposition("task", "state", "ready")
     done = Proposition("task", "state", "done")
     uncertain = Proposition("task", "owner", "unknown")
-    cycle.memory.add_evidence(
+    cycle.beliefs.add(
         Evidence("ready-proof", ready, "verified-input", 0.96, NOW, True, "signed")
     )
 
@@ -68,7 +68,7 @@ def test_cycle_refuses_revision_from_unverified_observation():
     cycle = CognitiveCycle()
     ready = Proposition("task", "state", "ready")
     done = Proposition("task", "state", "done")
-    cycle.memory.add_evidence(
+    cycle.beliefs.add(
         Evidence("ready-proof", ready, "verified-input", 0.96, NOW, True, "signed")
     )
     plan = cycle.plan(
