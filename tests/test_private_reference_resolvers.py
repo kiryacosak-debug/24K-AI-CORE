@@ -154,3 +154,53 @@ def test_video_resolver_rejects_reference_role_mismatch():
     )
     with pytest.raises(AssetStorageError, match="kind"):
         resolver.resolve_video_inputs(request)
+
+
+def test_private_edit_resolver_loads_source_and_explicit_binary_mask():
+    assets, owner, _, _ = setup_assets()
+    source = assets.upload(
+        profile_id="profile", asset_kind=AssetKind.BODY_REFERENCE,
+        content=png(), context=owner,
+    )
+    mask_stream = BytesIO()
+    mask_image = Image.new("L", (24, 24), 0)
+    for x in range(12):
+        for y in range(24):
+            mask_image.putpixel((x, y), 255)
+    mask_image.save(mask_stream, format="PNG")
+    mask = assets.upload(
+        profile_id="profile", asset_kind=AssetKind.OTHER,
+        content=mask_stream.getvalue(), context=owner,
+    )
+    from core24k.inference.reference_resolvers import PrivateImageEditReferenceResolver
+    resolver = PrivateImageEditReferenceResolver(assets, owner)
+    request = GenerationRequest(
+        TaskType.IMAGE_EDIT, "change the editable area",
+        reference_ids=(source.asset_id, mask.asset_id), width=24, height=24,
+    )
+    resolved = resolver.resolve_edit_inputs(request)
+    assert tuple(resolved["source_images"].shape) == (1, 3, 24, 24)
+    assert tuple(resolved["edit_mask"].shape) == (1, 1, 24, 24)
+    assert torch.all(resolved["edit_mask"][..., :, :12] == 1)
+    assert torch.all(resolved["edit_mask"][..., :, 12:] == 0)
+
+
+def test_private_edit_resolver_rejects_missing_mask_and_cross_tenant_assets():
+    assets, owner, _, _ = setup_assets()
+    source = assets.upload(
+        profile_id="profile", asset_kind=AssetKind.BODY_REFERENCE,
+        content=png(), context=owner,
+    )
+    from core24k.inference.reference_resolvers import PrivateImageEditReferenceResolver
+    resolver = PrivateImageEditReferenceResolver(assets, owner)
+    missing_mask = GenerationRequest(
+        TaskType.IMAGE_EDIT, "edit", reference_ids=(source.asset_id,),
+    )
+    with pytest.raises(ValueError, match="exactly two"):
+        resolver.resolve_edit_inputs(missing_mask)
+    attacker = PrivateImageEditReferenceResolver(assets, context("attacker"))
+    with pytest.raises(AssetStorageError):
+        attacker.resolve_edit_inputs(GenerationRequest(
+            TaskType.IMAGE_EDIT, "edit",
+            reference_ids=(source.asset_id, source.asset_id),
+        ))

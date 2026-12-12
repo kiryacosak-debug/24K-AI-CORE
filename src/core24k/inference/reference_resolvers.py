@@ -117,3 +117,60 @@ class PrivateVideoReferenceResolver:
         if not references:
             raise ValueError("video request contains no resolvable image references")
         return {"reference_images": references}
+
+
+class PrivateImageEditReferenceResolver:
+    """Resolve a private source image and explicit user-provided edit mask.
+
+    reference_ids must contain exactly two private assets: source first, mask
+    second. The mask is grayscale; white pixels are editable and black pixels
+    are protected. No automatic segmentation or guessed mask is performed.
+    """
+
+    def __init__(
+        self,
+        assets: PrivateAssetService,
+        context: PrincipalContext,
+        *,
+        input_range: str = "minus_one_to_one",
+    ) -> None:
+        if input_range not in {"zero_to_one", "minus_one_to_one"}:
+            raise ValueError("input_range must be zero_to_one or minus_one_to_one")
+        self._assets = assets
+        self._context = context
+        self._input_range = input_range
+
+    def resolve_edit_inputs(self, request: Any) -> dict[str, Any]:
+        if len(request.reference_ids) != 2:
+            raise ValueError("image edit requires exactly two references: source image and mask")
+        source_id, mask_id = request.reference_ids
+        _, source_bytes = self._assets.read_private_asset(source_id, self._context)
+        _, mask_bytes = self._assets.read_private_asset(
+            mask_id, self._context, expected_kind=AssetKind.OTHER
+        )
+        try:
+            import numpy as np
+            import torch
+        except ImportError as exc:
+            raise RuntimeError("PyTorch and NumPy are required for image editing") from exc
+        try:
+            with Image.open(BytesIO(source_bytes)) as image:
+                image.load()
+                source = image.convert("RGB").resize(
+                    (request.width, request.height), Image.Resampling.LANCZOS
+                )
+            with Image.open(BytesIO(mask_bytes)) as image:
+                image.load()
+                mask = image.convert("L").resize(
+                    (request.width, request.height), Image.Resampling.NEAREST
+                )
+        except Exception as exc:
+            raise ValueError("source image or edit mask could not be decoded") from exc
+
+        source_array = np.asarray(source, dtype=np.float32) / 255.0
+        if self._input_range == "minus_one_to_one":
+            source_array = source_array * 2.0 - 1.0
+        source_tensor = torch.from_numpy(source_array.copy()).permute(2, 0, 1).unsqueeze(0)
+        mask_array = (np.asarray(mask, dtype=np.uint8) >= 128).astype(np.float32)
+        mask_tensor = torch.from_numpy(mask_array.copy()).unsqueeze(0).unsqueeze(0)
+        return {"source_images": source_tensor, "edit_mask": mask_tensor}
