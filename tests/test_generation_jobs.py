@@ -3,6 +3,7 @@ from dataclasses import replace
 import pytest
 
 from core24k.auth.session import PrincipalContext, TenantScope
+from core24k.jobs.worker import BackendFailure, GenerationWorker
 from core24k.jobs.postgres import PostgresGenerationJobRepository
 from core24k.jobs.engine import (
     GenerationJobService, IdempotencyConflict, InMemoryGenerationJobRepository,
@@ -164,3 +165,50 @@ def test_job_payload_rejects_credentials_and_biometric_embeddings():
 
 def test_postgres_repository_is_importable():
     assert PostgresGenerationJobRepository is not None
+
+
+
+class SuccessfulBackend:
+    def execute(self, job, context):
+        assert not context.cancellation_requested()
+        context.heartbeat(2)
+        return "asset-generated-1"
+
+
+class BusyBackend:
+    def execute(self, job, context):
+        raise BackendFailure("provider_busy", retryable=True)
+
+
+class PermanentBackend:
+    def execute(self, job, context):
+        raise BackendFailure("invalid_request", retryable=False)
+
+
+def test_worker_runs_backend_and_persists_private_result_reference():
+    svc, repo = service()
+    job = svc.submit(request(), context(), now=1)
+    worker = GenerationWorker(repo, {JobOperation.GENERATE: SuccessfulBackend()}, lease_seconds=30)
+    outcome = worker.run_once(context(), "worker-a", now=1)
+    assert outcome.job_id == job.job_id
+    assert outcome.status is JobStatus.SUCCEEDED
+    assert repo.get(job.job_id, context()).result_ref == "asset-generated-1"
+
+
+def test_worker_retries_transient_failures_without_leaking_provider_text():
+    svc, repo = service()
+    job = svc.submit(request(), context(), now=1)
+    worker = GenerationWorker(repo, {JobOperation.GENERATE: BusyBackend()})
+    outcome = worker.run_once(context(), "worker-a", now=1)
+    assert outcome.status is JobStatus.QUEUED
+    assert outcome.error_code == "provider_busy"
+    assert repo.get(job.job_id, context()).available_at == 3
+
+
+def test_worker_does_not_retry_permanent_backend_failures():
+    svc, repo = service()
+    job = svc.submit(request(), context(), now=1)
+    worker = GenerationWorker(repo, {JobOperation.GENERATE: PermanentBackend()})
+    outcome = worker.run_once(context(), "worker-a", now=1)
+    assert outcome.status is JobStatus.FAILED
+    assert outcome.error_code == "invalid_request"

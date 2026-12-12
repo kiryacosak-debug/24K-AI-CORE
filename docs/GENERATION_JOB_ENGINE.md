@@ -26,3 +26,8 @@ Workers claim jobs with \`FOR UPDATE SKIP LOCKED\`. Leases prevent two workers f
 \`InMemoryGenerationJobRepository\` is a test adapter only. \`PostgresGenerationJobRepository\` expects migrations 0001, 0002 and 0003 and a trusted psycopg connection factory. The runtime DB role must have tenant RLS enforcement and the necessary table permissions. No database, worker process, GPU, inference model or provider is provisioned by this commit. The queue is infrastructure for generation, not a generator itself.
 
 For production, add a transactional outbox for external dispatch, object-store result verification, queue-age/lease monitoring, rate limits and per-tenant concurrency limits. A worker must verify that uploaded reference assets belong to the same tenant before using them.
+
+
+## Worker adapter boundary
+
+`GenerationWorker` invokes a backend registered for the job operation. The backend receives a lease-aware execution context with heartbeat and cancellation polling. Transient failures are retried with capped exponential backoff; permanent failures stop immediately. Provider exception text is never persisted—only a validated short error code is stored. The backend must upload output to private asset storage and return its opaque asset identifier. This adapter does not provide inference weights, GPU scheduling, or an active worker process.

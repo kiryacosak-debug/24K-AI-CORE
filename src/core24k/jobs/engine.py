@@ -168,7 +168,7 @@ class GenerationJobRepository(Protocol):
     ) -> GenerationJob: ...
     def fail(
         self, job_id: str, lease_token: str, context: PrincipalContext,
-        now: float, error_code: str, retry_delay: float,
+        now: float, error_code: str, retry_delay: float, retryable: bool = True,
     ) -> GenerationJob: ...
     def cancel(self, job_id: str, context: PrincipalContext, now: float) -> GenerationJob: ...
     def acknowledge_cancel(
@@ -255,7 +255,7 @@ class InMemoryGenerationJobRepository:
                 if job.tenant_id != context.tenant.tenant_id:
                     continue
                 if job.status is JobStatus.RUNNING and job.lease_expires_at is not None and job.lease_expires_at <= now:
-                    status = JobStatus.QUEUED if job.attempt_count < job.max_attempts else JobStatus.FAILED
+                    status = JobStatus.QUEUED if retryable and job.attempt_count < job.max_attempts else JobStatus.FAILED
                     updated = replace(
                         job, status=status, lease_owner=None, lease_token=None, lease_expires_at=None,
                         error_code="lease_expired", available_at=now, updated_at=now,
@@ -327,7 +327,7 @@ class InMemoryGenerationJobRepository:
 
     def fail(
         self, job_id: str, lease_token: str, context: PrincipalContext,
-        now: float, error_code: str, retry_delay: float,
+        now: float, error_code: str, retry_delay: float, retryable: bool = True,
     ) -> GenerationJob:
         if not error_code or len(error_code) > 96 or retry_delay < 0 or retry_delay > 86400 or not math.isfinite(retry_delay):
             raise ValueError("a bounded error code and retry delay between 0 and 86400 seconds are required")

@@ -232,14 +232,14 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                     self._event(cursor, updated, job.lease_owner or job.owner_subject, "job.succeeded", JobStatus.RUNNING, JobStatus.SUCCEEDED, now)
                     return updated
 
-    def fail(self, job_id: str, lease_token: str, context: PrincipalContext, now: float, error_code: str, retry_delay: float) -> GenerationJob:
+    def fail(self, job_id: str, lease_token: str, context: PrincipalContext, now: float, error_code: str, retry_delay: float, retryable: bool = True) -> GenerationJob:
         if not error_code or len(error_code) > 96 or retry_delay < 0 or retry_delay > 86400 or not math.isfinite(retry_delay):
             raise ValueError("a bounded error code and retry delay between 0 and 86400 seconds are required")
         with self._connection_factory() as connection:
             with connection.transaction():
                 with connection.cursor() as cursor:
                     job = self._leased(cursor, job_id, lease_token, context, now)
-                    status = JobStatus.QUEUED if job.attempt_count < job.max_attempts else JobStatus.FAILED
+                    status = JobStatus.QUEUED if retryable and job.attempt_count < job.max_attempts else JobStatus.FAILED
                     cursor.execute(
                         f"""UPDATE core_generation_jobs SET status = %s, error_code = %s,
                         available_at = %s, finished_at = %s, updated_at = %s, lease_owner = NULL,
