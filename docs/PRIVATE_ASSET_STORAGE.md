@@ -14,22 +14,22 @@ The provider-neutral service is in `src/core24k/storage/private_assets.py`.
 - Downloads require metadata lookup under the authenticated tenant and use a signed URL capped at five minutes.
 - Upload compensates by deleting the object if metadata persistence fails.
 
-## Production adapter requirements
+## Production adapters and composition
 
-Implement `PrivateObjectStore` using a private bucket/container:
-- Block public access at the bucket level.
-- Encrypt at rest and in transit.
-- Use random immutable object keys; never accept arbitrary client-supplied keys.
-- Sign GET URLs only after the metadata service authorizes the caller; keep expiry short.
-- Apply upload byte limits at the gateway as well as in this service.
-- Do not log image bytes, signed URLs, access tokens, or sensitive prompt payloads.
+- `src/core24k/storage/postgres_metadata.py`: psycopg 3-compatible tenant-scoped metadata repository.
+- `src/core24k/storage/s3_objects.py`: S3-compatible object store adapter for AWS S3 or MinIO.
+- `src/core24k/storage/factory.py`: `build_private_asset_service(...)` composes those adapters with the profile repository.
 
-Implement `AssetMetadataRepository` against PostgreSQL and use the same transaction-scoped verified tenant context described in `POSTGRES_RLS.md`. The existing `core_profile_assets` table is the metadata target. Enforce same-tenant profile foreign keys and tenant RLS in the database.
+Install the optional `postgres` and `s3` dependency extras. The backend must supply a trusted connection factory and configured S3 client. The bucket must block public access; the adapter never sets a public ACL and requests server-side AES256 encryption.
+
+## Production image validation still required
+
+The initial service checks file signatures, not complete image decoding. Before production, decode images in a resource-limited worker, enforce pixel/dimension limits, strip or normalize EXIF metadata as appropriate, scan uploads, and reject malformed or decompression-bomb files. The service does not yet generate thumbnails or run face/pose preprocessing.
+
+## Deletion consistency
+
+Deletion currently removes the object and then its metadata. A production adapter should use a transactional outbox/tombstone workflow so transient object-store failures cannot leave inconsistent metadata or inaccessible orphan objects.
 
 ## Important boundaries
 
-The in-memory object store and metadata repository are test adapters only. They are not durable, encrypted, or suitable for deployment. No cloud bucket, PostgreSQL connection, or signed-URL provider is configured by this commit.
-
-The initial validation checks file signatures, not complete image decoding. Before production, decode images in a resource-limited worker, enforce pixel/dimension limits, strip or normalize EXIF metadata as appropriate, scan uploads, and reject malformed or decompression-bomb files. The service does not yet generate thumbnails or run face/pose preprocessing.
-
-Deletion currently removes the object and then its metadata. A production adapter should use a transactional outbox/tombstone workflow so transient object-store failures cannot leave inconsistent metadata or inaccessible orphan objects.
+The in-memory object store and metadata repository are test adapters only. They are not durable, encrypted, or suitable for deployment. No cloud bucket, PostgreSQL connection, credentials, or signed-URL provider is configured by these commits.
