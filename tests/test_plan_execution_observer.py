@@ -83,3 +83,59 @@ def test_one_plan_cannot_receive_multiple_canonical_outcomes():
     observer.observe("p4", outcome_id="o4", **kwargs)
     with pytest.raises(ValueError, match="one canonical outcome"):
         observer.observe("p4", outcome_id="o5", **kwargs)
+
+
+def test_verified_failed_plan_can_create_explicit_revision_proposal():
+    from core24k.cognition.revision import ReasoningErrorKind, ReasoningRevisionLedger
+
+    plan, _ = build_plan()
+    observer = PlanExecutionObserver()
+    observer.record_plan("p6", "planner-v1", plan, created_at=NOW)
+    observer.observe(
+        "p6", outcome_id="o6", observed_actions=("complete-task",),
+        final_state=WorldState(frozenset()), observed_at=NOW,
+        source="signed-monitor", verified=True, provenance="signed-trace-6",
+    )
+    revisions = ReasoningRevisionLedger()
+    proposal = observer.propose_revision(
+        "p6", revisions, proposal_id="r6",
+        error_kind=ReasoningErrorKind.EXECUTION,
+        diagnosis="The observed execution did not establish the requested goal.",
+        revised_conclusion="Verify the final state before reporting task completion.",
+        created_at=NOW,
+    )
+    assert proposal.supporting_evidence_ids == ("o6",)
+    assert proposal.prior_conclusion != proposal.observed_outcome
+
+
+def test_unverified_or_successful_plan_cannot_create_revision_proposal():
+    from core24k.cognition.revision import ReasoningRevisionLedger
+
+    plan, goal = build_plan()
+    observer = PlanExecutionObserver()
+    observer.record_plan("p7", "planner-v1", plan, created_at=NOW)
+    observer.observe(
+        "p7", outcome_id="o7", observed_actions=("complete-task",),
+        final_state=WorldState(frozenset({proposition_fact(goal)})),
+        observed_at=NOW, source="monitor", verified=True, provenance="signed-7",
+    )
+    with pytest.raises(ValueError, match="verified plan-goal mismatch"):
+        observer.propose_revision(
+            "p7", ReasoningRevisionLedger(), proposal_id="r7",
+            error_kind="execution", diagnosis="x", revised_conclusion="y",
+            created_at=NOW,
+        )
+
+    observer2 = PlanExecutionObserver()
+    observer2.record_plan("p8", "planner-v1", plan, created_at=NOW)
+    observer2.observe(
+        "p8", outcome_id="o8", observed_actions=("complete-task",),
+        final_state=WorldState(frozenset()), observed_at=NOW,
+        source="unverified-monitor",
+    )
+    with pytest.raises(ValueError, match="verified plan-goal mismatch"):
+        observer2.propose_revision(
+            "p8", ReasoningRevisionLedger(), proposal_id="r8",
+            error_kind="execution", diagnosis="x", revised_conclusion="y",
+            created_at=NOW,
+        )

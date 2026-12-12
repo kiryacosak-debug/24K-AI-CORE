@@ -118,3 +118,45 @@ class PlanExecutionObserver:
             goal_achieved=achieved,
             assessment=assessment,
         )
+
+    def propose_revision(
+        self,
+        plan_id: str,
+        revisions,
+        *,
+        proposal_id: str,
+        error_kind,
+        diagnosis: str,
+        revised_conclusion: str,
+        created_at: datetime,
+        supporting_evidence_ids: tuple[str, ...] = (),
+        contradicting_evidence_ids: tuple[str, ...] = (),
+    ):
+        """Create a revision proposal only from a verified failed plan outcome.
+
+        Diagnosis and revised conclusion remain explicit caller inputs; the
+        observer does not invent a cause or silently alter planner behaviour.
+        """
+        from .revision import ReasoningRevisionLedger
+
+        if not isinstance(revisions, ReasoningRevisionLedger):
+            raise TypeError("revisions must be a ReasoningRevisionLedger")
+        assessment = self.ledger.assess(plan_id)
+        if assessment.status.value != "mismatch" or assessment.outcome is None:
+            raise ValueError("revision requires a verified plan-goal mismatch")
+        if not assessment.outcome.verified or not assessment.outcome.provenance:
+            raise ValueError("revision requires a verified outcome with provenance")
+        if not isinstance(supporting_evidence_ids, tuple):
+            raise ValueError("supporting_evidence_ids must be a tuple")
+        evidence = tuple(dict.fromkeys((*supporting_evidence_ids, assessment.outcome.outcome_id)))
+        return revisions.propose(
+            self.ledger,
+            proposal_id=proposal_id,
+            prediction_id=plan_id,
+            error_kind=error_kind,
+            diagnosis=diagnosis,
+            revised_conclusion=revised_conclusion,
+            supporting_evidence_ids=evidence,
+            contradicting_evidence_ids=contradicting_evidence_ids,
+            created_at=created_at,
+        )
