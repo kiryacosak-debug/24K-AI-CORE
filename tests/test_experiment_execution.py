@@ -178,3 +178,44 @@ def test_native_executor_requires_approval_before_native_training():
     assert memory.for_benchmark(
         context=context(), model_id="core", benchmark_sha256=benchmark,
     ) == ()
+
+
+
+def test_native_executor_rejects_changing_the_benchmark_split_seed():
+    from dataclasses import asdict
+    from core24k.data.cognitive_experiences import (
+        ActionOntology, CognitiveExperienceCorpus, CognitiveTrainingExample,
+    )
+    from core24k.training.controlled_learning import ControlledLearningConfig
+    from core24k.training.experiment_execution import execute_native_controlled_experiment
+
+    corpus = CognitiveExperienceCorpus()
+    for index in range(120):
+        corpus.add(CognitiveTrainingExample(
+            example_id=f"seed-example-{index}", group_id=f"seed-group-{index}",
+            text=f"Distinct split-seed observation {index}.", action_id="observe",
+            value_target=float(index % 2), source="owned", license_id="license:owned",
+            rights_verified=True,
+        ))
+    model = NativeCognitiveCore(
+        vocab_size=512, width=16, depth=1, heads=4,
+        max_sequence_length=32, num_actions=1,
+    )
+    config = ControlledLearningConfig(vocab_size=512, max_length=32)
+    candidate = asdict(config)
+    candidate["split_seed"] = "different-benchmark"
+    invalid = ControlledExperimentProposal(
+        proposed_parameters=candidate, changed_parameter="split_seed",
+        matching_cycles=2, improved=2, regressed=0,
+        mean_action_accuracy_delta=0.1, requires_human_approval=True,
+        recommendation="test",
+    )
+    with pytest.raises(ValueError, match="cannot change split_seed"):
+        execute_native_controlled_experiment(
+            context=context(), model_id="core", cycle_id="split-seed-guard",
+            active_model=model, corpus=corpus,
+            ontology=ActionOntology("actions", ("observe",)),
+            device=torch.device("cpu"), current_config=config,
+            proposal=invalid, causal_memory=InMemoryCausalLearningMemory(),
+            approved=True,
+        )
