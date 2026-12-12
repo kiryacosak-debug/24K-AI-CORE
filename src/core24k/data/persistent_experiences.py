@@ -11,7 +11,7 @@ import sqlite3
 import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, Protocol, runtime_checkable
+from typing import Callable, Iterator, Protocol, runtime_checkable
 
 from core24k.auth.session import PrincipalContext, require_same_tenant
 from core24k.data.cognitive_experiences import CognitiveExperienceCorpus, CognitiveTrainingExample
@@ -287,6 +287,45 @@ class PostgresCognitiveExperienceStore:
                     )
                     if getattr(cursor, "rowcount", 1) != 1:
                         raise ValueError(f"experience cannot transition from {expected} to {target}")
+
+    def load_staged(self, *, context: PrincipalContext) -> tuple[tuple[CognitiveTrainingExample, str], ...]:
+        """Load non-training staged records for deterministic recovery."""
+        tenant_id = self._tenant(context)
+        with self._connection_factory() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    self._install_tenant(cursor, context)
+                    cursor.execute(
+                        """SELECT example_id, group_id, text, action_id, value_target,
+                                  source, license_id, rights_verified, ingestion_state
+                        FROM core_cognitive_experiences
+                        WHERE tenant_id=%s AND ingestion_state IN ('pending_memory','memory_committed')
+                        ORDER BY created_at, example_id""",
+                        (tenant_id,),
+                    )
+                    rows = cursor.fetchall()
+        return tuple((self._row(row[:8]), str(row[8])) for row in rows)
+
+    def recover_pending(
+        self, *, context: PrincipalContext,
+        reconcile_memory: Callable[[CognitiveTrainingExample], bool],
+    ) -> tuple[str, ...]:
+        """Finalize staged experiences after an idempotent memory reconciliation.
+
+        The callback must verify or commit the exact experience in durable memory.
+        Returning False leaves the row staged and excluded from all training reads.
+        """
+        if not callable(reconcile_memory):
+            raise TypeError("reconcile_memory must be callable")
+        recovered = []
+        for example, state in self.load_staged(context=context):
+            if state == "pending_memory":
+                if reconcile_memory(example) is not True:
+                    continue
+                self.mark_memory_committed(example.example_id, context=context)
+            self.mark_ready_for_training(example.example_id, context=context)
+            recovered.append(example.example_id)
+        return tuple(recovered)
 
     def pending_recovery(self, *, context: PrincipalContext) -> tuple[tuple[str, str], ...]:
         """Return staged records requiring memory consolidation or finalization."""

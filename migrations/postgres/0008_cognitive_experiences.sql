@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS core_cognitive_experiences (
     source TEXT NOT NULL CHECK (length(source) BETWEEN 1 AND 512),
     license_id TEXT NOT NULL CHECK (length(license_id) BETWEEN 1 AND 512),
     rights_verified BOOLEAN NOT NULL CHECK (rights_verified = TRUE),
+    ingestion_state TEXT NOT NULL DEFAULT 'ready_for_training'
+        CHECK (ingestion_state IN ('pending_memory','memory_committed','ready_for_training')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id, example_id),
     UNIQUE (tenant_id, text_sha256)
@@ -21,6 +23,8 @@ CREATE INDEX IF NOT EXISTS core_cognitive_experiences_groups_idx
     ON core_cognitive_experiences (tenant_id, group_id, example_id);
 CREATE INDEX IF NOT EXISTS core_cognitive_experiences_created_idx
     ON core_cognitive_experiences (tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS core_cognitive_experiences_recovery_idx
+    ON core_cognitive_experiences (tenant_id, ingestion_state, created_at);
 
 CREATE OR REPLACE FUNCTION core_reject_cognitive_experience_mutation()
 RETURNS trigger LANGUAGE plpgsql AS $$
