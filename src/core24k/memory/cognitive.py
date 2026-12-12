@@ -35,11 +35,11 @@ class CognitiveMemory:
                  semantic: SemanticMemory | None = None, beliefs: BeliefLedger | None = None,
                  provenance: ProvenanceMemory | None = None,
                  error_tracker: RepeatedErrorTracker | None = None) -> None:
-        self.episodic = episodic or EpisodicMemory()
-        self.semantic = semantic or SemanticMemory()
-        self.beliefs = beliefs or BeliefLedger()
-        self.provenance = provenance or ProvenanceMemory()
-        self.error_tracker = error_tracker or RepeatedErrorTracker()
+        self.episodic = episodic if episodic is not None else EpisodicMemory()
+        self.semantic = semantic if semantic is not None else SemanticMemory()
+        self.beliefs = beliefs if beliefs is not None else BeliefLedger()
+        self.provenance = provenance if provenance is not None else ProvenanceMemory()
+        self.error_tracker = error_tracker if error_tracker is not None else RepeatedErrorTracker()
 
     def record_episode(self, episode: Episode) -> None:
         self.episodic.add(episode)
@@ -87,7 +87,9 @@ class CognitiveMemory:
 
         if not isinstance(proposal, RelationProposal):
             raise TypeError("proposal must be a RelationProposal")
-        if not isinstance(evaluation, HypothesisEvaluation) or not evaluation.matches(proposal):
+        if not isinstance(evaluation, HypothesisEvaluation):
+            raise TypeError("evaluation must be a HypothesisEvaluation")
+        if not evaluation.matches(proposal):
             raise ValueError("evaluation must match the exact relation proposal")
         if evaluation.status is not HypothesisStatus.SUPPORTED:
             raise ValueError("relation requires a successful independent held-out evaluation")

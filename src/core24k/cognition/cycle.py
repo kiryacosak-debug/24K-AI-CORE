@@ -1,27 +1,17 @@
-"""Integrated evidence-to-decision-to-feedback cognitive cycle.
-
-This coordinator composes native symbolic modules. It does not invent evidence,
-execute actions, or mutate beliefs/model weights from unverified observations.
-"""
+"""Integrated evidence-to-decision-to-feedback cognitive cycle."""
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Iterable, Mapping, Any
 
 from core24k.cognition.beliefs import BeliefLedger, Proposition
-from core24k.cognition.decision import (
-    DecisionCandidate, DecisionEngine, DecisionResult,
-)
+from core24k.cognition.decision import DecisionCandidate, DecisionEngine, DecisionResult
 from core24k.cognition.plan_feedback import PlanExecutionObserver, PlanObservation
 from core24k.cognition.planning import EvidenceGroundedPlanner, GroundedPlan
-from core24k.cognition.revision import (
-    ReasoningErrorKind, ReasoningRevisionLedger, RevisionProposal,
-)
+from core24k.cognition.revision import ReasoningErrorKind, ReasoningRevisionLedger, RevisionProposal
 from core24k.cognition.symbolic import ActionOperator, WorldState
 from core24k.learning.feedback import LearningLedger, Prediction, PredictionOutcome
-from core24k.learning.hypothesis import (
-    HypothesisEvaluation, HypothesisEvaluator,
-)
+from core24k.learning.hypothesis import HypothesisEvaluation, HypothesisEvaluator
 from core24k.learning.induction import (
     ConceptInductionEngine, InductionObservation, RelationProposal,
     observations_from_episodes,
@@ -50,18 +40,26 @@ class CognitiveCycle:
         if observer is not None and learning_ledger is not None and observer.ledger is not learning_ledger:
             raise ValueError("observer and cycle must share the same LearningLedger")
         self.memory = memory
-        self.beliefs = memory.beliefs if memory is not None else (beliefs or BeliefLedger())
-        self.learning_ledger = observer.ledger if observer is not None else (learning_ledger or LearningLedger())
-        self.decision_engine = decision_engine or DecisionEngine()
-        self.planner = planner or EvidenceGroundedPlanner()
-        self.observer = observer or PlanExecutionObserver(self.learning_ledger)
+        self.beliefs = (
+            memory.beliefs if memory is not None
+            else beliefs if beliefs is not None
+            else BeliefLedger()
+        )
+        self.learning_ledger = (
+            observer.ledger if observer is not None
+            else learning_ledger if learning_ledger is not None
+            else LearningLedger()
+        )
+        self.decision_engine = decision_engine if decision_engine is not None else DecisionEngine()
+        self.planner = planner if planner is not None else EvidenceGroundedPlanner()
+        self.observer = observer if observer is not None else PlanExecutionObserver(self.learning_ledger)
         self.learning_planner = LearningGuidedPlanner(
             self.learning_ledger, self.planner.planner,
             min_verified_examples=min_verified_action_examples,
         )
-        self.induction_engine = induction_engine or ConceptInductionEngine()
-        self.hypothesis_evaluator = hypothesis_evaluator or HypothesisEvaluator()
-        self.revisions = revisions or ReasoningRevisionLedger()
+        self.induction_engine = induction_engine if induction_engine is not None else ConceptInductionEngine()
+        self.hypothesis_evaluator = hypothesis_evaluator if hypothesis_evaluator is not None else HypothesisEvaluator()
+        self.revisions = revisions if revisions is not None else ReasoningRevisionLedger()
 
     def decide(self, candidates: Iterable[DecisionCandidate]) -> DecisionResult:
         return self.decision_engine.decide(candidates, beliefs=self.beliefs)
