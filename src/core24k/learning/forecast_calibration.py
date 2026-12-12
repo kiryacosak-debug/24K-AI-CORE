@@ -13,6 +13,20 @@ from core24k.auth.session import PrincipalContext, require_same_tenant
 
 
 @dataclass(frozen=True)
+class ForecastDiagnosis:
+    action_id: str
+    sample_count: int
+    mean_predicted_utility: float
+    mean_observed_value: float
+    mean_bias: float
+    mean_absolute_error: float
+    mean_confidence: float
+    calibration: str
+    recommended_utility_shift: float
+    confidence_penalty: float
+
+
+@dataclass(frozen=True)
 class ForecastRecord:
     forecast_id: str
     action_id: str
@@ -178,6 +192,48 @@ class ActionForecastCalibrator:
         bias = sum(item.predicted_utility - item.observed_value for item in history) / count
         mae = sum(item.absolute_error for item in history) / count
         return max(-1.0, min(1.0, utility - shrinkage * bias)), max(0.0, min(1.0, confidence * (1.0 - shrinkage * mae / 2.0)))
+
+    def diagnose(self, action_id: str, *, minimum_samples: int = 3) -> ForecastDiagnosis | None:
+        """Explain the dominant forecast error and quantify a conservative correction."""
+        if not isinstance(action_id, str) or not action_id.strip():
+            raise ValueError("action_id must be a non-empty string")
+        if isinstance(minimum_samples, bool) or not isinstance(minimum_samples, int) or minimum_samples < 1:
+            raise ValueError("minimum_samples must be a positive integer")
+        history = [item for item in self._records if item.action_id == action_id]
+        if len(history) < minimum_samples:
+            return None
+        count = len(history)
+        predicted = sum(item.predicted_utility for item in history) / count
+        observed = sum(item.observed_value for item in history) / count
+        bias = predicted - observed
+        mae = sum(item.absolute_error for item in history) / count
+        confidence = sum(item.confidence for item in history) / count
+        # Compare average confidence with empirical accuracy derived from absolute error.
+        empirical_reliability = max(0.0, min(1.0, 1.0 - mae / 2.0))
+        confidence_gap = confidence - empirical_reliability
+        if abs(bias) <= 0.05 and abs(confidence_gap) <= 0.05:
+            calibration = "well_calibrated"
+        elif bias > 0.05 and confidence_gap > 0.05:
+            calibration = "overestimated_and_overconfident"
+        elif bias > 0.05:
+            calibration = "utility_overestimated"
+        elif bias < -0.05 and confidence_gap < -0.05:
+            calibration = "underestimated_and_underconfident"
+        elif bias < -0.05:
+            calibration = "utility_underestimated"
+        elif confidence_gap > 0.05:
+            calibration = "overconfident"
+        else:
+            calibration = "underconfident"
+        shrinkage = count / (count + 3.0)
+        return ForecastDiagnosis(
+            action_id=action_id, sample_count=count,
+            mean_predicted_utility=predicted, mean_observed_value=observed,
+            mean_bias=bias, mean_absolute_error=mae,
+            mean_confidence=confidence, calibration=calibration,
+            recommended_utility_shift=-shrinkage * bias,
+            confidence_penalty=max(0.0, confidence_gap) * shrinkage,
+        )
 
     def history(self, action_id: str | None = None) -> tuple[ForecastRecord, ...]:
         records = self._records if action_id is None else [x for x in self._records if x.action_id == action_id]
