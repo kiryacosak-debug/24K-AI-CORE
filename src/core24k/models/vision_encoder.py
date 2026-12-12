@@ -62,9 +62,9 @@ class NativeVisionEncoder(nn.Module):
         self.max_patches = max_patches
         self.stem = nn.Sequential(
             nn.Conv2d(3, width // 4, kernel_size=3, stride=2, padding=1),
-            nn.GroupNorm(4, width // 4), nn.GELU(),
+            nn.GroupNorm(1, width // 4), nn.GELU(),
             nn.Conv2d(width // 4, width // 2, kernel_size=3, stride=2, padding=1),
-            nn.GroupNorm(8, width // 2), nn.GELU(),
+            nn.GroupNorm(1, width // 2), nn.GELU(),
         )
         self.patch_projection = nn.Conv2d(
             width // 2, width, kernel_size=patch_size // 4, stride=patch_size // 4,
