@@ -3,7 +3,8 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from core24k.audit.events import InMemoryAuditRepository\nfrom core24k.auth.session import PrincipalContext, TenantScope
+from core24k.audit.events import InMemoryAuditRepository
+from core24k.auth.session import PrincipalContext, TenantScope
 from core24k.profiles.access import ProfilePrincipal, ProfileRecord, ProfileVisibility
 from core24k.profiles.store import InMemoryProfileRepository
 from core24k.storage.private_assets import (
