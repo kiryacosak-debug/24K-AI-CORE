@@ -82,11 +82,17 @@ def test_unverified_rights_fail_closed():
         MemoryConsolidator().consolidate(candidate(rights_verified=False), store, now=NOW)
 
 
-def test_future_timestamp_does_not_inflate_recency():
+def test_future_timestamp_is_clamped_to_current_time_for_recency():
     store = TenantNeuralMemoryStore(3)
+    policy = MemoryConsolidator()
     future = candidate(
         "future", occurred_at=NOW + timedelta(days=100),
         salience=0.0, confidence=0.0, support_count=1,
     )
-    result = MemoryConsolidator().consolidate(future, store, now=NOW)
-    assert result.score <= 0.20 + 1e-9
+    current = candidate(
+        "current", key=torch.tensor([0.0, 0.0, 1.0]),
+        occurred_at=NOW, salience=0.0, confidence=0.0, support_count=1,
+    )
+    future_result = policy.consolidate(future, store, now=NOW)
+    current_result = policy.consolidate(current, store, now=NOW)
+    assert future_result.score == pytest.approx(current_result.score)
