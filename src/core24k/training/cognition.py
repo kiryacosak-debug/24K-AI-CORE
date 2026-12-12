@@ -1,29 +1,24 @@
 """Supervised objectives and a CPU-capable optimization step for the native core."""
 from __future__ import annotations
-
 from collections.abc import Mapping
 import torch
 from torch import Tensor, nn
 import torch.nn.functional as F
 from torch.optim import Optimizer
-
 from ..models.cognitive_core import NativeCognitiveCore
 
 
 def _visual_inputs(batch: Mapping[str, Tensor]) -> dict[str, Tensor] | None:
     branches = {
-        "visual_identity": "identity", "visual_pose": "pose",
+        "visual_image": "image", "visual_identity": "identity", "visual_pose": "pose",
         "visual_depth": "depth", "visual_edit": "edit",
     }
     selected = {target: batch[key] for key, target in branches.items() if key in batch}
     return selected or None
 
 
-def cognitive_training_loss(
-    model: NativeCognitiveCore, batch: Mapping[str, Tensor], *,
-    value_weight: float = 1.0, action_weight: float = 1.0,
-) -> dict[str, Tensor]:
-    """Combine language/value/action objectives; optional visual tensors condition all heads."""
+def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tensor], *,
+                            value_weight: float = 1.0, action_weight: float = 1.0) -> dict[str, Tensor]:
     if value_weight < 0 or action_weight < 0:
         raise ValueError("auxiliary loss weights must be non-negative")
     input_ids = batch["input_ids"]
@@ -64,11 +59,9 @@ def cognitive_training_loss(
     return {"loss": total, "language_loss": language_loss, "value_loss": value_loss, "action_loss": action_loss}
 
 
-def train_cognitive_step(
-    model: NativeCognitiveCore, batch: Mapping[str, Tensor], optimizer: Optimizer, *,
-    max_grad_norm: float = 1.0, value_weight: float = 1.0, action_weight: float = 1.0,
-) -> dict[str, float]:
-    """Perform one full-parameter update; caller owns data, optimizer, and checkpoints."""
+def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor], optimizer: Optimizer, *,
+                         max_grad_norm: float = 1.0, value_weight: float = 1.0,
+                         action_weight: float = 1.0) -> dict[str, float]:
     if max_grad_norm <= 0:
         raise ValueError("max_grad_norm must be positive")
     model.train()

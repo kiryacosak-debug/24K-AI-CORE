@@ -1,29 +1,25 @@
 """Trainable modality tokenizers for visual conditioning.
 
-These modules consume already-extracted identity features, pose keypoints and
-spatial maps. They do not perform face detection or estimate pose/depth.
+These modules consume raw RGB images or already-extracted identity features,
+pose keypoints, depth maps and edit maps. They do not detect faces or estimate
+pose/depth from images.
 """
 from __future__ import annotations
 
 from typing import Mapping
-
 import torch
 from torch import Tensor, nn
 
 
 class IdentityFeatureTokenizer(nn.Module):
-    """Project precomputed character-reference features into identity tokens."""
-
     def __init__(self, input_dim: int, output_dim: int) -> None:
         super().__init__()
         if min(input_dim, output_dim) <= 0:
             raise ValueError("identity tokenizer dimensions must be positive")
         self.input_dim = input_dim
         self.network = nn.Sequential(
-            nn.LayerNorm(input_dim),
-            nn.Linear(input_dim, output_dim * 2),
-            nn.GELU(),
-            nn.Linear(output_dim * 2, output_dim),
+            nn.LayerNorm(input_dim), nn.Linear(input_dim, output_dim * 2),
+            nn.GELU(), nn.Linear(output_dim * 2, output_dim),
         )
 
     def forward(self, features: Tensor) -> Tensor:
@@ -31,12 +27,46 @@ class IdentityFeatureTokenizer(nn.Module):
             features = features.unsqueeze(1)
         if features.ndim != 3 or features.shape[-1] != self.input_dim:
             raise ValueError("identity features must have shape [B,D] or [B,N,D]")
+        if not torch.isfinite(features).all():
+            raise ValueError("identity features must be finite")
         return self.network(features)
 
 
-class PoseKeypointTokenizer(nn.Module):
-    """Encode normalized (x, y, confidence) keypoints with learned joint positions."""
+class RGBImageTokenizer(nn.Module):
+    """Learned patch embedding for normalized RGB pixels; no pretrained encoder."""
 
+    def __init__(self, output_dim: int, *, patch_size: int = 16,
+                 max_patches: int = 1024) -> None:
+        super().__init__()
+        if min(output_dim, patch_size, max_patches) <= 0:
+            raise ValueError("RGB image tokenizer dimensions must be positive")
+        self.patch_size = patch_size
+        self.max_patches = max_patches
+        self.projection = nn.Conv2d(3, output_dim, kernel_size=patch_size, stride=patch_size)
+        self.position = nn.Embedding(max_patches, output_dim)
+        self.norm = nn.LayerNorm(output_dim)
+
+    def forward(self, image: Tensor) -> Tensor:
+        if image.ndim != 4 or image.shape[1] != 3:
+            raise ValueError("RGB image must have shape [B,3,H,W]")
+        if not torch.isfinite(image).all():
+            raise ValueError("RGB image pixels must be finite")
+        if torch.any((image < 0) | (image > 1)):
+            raise ValueError("RGB image pixels must be normalized to [0,1]")
+        height, width = image.shape[-2:]
+        if height < self.patch_size or width < self.patch_size:
+            raise ValueError("RGB image dimensions must be at least one patch")
+        if height % self.patch_size or width % self.patch_size:
+            raise ValueError("RGB image height and width must be divisible by patch_size")
+        count = (height // self.patch_size) * (width // self.patch_size)
+        if count > self.max_patches:
+            raise ValueError("RGB image exceeds configured max_patches")
+        tokens = self.projection(image).flatten(2).transpose(1, 2)
+        positions = torch.arange(count, device=image.device)
+        return self.norm(tokens + self.position(positions)[None, :, :])
+
+
+class PoseKeypointTokenizer(nn.Module):
     def __init__(self, output_dim: int, max_keypoints: int = 256,
                  confidence_threshold: float = 0.05) -> None:
         super().__init__()
@@ -47,9 +77,7 @@ class PoseKeypointTokenizer(nn.Module):
         self.max_keypoints = max_keypoints
         self.confidence_threshold = confidence_threshold
         self.projection = nn.Sequential(
-            nn.Linear(3, output_dim),
-            nn.GELU(),
-            nn.Linear(output_dim, output_dim),
+            nn.Linear(3, output_dim), nn.GELU(), nn.Linear(output_dim, output_dim),
         )
         self.position = nn.Embedding(max_keypoints, output_dim)
 
@@ -74,10 +102,7 @@ class PoseKeypointTokenizer(nn.Module):
 
 
 class SpatialMapTokenizer(nn.Module):
-    """Turn a depth or edit map into a compact grid of spatial tokens."""
-
-    def __init__(self, input_channels: int, output_dim: int,
-                 patch_size: int = 8) -> None:
+    def __init__(self, input_channels: int, output_dim: int, patch_size: int = 8) -> None:
         super().__init__()
         if min(input_channels, output_dim, patch_size) <= 0:
             raise ValueError("spatial tokenizer dimensions must be positive")
@@ -101,13 +126,15 @@ class SpatialMapTokenizer(nn.Module):
 
 
 class VisualConditionTokenizer(nn.Module):
-    """Trainable tokenization for identity, pose, depth and edit feature inputs."""
+    """Trainable tokenization for RGB, identity, pose, depth and edit inputs."""
 
-    def __init__(self, input_dims: Mapping[str, int],
-                 output_dims: Mapping[str, int], *, spatial_patch_size: int = 8,
-                 max_pose_keypoints: int = 256) -> None:
+    def __init__(
+        self, input_dims: Mapping[str, int], output_dims: Mapping[str, int], *,
+        spatial_patch_size: int = 8, max_pose_keypoints: int = 256,
+        image_patch_size: int = 16, max_image_patches: int = 1024,
+    ) -> None:
         super().__init__()
-        allowed = {"identity", "pose", "depth", "edit"}
+        allowed = {"image", "identity", "pose", "depth", "edit"}
         if set(input_dims) - allowed or set(input_dims) - set(output_dims):
             raise ValueError("visual input branches must be configured in output_dims")
         if any(value <= 0 for value in input_dims.values()):
@@ -115,7 +142,13 @@ class VisualConditionTokenizer(nn.Module):
         modules: dict[str, nn.Module] = {}
         for name, input_dim in input_dims.items():
             output_dim = output_dims[name]
-            if name == "identity":
+            if name == "image":
+                if input_dim != 3:
+                    raise ValueError("image input dimension must be 3 RGB channels")
+                modules[name] = RGBImageTokenizer(
+                    output_dim, patch_size=image_patch_size, max_patches=max_image_patches,
+                )
+            elif name == "identity":
                 modules[name] = IdentityFeatureTokenizer(input_dim, output_dim)
             elif name == "pose":
                 if input_dim != 3:
@@ -123,7 +156,7 @@ class VisualConditionTokenizer(nn.Module):
                 modules[name] = PoseKeypointTokenizer(output_dim, max_pose_keypoints)
             else:
                 modules[name] = SpatialMapTokenizer(
-                    input_dim, output_dim, patch_size=spatial_patch_size
+                    input_dim, output_dim, patch_size=spatial_patch_size,
                 )
         self.encoders = nn.ModuleDict(modules)
 
@@ -138,8 +171,6 @@ class VisualConditionTokenizer(nn.Module):
             if name == "pose":
                 tokens, mask = encoder(values)  # type: ignore[misc]
                 masks[name] = mask
-            elif name == "identity":
-                tokens = encoder(values)
             else:
                 tokens = encoder(values)
             contexts[name] = tokens

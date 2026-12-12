@@ -1,12 +1,9 @@
 """Native, randomly initialized 24K cognitive transformer with optional visual context."""
 from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Mapping
-
 import torch
 from torch import Tensor, nn
-
 from core24k.conditioning.tokenizers import VisualConditionTokenizer
 
 
@@ -19,9 +16,8 @@ class CognitiveOutput:
 
 class NativeCognitiveCore(nn.Module):
     """Causal sequence model with language, value, action, and visual conditioning."""
-
     architecture_id = "24k-native-cognitive-transformer"
-    architecture_revision = "2"
+    architecture_revision = "3"
 
     def __init__(
         self, *, vocab_size: int, width: int = 256, depth: int = 6,
@@ -29,6 +25,7 @@ class NativeCognitiveCore(nn.Module):
         pad_token_id: int = 0, dropout: float = 0.0,
         visual_input_dims: Mapping[str, int] | None = None,
         max_pose_keypoints: int = 256, spatial_patch_size: int = 8,
+        image_patch_size: int = 16, max_image_patches: int = 1024,
     ) -> None:
         super().__init__()
         if min(vocab_size, width, depth, heads, max_sequence_length, num_actions) <= 0:
@@ -43,16 +40,19 @@ class NativeCognitiveCore(nn.Module):
         self.max_sequence_length, self.num_actions = max_sequence_length, num_actions
         self.pad_token_id = pad_token_id
         self.visual_input_dims = dict(visual_input_dims or {})
+        self.visual_config = {
+            "max_pose_keypoints": max_pose_keypoints,
+            "spatial_patch_size": spatial_patch_size,
+            "image_patch_size": image_patch_size,
+            "max_image_patches": max_image_patches,
+        }
         self.visual_tokenizer = (
             VisualConditionTokenizer(
-                self.visual_input_dims,
-                {name: width for name in self.visual_input_dims},
-                spatial_patch_size=spatial_patch_size,
-                max_pose_keypoints=max_pose_keypoints,
-            )
-            if self.visual_input_dims else None
+                self.visual_input_dims, {name: width for name in self.visual_input_dims},
+                spatial_patch_size=spatial_patch_size, max_pose_keypoints=max_pose_keypoints,
+                image_patch_size=image_patch_size, max_image_patches=max_image_patches,
+            ) if self.visual_input_dims else None
         )
-
         self.token_embedding = nn.Embedding(vocab_size, width, padding_idx=pad_token_id)
         self.position_embedding = nn.Embedding(max_sequence_length, width)
         self.input_dropout = nn.Dropout(dropout)
@@ -77,15 +77,13 @@ class NativeCognitiveCore(nn.Module):
         if input_ids.dtype not in (torch.int32, torch.int64):
             raise ValueError("input_ids must use an integer token dtype")
         batch_size, text_length = input_ids.shape
-        if attention_mask is None:
-            valid = torch.ones_like(input_ids, dtype=torch.bool)
-        else:
-            if attention_mask.shape != input_ids.shape:
-                raise ValueError("attention_mask must match input_ids shape")
-            valid = attention_mask.to(device=input_ids.device, dtype=torch.bool)
+        valid = torch.ones_like(input_ids, dtype=torch.bool) if attention_mask is None else attention_mask.to(
+            device=input_ids.device, dtype=torch.bool
+        )
+        if attention_mask is not None and attention_mask.shape != input_ids.shape:
+            raise ValueError("attention_mask must match input_ids shape")
         if not bool(valid.any(dim=1).all()):
             raise ValueError("each sequence must contain at least one valid token")
-
         visual_tokens: list[Tensor] = []
         visual_masks: list[Tensor] = []
         if visual_inputs:
@@ -98,27 +96,21 @@ class NativeCognitiveCore(nn.Module):
                 visual_tokens.append(tokens)
                 mask = masks.get(name)
                 visual_masks.append(
-                    mask.to(device=input_ids.device, dtype=torch.bool)
-                    if mask is not None
+                    mask.to(device=input_ids.device, dtype=torch.bool) if mask is not None
                     else torch.ones(tokens.shape[:2], device=input_ids.device, dtype=torch.bool)
                 )
         elif visual_inputs is not None and len(visual_inputs) == 0:
             raise ValueError("visual_inputs cannot be an empty mapping")
-
         prefix_length = sum(tokens.shape[1] for tokens in visual_tokens)
         total_length = prefix_length + text_length
         if total_length > self.max_sequence_length:
             raise ValueError("combined visual and text sequence exceeds max_sequence_length")
-
         text = self.token_embedding(input_ids)
         if visual_tokens:
-            prefix = torch.cat(visual_tokens, dim=1)
-            hidden = torch.cat((prefix, text), dim=1)
-            prefix_valid = torch.cat(visual_masks, dim=1)
-            combined_valid = torch.cat((prefix_valid, valid), dim=1)
+            hidden = torch.cat((torch.cat(visual_tokens, dim=1), text), dim=1)
+            combined_valid = torch.cat((torch.cat(visual_masks, dim=1), valid), dim=1)
         else:
-            hidden = text
-            combined_valid = valid
+            hidden, combined_valid = text, valid
         positions = torch.arange(total_length, device=input_ids.device)
         hidden = self.input_dropout(hidden + self.position_embedding(positions)[None, :, :])
         causal_mask = torch.triu(
@@ -126,11 +118,9 @@ class NativeCognitiveCore(nn.Module):
             diagonal=1,
         )
         hidden = self.layers(hidden, mask=causal_mask, src_key_padding_mask=~combined_valid)
-        hidden = self.final_norm(hidden)
-        text_hidden = hidden[:, prefix_length:, :]
+        text_hidden = self.final_norm(hidden)[:, prefix_length:, :]
         token_logits = self.token_head(text_hidden)
-
-        position_ids = torch.arange(text_length, device=input_ids.device)[None, :]
-        last_valid = position_ids.expand(batch_size, -1).masked_fill(~valid, -1).max(dim=1).values
+        positions = torch.arange(text_length, device=input_ids.device)[None, :]
+        last_valid = positions.expand(batch_size, -1).masked_fill(~valid, -1).max(dim=1).values
         pooled = text_hidden[torch.arange(batch_size, device=input_ids.device), last_valid]
         return CognitiveOutput(token_logits, self.value_head(pooled).squeeze(-1), self.action_head(pooled))

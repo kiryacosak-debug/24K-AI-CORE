@@ -1,26 +1,20 @@
 """Rights-aware dataset and batching for precomputed visual cognition features."""
 from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Mapping, Sequence
-
 import torch
 from torch import Tensor
 from torch.utils.data import DataLoader, Dataset
-
 from core24k.data.cognitive_experiences import (
-    ActionOntology, CognitiveTrainingExample, NativeCognitiveDataset,
-    collate_cognitive_examples,
+    ActionOntology, CognitiveTrainingExample, NativeCognitiveDataset, collate_cognitive_examples,
 )
 from core24k.tokenization import NativeBPETokenizer
 
-_VISUAL_KEYS = {"identity", "pose", "depth", "edit"}
+_VISUAL_KEYS = {"image", "identity", "pose", "depth", "edit"}
 
 
 @dataclass(frozen=True)
 class VisualFeatureRecord:
-    """Precomputed visual tensors tied to one rights-verified training example."""
-
     example_id: str
     features: Mapping[str, Tensor]
     source: str
@@ -48,6 +42,8 @@ class VisualFeatureRecord:
             tensor = value.detach().to(device="cpu", dtype=torch.float32).contiguous().clone()
             if tensor.numel() == 0 or not bool(torch.isfinite(tensor).all()):
                 raise ValueError(f"{name} visual features must be non-empty and finite")
+            if name == "image" and (tensor.ndim != 3 or tensor.shape[0] != 3):
+                raise ValueError("image features must be raw RGB pixels with shape [3,H,W]")
             if name == "identity" and (tensor.ndim not in (1, 2) or tensor.shape[-1] <= 0):
                 raise ValueError("identity features must have shape [D] or [N,D]")
             if name == "pose" and (tensor.ndim != 2 or tensor.shape[-1] != 3):
@@ -59,14 +55,10 @@ class VisualFeatureRecord:
 
 
 class NativeCognitiveMultimodalDataset(Dataset[dict[str, Tensor]]):
-    """Join text/action/value examples with provenance-matched visual features."""
-
-    def __init__(
-        self, examples: Sequence[CognitiveTrainingExample],
-        visual_records: Sequence[VisualFeatureRecord],
-        tokenizer: NativeBPETokenizer, ontology: ActionOntology, *,
-        max_length: int, visual_input_dims: Mapping[str, int],
-    ) -> None:
+    def __init__(self, examples: Sequence[CognitiveTrainingExample],
+                 visual_records: Sequence[VisualFeatureRecord],
+                 tokenizer: NativeBPETokenizer, ontology: ActionOntology, *,
+                 max_length: int, visual_input_dims: Mapping[str, int]) -> None:
         if not examples:
             raise ValueError("multimodal dataset requires examples")
         if not visual_input_dims or set(visual_input_dims) - _VISUAL_KEYS:
@@ -93,7 +85,7 @@ class NativeCognitiveMultimodalDataset(Dataset[dict[str, Tensor]]):
             for name, tensor in record.features.items():
                 expected = visual_input_dims[name]
                 actual = tensor.shape[-1] if name == "identity" else (
-                    3 if name == "pose" else tensor.shape[0]
+                    3 if name == "pose" else (3 if name == "image" else tensor.shape[0])
                 )
                 if actual != expected:
                     raise ValueError(f"{name} feature dimension does not match visual_input_dims")
@@ -101,10 +93,7 @@ class NativeCognitiveMultimodalDataset(Dataset[dict[str, Tensor]]):
                 if name in branch_shapes and branch_shapes[name] != shape:
                     raise ValueError("visual feature tensor shapes must be batch-compatible")
                 branch_shapes[name] = shape
-
-        self._text = NativeCognitiveDataset(
-            examples, tokenizer, ontology, max_length=max_length,
-        )
+        self._text = NativeCognitiveDataset(examples, tokenizer, ontology, max_length=max_length)
         self._example_ids = tuple(item.example_id for item in examples)
         self._records = record_map
 
@@ -119,9 +108,8 @@ class NativeCognitiveMultimodalDataset(Dataset[dict[str, Tensor]]):
         return row
 
 
-def collate_cognitive_multimodal(
-    rows: Sequence[dict[str, Tensor]], *, pad_token_id: int,
-) -> dict[str, Tensor]:
+def collate_cognitive_multimodal(rows: Sequence[dict[str, Tensor]], *,
+                                 pad_token_id: int) -> dict[str, Tensor]:
     if not rows:
         raise ValueError("cannot collate an empty multimodal batch")
     visual_names = sorted(key for key in rows[0] if key.startswith("visual_"))
@@ -129,10 +117,7 @@ def collate_cognitive_multimodal(
     for row in rows:
         if set(row) != expected:
             raise ValueError("all multimodal examples in a batch must expose the same fields")
-    text_rows = [
-        {key: value for key, value in row.items() if not key.startswith("visual_")}
-        for row in rows
-    ]
+    text_rows = [{key: value for key, value in row.items() if not key.startswith("visual_")} for row in rows]
     batch = collate_cognitive_examples(text_rows, pad_token_id=pad_token_id)
     for name in visual_names:
         tensors = [row[name] for row in rows]
@@ -143,8 +128,7 @@ def collate_cognitive_multimodal(
 
 
 def build_cognitive_multimodal_dataloader(
-    examples: Sequence[CognitiveTrainingExample],
-    visual_records: Sequence[VisualFeatureRecord],
+    examples: Sequence[CognitiveTrainingExample], visual_records: Sequence[VisualFeatureRecord],
     tokenizer: NativeBPETokenizer, ontology: ActionOntology, *,
     visual_input_dims: Mapping[str, int], max_length: int = 512,
     batch_size: int = 8, seed: int = 24, shuffle: bool,
@@ -160,8 +144,6 @@ def build_cognitive_multimodal_dataloader(
     generator = torch.Generator().manual_seed(seed)
     return DataLoader(
         dataset, batch_size=batch_size, shuffle=shuffle, generator=generator,
-        collate_fn=lambda rows: collate_cognitive_multimodal(
-            rows, pad_token_id=tokenizer.PAD_ID,
-        ),
+        collate_fn=lambda rows: collate_cognitive_multimodal(rows, pad_token_id=tokenizer.PAD_ID),
         drop_last=False,
     )
