@@ -13,7 +13,7 @@ from core24k.cognition.planning import GroundedPlan
 from core24k.cognition.symbolic import ActionOperator
 from core24k.data.cognitive_experiences import ActionOntology
 from core24k.models.cognitive_core import NativeCognitiveCore
-from core24k.runtime.cognitive_serving import CognitiveServingRuntime
+from core24k.cognition.serving import CognitiveServingRuntime
 from core24k.tokenization import NativeBPETokenizer
 
 
