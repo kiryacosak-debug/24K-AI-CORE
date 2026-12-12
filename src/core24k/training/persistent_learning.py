@@ -24,7 +24,8 @@ from core24k.training.controlled_learning import (
 )
 from core24k.training.learning_history import (
     LearningCycleLedger, LearningCycleRecord, LearningHistoryAnalysis,
-    analyze_learning_history, examples_fingerprint, make_learning_cycle_record,
+    LearningDecisionGuidance, analyze_learning_history, examples_fingerprint,
+    make_learning_cycle_record, recommend_learning_action,
 )
 from core24k.training.promotion import PromotionPolicy
 
@@ -37,6 +38,7 @@ class PersistentLearningCycleResult:
     registered_version: CognitiveModelVersion | None
     cycle_record: LearningCycleRecord | None = None
     history_analysis: LearningHistoryAnalysis | None = None
+    decision_guidance: LearningDecisionGuidance | None = None
 
 
 def train_from_persistent_experiences(
@@ -130,16 +132,21 @@ def train_from_persistent_experiences(
             benchmark_sha256=examples_fingerprint(splits["test"]),
         )
         cycle_ledger.append(cycle_record, context=context)
+        model_history = cycle_ledger.list(context=context, model_id=model_id)
         history_analysis = analyze_learning_history(
-            cycle_ledger.list(context=context, model_id=model_id),
-            benchmark_sha256=cycle_record.benchmark_sha256,
+            model_history, benchmark_sha256=cycle_record.benchmark_sha256,
+        )
+        decision_guidance = recommend_learning_action(
+            model_history, benchmark_sha256=cycle_record.benchmark_sha256,
         )
 
     else:
         history_analysis = None
+        decision_guidance = None
 
     return PersistentLearningCycleResult(
         experience_count=count, split_counts=split_counts,
         training=training, registered_version=registered,
         cycle_record=cycle_record, history_analysis=history_analysis,
+        decision_guidance=decision_guidance,
     )

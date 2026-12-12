@@ -224,6 +224,45 @@ def analyze_learning_history(
     )
 
 
+
+@dataclass(frozen=True)
+class LearningDecisionGuidance:
+    """Conservative next-step guidance; never changes the active model."""
+    action: str
+    reason: str
+    benchmark_sha256: str | None
+    candidate_version: str | None
+    requires_human_approval: bool
+
+
+def recommend_learning_action(records, *, benchmark_sha256: str) -> LearningDecisionGuidance:
+    """Translate same-benchmark history into a bounded training decision."""
+    analysis = analyze_learning_history(records, benchmark_sha256=benchmark_sha256)
+    matching = tuple(item for item in sorted(records, key=lambda row: (row.created_at, row.cycle_id))
+                     if item.benchmark_sha256 == benchmark_sha256)
+    if not matching:
+        return LearningDecisionGuidance("collect_more_evidence",
+            "No prior cycle uses this exact benchmark fingerprint; do not infer a trend.",
+            benchmark_sha256, None, True)
+    latest = matching[-1]
+    if latest.status == "candidate_rejected":
+        return LearningDecisionGuidance("retain_active_and_investigate",
+            "The latest candidate was rejected. Inspect rejection reasons and change the experiment before retrying.",
+            benchmark_sha256, None, True)
+    trend = analysis.benchmark_trends[0] if analysis.benchmark_trends else None
+    if trend is not None and trend.regressed_cycles > trend.improved_cycles:
+        return LearningDecisionGuidance("pause_and_review_regressions",
+            "Regressions outnumber improvements on this benchmark. Preserve the active model and review history.",
+            benchmark_sha256, trend.best_candidate_version or None, True)
+    if trend is not None and trend.best_candidate_version:
+        return LearningDecisionGuidance("submit_registered_candidate_for_review",
+            "A registered candidate is available on this exact benchmark. Registration is not activation.",
+            benchmark_sha256, trend.best_candidate_version, True)
+    return LearningDecisionGuidance("retain_active_and_collect_evidence",
+        "No registered candidate is supported by this benchmark history.",
+        benchmark_sha256, None, True)
+
+
 class InMemoryLearningCycleLedger:
     """Thread-safe test adapter; production deployments use PostgreSQL."""
     def __init__(self) -> None:

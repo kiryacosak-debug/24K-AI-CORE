@@ -75,6 +75,18 @@ class CognitiveCycle:
         self.hypothesis_evaluator = hypothesis_evaluator if hypothesis_evaluator is not None else HypothesisEvaluator()
         self.revisions = revisions if revisions is not None else ReasoningRevisionLedger()
 
+
+    def assess_learning_history(
+        self, ledger: Any, *, context: Any, model_id: str,
+        benchmark_sha256: str,
+    ):
+        """Use durable same-tenant learning history to guide the next cycle."""
+        from core24k.training.learning_history import recommend_learning_action
+        if not callable(getattr(ledger, "list", None)):
+            raise TypeError("ledger must provide list(context=..., model_id=...)")
+        records = ledger.list(context=context, model_id=model_id)
+        return recommend_learning_action(records, benchmark_sha256=benchmark_sha256)
+
     def consolidate_memory(self, candidate: Any, *, context: Any, now: datetime | None = None):
         if self.associative_memory is None:
             raise RuntimeError("durable associative memory is not configured")
