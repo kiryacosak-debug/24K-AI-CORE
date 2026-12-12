@@ -9,7 +9,7 @@ from torch import Tensor
 from torch.utils.data import DataLoader, Dataset
 
 from ..tokenization import NativeBPETokenizer
-from .text_corpus import NativeTextCorpus, TextExample
+from ..data.text_corpus import TextExample
 
 
 @dataclass(frozen=True)
