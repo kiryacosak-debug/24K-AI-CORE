@@ -226,6 +226,7 @@ class NativeCognitiveDataset(Dataset[dict[str, Tensor]]):
                 "input_ids": torch.tensor(ids, dtype=torch.long),
                 "action_target": torch.tensor(ontology.index(example.action_id), dtype=torch.long),
                 "value_target": torch.tensor(example.value_target, dtype=torch.float32),
+                "action_outcome_value_target": torch.tensor(example.value_target, dtype=torch.float32),
                 "example_index": torch.tensor(len(self._rows), dtype=torch.long),
             })
 
@@ -256,6 +257,7 @@ def collate_cognitive_examples(rows: Sequence[dict[str, Tensor]], *, pad_token_i
         "attention_mask": attention_mask,
         "action_targets": action_targets,
         "value_targets": value_targets,
+        "action_outcome_value_targets": torch.stack([row["action_outcome_value_target"] for row in rows]),
     }
     if all("example_index" in row for row in rows):
         result["example_indices"] = torch.stack([row["example_index"] for row in rows])

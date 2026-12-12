@@ -131,7 +131,8 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
               "semantic_relation_loss": 0.0,
               "semantic_event_transition_loss": 0.0,
               "semantic_memory_retrieval_loss": 0.0,
-              "action_outcome_prediction_loss": 0.0}
+              "action_outcome_prediction_loss": 0.0,
+              "action_outcome_value_loss": 0.0}
     count = 0
     try:
         for batch in batches:
@@ -211,6 +212,13 @@ def evaluate_example_difficulty(
                 )
             if "value_targets" in batch:
                 components["value"] = (output.value - batch["value_targets"].to(output.value)).abs()
+            if "action_targets" in batch and "action_outcome_value_targets" in batch:
+                chosen_values = output.predicted_action_values.gather(
+                    1, batch["action_targets"].long().unsqueeze(1),
+                ).squeeze(1)
+                components["action_outcome_value"] = (
+                    chosen_values - batch["action_outcome_value_targets"].to(chosen_values)
+                ).abs()
             if output.predicted_video_next_states is not None and output.video_frame_embeddings is not None:
                 components["video_transition"] = F.smooth_l1_loss(
                     output.predicted_video_next_states,
