@@ -14,9 +14,9 @@ def _dt(value: float) -> datetime:
 def _event(row: Any) -> OutboxEvent:
     payload = row[5] if isinstance(row[5], dict) else json.loads(row[5])
     return OutboxEvent(str(row[0]), str(row[1]), str(row[2]), str(row[3]),
-        str(row[4]), payload, row[7].timestamp(), row[8].timestamp(), int(row[9]),
-        row[10].timestamp() if row[10] else None, row[11], str(row[12]) if row[12] else None,
-        row[13].timestamp() if row[13] else None, row[14])
+        str(row[4]), payload, row[6].timestamp(), row[7].timestamp(), int(row[8]),
+        row[9].timestamp() if row[9] else None, row[10], str(row[11]) if row[11] else None,
+        row[12].timestamp() if row[12] else None, row[13])
 
 _COLUMNS = """outbox_id, tenant_id, aggregate_type, aggregate_id, event_type,
 event_payload, created_at, available_at, attempt_count, published_at,
