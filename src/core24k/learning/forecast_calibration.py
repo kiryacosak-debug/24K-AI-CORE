@@ -24,6 +24,8 @@ class ForecastDiagnosis:
     calibration: str
     recommended_utility_shift: float
     confidence_penalty: float
+    dominant_error_reason: str = "unspecified"
+    recommended_strategy_adjustment: str = "continue_current_strategy"
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,7 @@ class ForecastRecord:
     confidence: float
     observed_value: float
     absolute_error: float
+    error_reason: str = "unspecified"
 
 
 class SQLiteActionForecastStore:
@@ -100,7 +103,21 @@ class SQLiteActionForecastStore:
 
 
 class ActionForecastCalibrator:
-    """Learn forecast bias only from verified, provenance-backed execution feedback."""
+    """Learn forecast bias and failure causes only from verified execution feedback."""
+
+    ERROR_REASONS = frozenset({
+        "unspecified", "risk_underestimated", "unmodeled_transition",
+        "state_mismatch", "resource_cost", "observation_incomplete", "outcome_bias",
+    })
+    STRATEGY_ADJUSTMENTS = {
+        "risk_underestimated": "increase_risk_cost",
+        "unmodeled_transition": "increase_transition_uncertainty",
+        "state_mismatch": "require_state_revalidation",
+        "resource_cost": "increase_resource_cost",
+        "observation_incomplete": "reduce_confidence_until_observed",
+        "outcome_bias": "correct_utility_bias",
+        "unspecified": "continue_current_strategy_until_diagnosed",
+    }
 
     def __init__(self, *, store: SQLiteActionForecastStore | None = None,
                  context: PrincipalContext | None = None) -> None:
@@ -151,13 +168,16 @@ class ActionForecastCalibrator:
         return forecast_id in self._pending
 
     def observe(self, forecast_id: str, *, observed_actions: Iterable[str],
-                observed_value: float, verified: bool, provenance: str | None) -> tuple[ForecastRecord, ...]:
+                observed_value: float, verified: bool, provenance: str | None,
+                error_reason: str = "unspecified") -> tuple[ForecastRecord, ...]:
         if forecast_id not in self._pending:
             raise KeyError(f"unknown forecast_id: {forecast_id}")
         if verified is not True or not isinstance(provenance, str) or not provenance.strip():
             raise PermissionError("forecast calibration requires verified feedback with provenance")
         if isinstance(observed_value, bool) or not isinstance(observed_value, (int, float)) or not math.isfinite(float(observed_value)) or not -1 <= float(observed_value) <= 1:
             raise ValueError("observed_value must be finite and in [-1, 1]")
+        if error_reason not in self.ERROR_REASONS:
+            raise ValueError(f"error_reason must be one of {sorted(self.ERROR_REASONS)}")
         actions = tuple(dict.fromkeys(observed_actions))
         if not actions or any(action not in self._pending[forecast_id] for action in actions):
             raise ValueError("observed actions must be present in the registered forecast")
@@ -166,7 +186,7 @@ class ActionForecastCalibrator:
             utility, confidence = self._pending[forecast_id][action]
             created.append(ForecastRecord(
                 forecast_id, action, utility, confidence, float(observed_value),
-                abs(utility - float(observed_value)),
+                abs(utility - float(observed_value)), error_reason,
             ))
         # Persist the complete transition before mutating live state.
         next_pending = dict(self._pending)
@@ -191,7 +211,11 @@ class ActionForecastCalibrator:
         shrinkage = count / (count + 3.0)
         bias = sum(item.predicted_utility - item.observed_value for item in history) / count
         mae = sum(item.absolute_error for item in history) / count
-        return max(-1.0, min(1.0, utility - shrinkage * bias)), max(0.0, min(1.0, confidence * (1.0 - shrinkage * mae / 2.0)))
+        strategy_reasons = {"risk_underestimated", "unmodeled_transition", "state_mismatch", "observation_incomplete"}
+        reason_rate = sum(item.error_reason in strategy_reasons for item in history) / count
+        reason_penalty = 0.2 * shrinkage * reason_rate
+        calibrated_confidence = confidence * (1.0 - shrinkage * mae / 2.0) * (1.0 - reason_penalty)
+        return max(-1.0, min(1.0, utility - shrinkage * bias)), max(0.0, min(1.0, calibrated_confidence))
 
     def diagnose(self, action_id: str, *, minimum_samples: int = 3) -> ForecastDiagnosis | None:
         """Explain the dominant forecast error and quantify a conservative correction."""
@@ -226,6 +250,10 @@ class ActionForecastCalibrator:
         else:
             calibration = "underconfident"
         shrinkage = count / (count + 3.0)
+        reason_counts: dict[str, int] = {}
+        for item in history:
+            reason_counts[item.error_reason] = reason_counts.get(item.error_reason, 0) + 1
+        dominant_reason = min(reason_counts, key=lambda reason: (-reason_counts[reason], reason))
         return ForecastDiagnosis(
             action_id=action_id, sample_count=count,
             mean_predicted_utility=predicted, mean_observed_value=observed,
@@ -233,6 +261,8 @@ class ActionForecastCalibrator:
             mean_confidence=confidence, calibration=calibration,
             recommended_utility_shift=-shrinkage * bias,
             confidence_penalty=max(0.0, confidence_gap) * shrinkage,
+            dominant_error_reason=dominant_reason,
+            recommended_strategy_adjustment=self.STRATEGY_ADJUSTMENTS[dominant_reason],
         )
 
     def history(self, action_id: str | None = None) -> tuple[ForecastRecord, ...]:

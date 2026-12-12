@@ -60,3 +60,18 @@ def test_forecast_state_is_not_persisted_without_authenticated_context(tmp_path)
         assert "authenticated context" in str(exc)
     else:
         raise AssertionError("store must require authenticated tenant context")
+
+
+def test_verified_error_reason_survives_restart_and_guides_strategy(tmp_path):
+    store = SQLiteActionForecastStore(tmp_path / "forecast-reasons.sqlite3")
+    context = make_context("tenant-reasons")
+    first = ActionForecastCalibrator(store=store, context=context)
+    first.register("risk-plan", {"climb": (0.9, 0.95)})
+    first.observe(
+        "risk-plan", observed_actions=("climb",), observed_value=0.0,
+        verified=True, provenance="signed-risk-trace",
+        error_reason="risk_underestimated",
+    )
+    restored = ActionForecastCalibrator(store=store, context=context)
+    assert restored.history("climb")[0].error_reason == "risk_underestimated"
+    assert restored.diagnose("climb", minimum_samples=1).recommended_strategy_adjustment == "increase_risk_cost"

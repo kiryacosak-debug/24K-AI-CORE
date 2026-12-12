@@ -594,8 +594,20 @@ class CognitiveCycle:
             action_forecast_costs=forecast_costs,
         )
 
+    def record_forecast_feedback(
+        self, forecast_id: str, *, observed_actions: Iterable[str],
+        observed_value: float, verified: bool, provenance: str | None,
+        error_reason: str = "unspecified",
+    ):
+        """Persist the verified outcome and its diagnosed cause for future strategy adaptation."""
+        return self.forecast_calibrator.observe(
+            forecast_id, observed_actions=observed_actions,
+            observed_value=observed_value, verified=verified,
+            provenance=provenance, error_reason=error_reason,
+        )
+
     def diagnose_action_forecast(self, action_id: str, *, minimum_samples: int = 3):
-        """Return evidence-backed diagnosis for one action's persistent forecast errors."""
+        """Return the dominant verified failure cause and a conservative strategy adjustment."""
         return self.forecast_calibrator.diagnose(
             action_id, minimum_samples=minimum_samples,
         )

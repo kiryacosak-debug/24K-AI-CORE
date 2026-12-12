@@ -49,3 +49,32 @@ def test_forecast_feedback_is_single_use_and_action_scoped():
         )
     assert len(calibrator.history("move")) == 1
     assert calibrator.history("turn") == ()
+
+
+def test_verified_error_reason_changes_future_confidence_and_strategy_diagnosis():
+    calibrator = ActionForecastCalibrator()
+    for index in range(4):
+        forecast_id = f"risk-{index}"
+        calibrator.register(forecast_id, {"climb": (0.8, 0.95)})
+        calibrator.observe(
+            forecast_id, observed_actions=("climb",), observed_value=0.1,
+            verified=True, provenance=f"signed-{index}",
+            error_reason="risk_underestimated",
+        )
+    diagnosis = calibrator.diagnose("climb", minimum_samples=3)
+    assert diagnosis.dominant_error_reason == "risk_underestimated"
+    assert diagnosis.recommended_strategy_adjustment == "increase_risk_cost"
+    _, corrected_confidence = calibrator.correct("climb", 0.8, 0.95)
+    baseline = 0.95 * (1.0 - (4 / 7) * 0.7 / 2.0)
+    assert corrected_confidence < baseline
+
+
+def test_unknown_error_reason_is_rejected_without_consuming_forecast():
+    calibrator = ActionForecastCalibrator()
+    calibrator.register("bad-reason", {"move": (0.2, 0.8)})
+    with pytest.raises(ValueError, match="error_reason"):
+        calibrator.observe(
+            "bad-reason", observed_actions=("move",), observed_value=0.1,
+            verified=True, provenance="signed", error_reason="guess",
+        )
+    assert calibrator.has_pending("bad-reason")
