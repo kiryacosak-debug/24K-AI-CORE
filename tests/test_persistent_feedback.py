@@ -3,7 +3,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from core24k.auth.session import PrincipalContext, TenantScope
+from core24k.cognition.beliefs import Evidence, Proposition
 from core24k.cognition.cycle import CognitiveCycle
+from core24k.cognition.projection import proposition_fact
+from core24k.cognition.symbolic import ActionOperator, WorldState
 from core24k.learning.feedback import FeedbackStatus, Prediction, PredictionOutcome
 from core24k.learning.persistent_feedback import SQLiteLearningLedgerStore
 from core24k.profiles.access import ProfilePrincipal
@@ -98,3 +101,37 @@ def test_duplicate_feedback_ids_are_rejected_without_overwrite(tmp_path):
     with pytest.raises(ValueError, match="duplicate prediction or outcome"):
         store.append_feedback(prediction, outcome, context=context)
     assert store.count(context=context) == (1, 1)
+
+
+def test_planned_action_and_observed_execution_are_persisted_separately(tmp_path):
+    store = SQLiteLearningLedgerStore(tmp_path / "feedback-plan-execution.sqlite3")
+    context = make_context("tenant-a")
+    cycle = CognitiveCycle.from_persistent_feedback(store, context)
+    ready = Proposition("task", "state", "ready")
+    done = Proposition("task", "state", "done")
+    cycle.beliefs.add(Evidence("ready-proof", ready, "verified", 0.99, NOW, True, "signed"))
+    finish = ActionOperator(
+        "finish", frozenset({proposition_fact(ready)}),
+        frozenset({proposition_fact(done)}),
+    )
+    plan = cycle.plan(
+        known_propositions=(ready, done), goals=(done,), actions=(finish,),
+    )
+    assert plan.plan.reached_goal and plan.plan.actions == ("finish",)
+    cycle.record_plan(
+        "durable-plan", "finish", plan, created_at=NOW,
+        context_ref="task-1", feedback_store=store, context=context,
+    )
+    assert store.count(context=context) == (1, 0)
+    observation = cycle.observe_plan_execution(
+        "durable-plan", outcome_id="durable-outcome",
+        observed_actions=("finish",),
+        final_state=WorldState(frozenset({proposition_fact(ready), proposition_fact(done)})),
+        observed_at=NOW + timedelta(minutes=1), source="verified-execution",
+        verified=True, provenance="signed-execution", observed_value=0.6,
+        feedback_store=store, context=context,
+    )
+    assert observation.goal_achieved is True
+    assert store.count(context=context) == (1, 1)
+    restored = store.load(context=context)
+    assert restored.performance("finish", context_ref="task-1").mean_observed_value == pytest.approx(0.6)
