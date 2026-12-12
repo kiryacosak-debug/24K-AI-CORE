@@ -17,7 +17,6 @@ from core24k.auth.session import PrincipalContext, require_same_tenant
 from core24k.profiles.access import ProfileAccessError, can_update_profile
 from core24k.profiles.store import ProfileRepository
 from core24k.storage.image_validation import ImageSanitizer, ImageValidationError
-from core24k.storage.image_validation import ImageSanitizer, ImageValidationError
 
 
 class AssetStorageError(PermissionError):
@@ -139,27 +138,6 @@ class PrivateAssetService:
         self._objects = objects
         self._metadata = metadata
         self._image_sanitizer = image_sanitizer or ImageSanitizer(max_bytes=self.MAX_BYTES)
-        self._image_sanitizer = image_sanitizer or ImageSanitizer(max_bytes=self.MAX_BYTES)
-
-    @classmethod
-    def _detect_media_type(cls, content: bytes) -> str:
-        if any(content.startswith(signature) for signature, _ in cls._SIGNATURES):
-            return next(media for signature, media in cls._SIGNATURES if content.startswith(signature))
-        if (
-            len(content) >= 12
-            and content[:4] == b"RIFF"
-            and content[8:12] == b"WEBP"
-        ):
-            return "image/webp"
-        raise AssetStorageError("unsupported image format; use PNG, JPEG, or WebP")
-
-    @classmethod
-    def _validate_content(cls, content: bytes) -> str:
-        if not isinstance(content, bytes) or not content:
-            raise AssetStorageError("image content must be non-empty bytes")
-        if len(content) > cls.MAX_BYTES:
-            raise AssetStorageError("image exceeds the 20 MiB upload limit")
-        return cls._detect_media_type(content)
 
     def upload(
         self,

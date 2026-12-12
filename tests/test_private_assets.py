@@ -1,4 +1,3 @@
-from dataclasses import replace
 from io import BytesIO
 
 import pytest
@@ -116,7 +115,9 @@ def test_rejects_svg_html_unknown_and_truncated_content():
         b"<svg></svg>",
         b"<html>not an image</html>",
         b"random",
-        b"\\x89PNG\\r\\n\\x1a\\ntruncated",
+        b"\\x89PNG\\r\
+\\x1a\
+truncated",
     ):
         with pytest.raises(AssetStorageError):
             svc.upload(profile_id="profile", asset_kind=AssetKind.OTHER, content=payload, context=owner)
