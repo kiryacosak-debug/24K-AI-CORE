@@ -139,3 +139,14 @@ def test_deferred_memory_is_not_admitted_to_training_or_durable_corpus(tmp_path)
         ingest(cycle, observation, corpus, memory, experience_store=store)
     assert corpus.examples() == ()
     assert store.count(context=context()) == 0
+
+
+def test_existing_durable_example_is_rejected_before_memory_mutation(tmp_path):
+    cycle, observation = setup_observation()
+    corpus, memory = CognitiveExperienceCorpus(), FakeDurableMemory()
+    store = SQLiteCognitiveExperienceStore(tmp_path / "experiences.sqlite3")
+    store.append(make_example(), context=context())
+    with pytest.raises(ValueError, match="already exists"):
+        ingest(cycle, observation, corpus, memory, experience_store=store)
+    assert memory.calls == []
+    assert corpus.examples() == ()

@@ -69,6 +69,8 @@ def ingest_verified_plan_experience(
     canonical = " ".join(example.text.split())
     if any(" ".join(item.text.split()) == canonical for item in corpus.examples()):
         raise ValueError("duplicate canonical training text")
+    if experience_store is not None and experience_store.contains(example, context=context):
+        raise ValueError("duplicate experience already exists in the durable tenant corpus")
 
     accept = getattr(durable_memory, "accept_experience", None)
     if not callable(accept):
