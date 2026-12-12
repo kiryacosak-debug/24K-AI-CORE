@@ -62,3 +62,22 @@ def test_body_pose_report_is_enforced_by_hard_quality_gate():
                                prompt_score=.99, body_pose=report)
     assert not result.accepted
     assert "body pose validation failed" in result.hard_failures
+
+
+def test_hand_pose_report_is_enforced_by_hard_quality_gate():
+    from core24k.pose.hand import evaluate_hand_pose
+
+    points = [
+        (.50,.80),(.42,.75),(.38,.68),(.34,.62),(.30,.56),
+        (.43,.60),(.42,.48),(.41,.37),(.40,.27),(.50,.58),
+        (.50,.45),(.50,.32),(.50,.19),(.57,.60),(.59,.48),
+        (.61,.37),(.63,.28),(.64,.64),(.68,.55),(.71,.47),(.74,.40),
+    ]
+    reference = [(x,y,.99) for x,y in points]
+    altered = list(reference)
+    altered[8] = (.22,.20,.99)
+    report = evaluate_hand_pose(reference, altered)
+    result = hard_quality_gate(identity_score=.99, anatomy_passed=True,
+                               prompt_score=.99, hand_reports=(report,))
+    assert not result.accepted
+    assert "hand pose validation failed" in result.hard_failures
