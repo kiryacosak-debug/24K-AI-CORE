@@ -40,6 +40,8 @@ class NativeVideoPerception(nn.Module):
         self.frame_projection = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, width))
         self.temporal_order_head = nn.Sequential(
             nn.Linear(width * 2, width), nn.GELU(), nn.Linear(width, 2))
+        self.next_state_head = nn.Sequential(
+            nn.LayerNorm(width), nn.Linear(width, width), nn.GELU(), nn.Linear(width, width))
         nn.init.normal_(self.mask_token, std=0.02)
 
     @staticmethod

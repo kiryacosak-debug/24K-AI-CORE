@@ -73,7 +73,7 @@ class NeuralAssociativeReader(nn.Module):
 class NativeCognitiveCore(nn.Module):
     """Causal sequence model with language, value, action, visual and memory paths."""
     architecture_id = "24k-native-cognitive-transformer"
-    architecture_revision = "7"
+    architecture_revision = "8"
 
     def __init__(
         self, *, vocab_size: int, width: int = 256, depth: int = 6,
@@ -169,6 +169,7 @@ class NativeCognitiveCore(nn.Module):
         visual_masks: list[Tensor] = []
         video_frame_embeddings = None
         video_frame_embeddings = None
+        video_frame_embeddings = None
         if images is not None:
             if images.shape[0] != batch_size:
                 raise ValueError("image batch size must match input_ids")
@@ -255,6 +256,7 @@ class NativeCognitiveCore(nn.Module):
             if video_clips.shape[0] != batch_size:
                 raise ValueError("video clip batch size must match input_ids")
             video_output = self.video_encoder(video_clips)
+            video_frame_embeddings = video_output.frame_embeddings
             visual_tokens.append(video_output.frame_embeddings)
             visual_masks.append(torch.ones(
                 video_output.frame_embeddings.shape[:2], device=input_ids.device, dtype=torch.bool,

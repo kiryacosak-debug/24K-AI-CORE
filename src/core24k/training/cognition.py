@@ -76,6 +76,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
             + F.cross_entropy(output.alignment_logits.transpose(0, 1), labels)
         )
     temporal_order_loss = language_loss.new_zeros(())
+    next_state_loss = language_loss.new_zeros(())
     if output.video_frame_embeddings is not None:
         frames = output.video_frame_embeddings
         if frames.shape[1] < 2:
@@ -89,6 +90,8 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
             torch.zeros(reverse_pairs.shape[:2], dtype=torch.long, device=frames.device),
         ), dim=0)
         temporal_logits = model.video_encoder.temporal_order_head(pair_features)
+        predicted_next = model.video_encoder.next_state_head(frames[:, :-1])
+        next_state_loss = F.smooth_l1_loss(predicted_next, frames[:, 1:].detach())
         temporal_order_loss = F.cross_entropy(
             temporal_logits.reshape(-1, 2), pair_labels.reshape(-1),
         )
@@ -98,11 +101,13 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         language_loss + value_weight * value_loss
         + action_weight * action_loss + alignment_weight * alignment_loss
         + temporal_order_weight * temporal_order_loss
+        + 0.25 * next_state_loss
     )
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
         "action_loss": action_loss, "alignment_loss": alignment_loss,
         "temporal_order_loss": temporal_order_loss,
+        "next_state_prediction_loss": next_state_loss,
     }
 
 
