@@ -48,6 +48,7 @@ class EvidenceGroundedPlanner:
         max_plans: int = 3,
         action_priorities: Mapping[str, float] | None = None,
         action_risk_costs: Mapping[str, float] | None = None,
+        action_forecast_costs: Mapping[str, float] | None = None,
     ) -> tuple[GroundedPlan, ...]:
         """Return ranked, evidence-grounded alternative routes to the same goals."""
         if not isinstance(beliefs, BeliefLedger):
@@ -69,6 +70,7 @@ class EvidenceGroundedPlanner:
             projection.state, (proposition_fact(item) for item in targets),
             tuple(actions), max_plans=max_plans,
             action_priorities=action_priorities, action_risk_costs=action_risk_costs,
+            action_forecast_costs=action_forecast_costs,
         )
         return tuple(GroundedPlan(projection, plan, targets, unsupported) for plan in plans)
 

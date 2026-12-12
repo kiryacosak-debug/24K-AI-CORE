@@ -524,6 +524,7 @@ class CognitiveCycle:
         max_plans: int = 3,
         action_priorities: Mapping[str, float] | None = None,
         context_ref: str | None = None,
+        action_forecast_costs: Mapping[str, float] | None = None,
     ) -> tuple[GroundedPlan, ...]:
         """Compare multiple hypothetical routes using learned preferences and verified risk."""
         operators = tuple(actions)
@@ -537,6 +538,44 @@ class CognitiveCycle:
             self.beliefs, known_propositions=known_propositions,
             goals=goals, actions=operators, max_plans=max_plans,
             action_priorities=priorities, action_risk_costs=risks,
+            action_forecast_costs=action_forecast_costs,
+        )
+
+    def compare_plans_with_model_forecasts(
+        self, *, model_output: Any, action_indices: Mapping[str, int],
+        known_propositions: Iterable[Proposition], goals: Iterable[Proposition],
+        actions: Iterable[ActionOperator], max_plans: int = 3,
+        context_ref: str | None = None,
+    ) -> tuple[GroundedPlan, ...]:
+        """Rank routes using native per-action utility and confidence forecasts."""
+        utilities = getattr(model_output, "predicted_action_utilities", None)
+        confidences = getattr(model_output, "predicted_action_confidences", None)
+        if utilities is None or confidences is None:
+            raise ValueError("model output must include action utilities and confidences")
+        if getattr(utilities, "ndim", None) != 2 or utilities.shape[0] != 1:
+            raise ValueError("model forecasts must contain exactly one context")
+        if getattr(confidences, "shape", None) != getattr(utilities, "shape", None):
+            raise ValueError("forecast utility and confidence shapes must match")
+        operators = tuple(actions)
+        ids = {item.action_id for item in operators}
+        if set(action_indices) != ids:
+            raise ValueError("action_indices must map every supplied action exactly once")
+        forecast_costs: dict[str, float] = {}
+        for action_id, index in action_indices.items():
+            if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < utilities.shape[1]:
+                raise ValueError(f"invalid model action index for {action_id!r}")
+            utility = float(utilities[0, index].detach().cpu().item())
+            confidence = float(confidences[0, index].detach().cpu().item())
+            if not (abs(utility) < float("inf")) or not (0.0 <= confidence <= 1.0):
+                raise ValueError("model forecasts must be finite and confidence must be in [0, 1]")
+            bounded_utility = max(-1.0, min(1.0, utility))
+            forecast_costs[action_id] = (
+                (1.0 - bounded_utility) / 2.0 + (1.0 - confidence) * 0.25
+            )
+        return self.compare_plans(
+            known_propositions=known_propositions, goals=goals,
+            actions=operators, max_plans=max_plans, context_ref=context_ref,
+            action_forecast_costs=forecast_costs,
         )
 
     def induce_relations(self, observations: Iterable[InductionObservation]) -> tuple[RelationProposal, ...]:

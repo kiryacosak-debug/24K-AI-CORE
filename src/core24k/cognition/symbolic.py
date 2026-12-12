@@ -96,6 +96,7 @@ class SymbolicPlanner:
         max_plans: int = 3,
         action_priorities: Mapping[str, float] | None = None,
         action_risk_costs: Mapping[str, float] | None = None,
+        action_forecast_costs: Mapping[str, float] | None = None,
     ) -> tuple[PlanResult, ...]:
         """Explore bounded, distinct future routes and rank reached goals.
 
@@ -113,7 +114,8 @@ class SymbolicPlanner:
             raise ValueError("action_id values must be unique")
         priorities = dict(action_priorities or {})
         risks = dict(action_risk_costs or {})
-        if set(priorities) - set(ids) or set(risks) - set(ids):
+        forecasts = dict(action_forecast_costs or {})
+        if set(priorities) - set(ids) or set(risks) - set(ids) or set(forecasts) - set(ids):
             raise ValueError("planning guidance references unknown actions")
         for value in priorities.values():
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
@@ -121,6 +123,9 @@ class SymbolicPlanner:
         for value in risks.values():
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
                 raise ValueError("action risk costs must be finite non-negative numbers")
+        for value in forecasts.values():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
+                raise ValueError("action forecast costs must be finite non-negative numbers")
         operators = tuple(sorted(operators, key=lambda item: item.action_id))
         if initial.satisfies(target):
             return (PlanResult((), True, 0, "goal_already_satisfied", 0.0),)
@@ -145,7 +150,9 @@ class SymbolicPlanner:
                 next_state = operator.apply(state)
                 if next_state.facts in visited:
                     continue
-                next_cost = cost + operator.cost + float(risks.get(operator.action_id, 0.0))
+                next_cost = (cost + operator.cost
+                             + float(risks.get(operator.action_id, 0.0))
+                             + float(forecasts.get(operator.action_id, 0.0)))
                 next_priority = neg_priority - float(priorities.get(operator.action_id, 0.0))
                 counter += 1
                 heapq.heappush(frontier, (
