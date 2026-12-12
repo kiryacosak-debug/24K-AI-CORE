@@ -245,6 +245,64 @@ class PostgresCognitiveExperienceStore:
                     )
                     return cursor.fetchone() is not None
 
+    def stage(self, example: CognitiveTrainingExample, *, context: PrincipalContext) -> None:
+        """Durably register a verified experience, not yet eligible for training."""
+        tenant_id = self._tenant(context)
+        values = self._values(example, tenant_id)
+        try:
+            with self._connection_factory() as connection:
+                with connection.transaction():
+                    with connection.cursor() as cursor:
+                        self._install_tenant(cursor, context)
+                        cursor.execute(
+                            """INSERT INTO core_cognitive_experiences
+                            (tenant_id, example_id, group_id, text, text_sha256, action_id,
+                             value_target, source, license_id, rights_verified, ingestion_state)
+                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending_memory')""",
+                            values,
+                        )
+        except Exception as exc:
+            if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
+                raise ValueError("duplicate experience ID or canonical text in tenant corpus") from exc
+            raise
+
+    def mark_memory_committed(self, example_id: str, *, context: PrincipalContext) -> None:
+        self._transition(example_id, "pending_memory", "memory_committed", context=context)
+
+    def mark_ready_for_training(self, example_id: str, *, context: PrincipalContext) -> None:
+        self._transition(example_id, "memory_committed", "ready_for_training", context=context)
+
+    def _transition(self, example_id: str, expected: str, target: str, *, context: PrincipalContext) -> None:
+        if not isinstance(example_id, str) or not example_id.strip():
+            raise ValueError("example_id must be non-empty")
+        tenant_id = self._tenant(context)
+        with self._connection_factory() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    self._install_tenant(cursor, context)
+                    cursor.execute(
+                        """UPDATE core_cognitive_experiences SET ingestion_state=%s
+                        WHERE tenant_id=%s AND example_id=%s AND ingestion_state=%s""",
+                        (target, tenant_id, example_id, expected),
+                    )
+                    if getattr(cursor, "rowcount", 1) != 1:
+                        raise ValueError(f"experience cannot transition from {expected} to {target}")
+
+    def pending_recovery(self, *, context: PrincipalContext) -> tuple[tuple[str, str], ...]:
+        """Return staged records requiring memory consolidation or finalization."""
+        tenant_id = self._tenant(context)
+        with self._connection_factory() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    self._install_tenant(cursor, context)
+                    cursor.execute(
+                        """SELECT example_id, ingestion_state FROM core_cognitive_experiences
+                        WHERE tenant_id=%s AND ingestion_state IN ('pending_memory','memory_committed')
+                        ORDER BY created_at, example_id""",
+                        (tenant_id,),
+                    )
+                    return tuple((str(row[0]), str(row[1])) for row in cursor.fetchall())
+
     def append(self, example: CognitiveTrainingExample, *, context: PrincipalContext) -> None:
         tenant_id = self._tenant(context)
         values = self._values(example, tenant_id)
@@ -256,8 +314,8 @@ class PostgresCognitiveExperienceStore:
                         cursor.execute(
                             """INSERT INTO core_cognitive_experiences
                             (tenant_id, example_id, group_id, text, text_sha256, action_id,
-                             value_target, source, license_id, rights_verified)
-                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                             value_target, source, license_id, rights_verified, ingestion_state)
+                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'ready_for_training')""",
                             values,
                         )
         except Exception as exc:
@@ -300,7 +358,7 @@ class PostgresCognitiveExperienceStore:
                         """SELECT example_id, group_id, text, action_id, value_target,
                                   source, license_id, rights_verified
                         FROM core_cognitive_experiences
-                        WHERE tenant_id=%s ORDER BY example_id""",
+                        WHERE tenant_id=%s AND ingestion_state='ready_for_training' ORDER BY example_id""",
                         (tenant_id,),
                     )
                     rows = cursor.fetchall()
@@ -315,7 +373,7 @@ class PostgresCognitiveExperienceStore:
                 with connection.cursor() as cursor:
                     self._install_tenant(cursor, context)
                     cursor.execute(
-                        "SELECT COUNT(*) FROM core_cognitive_experiences WHERE tenant_id=%s",
+                        "SELECT COUNT(*) FROM core_cognitive_experiences WHERE tenant_id=%s AND ingestion_state='ready_for_training'",
                         (tenant_id,),
                     )
                     row = cursor.fetchone()

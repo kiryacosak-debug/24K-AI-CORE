@@ -75,6 +75,10 @@ def ingest_verified_plan_experience(
     accept = getattr(durable_memory, "accept_experience", None)
     if not callable(accept):
         raise TypeError("durable_memory must expose accept_experience")
+    lifecycle_store = experience_store if all(callable(getattr(experience_store, name, None)) for name in ("stage", "mark_memory_committed", "mark_ready_for_training")) else None
+    if lifecycle_store is not None:
+        lifecycle_store.stage(example, context=context)
+
     memory_result = accept(
         model=model, context=context, entry_id=f"plan:{observation.prediction_id}",
         input_ids=input_ids, source=outcome.source, license_id=example.license_id,
@@ -86,7 +90,10 @@ def ingest_verified_plan_experience(
                      getattr(memory_result, "action", None))
     if action == "deferred":
         raise PermissionError("verified experience did not pass durable-memory retention")
-    if experience_store is not None:
+    if lifecycle_store is not None:
+        lifecycle_store.mark_memory_committed(example.example_id, context=context)
+        lifecycle_store.mark_ready_for_training(example.example_id, context=context)
+    elif experience_store is not None:
         experience_store.append(example, context=context)
     cycle.ingest_verified_training_feedback(
         corpus, prediction_id=observation.prediction_id, example=example,

@@ -32,6 +32,7 @@ class FakeCursor:
         self.database = database
         self.row = None
         self.rows = []
+        self.rowcount = -1
 
     def __enter__(self):
         return self
