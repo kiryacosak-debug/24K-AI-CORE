@@ -137,6 +137,7 @@ class PersistentAssociativeMemory:
             model.eval()
             keys, _ = encoder(
                 input_ids, attention_mask, visual_inputs, images=images,
+                video_clips=video_clips,
             )
         finally:
             model.train(was_training)
