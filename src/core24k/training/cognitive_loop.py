@@ -33,6 +33,21 @@ class CognitiveTrainingConfig:
             raise ValueError("seed must be an integer")
 
 
+def _architecture_signature(model: NativeCognitiveCore) -> dict[str, int | str]:
+    """Capture all constructor dimensions that determine checkpoint tensor shapes."""
+    return {
+        "architecture_id": model.architecture_id,
+        "architecture_revision": model.architecture_revision,
+        "vocab_size": model.vocab_size,
+        "width": model.width,
+        "depth": len(model.layers.layers),
+        "heads": model.layers.layers[0].self_attn.num_heads,
+        "max_sequence_length": model.max_sequence_length,
+        "num_actions": model.num_actions,
+        "pad_token_id": model.pad_token_id,
+    }
+
+
 def _move_batch(batch: Mapping[str, Tensor], device: torch.device) -> dict[str, Tensor]:
     moved: dict[str, Tensor] = {}
     for key, value in batch.items():
@@ -127,6 +142,7 @@ def save_cognitive_checkpoint(
         "format": "24k-native-cognitive-checkpoint-v1",
         "architecture_id": model.architecture_id,
         "architecture_revision": model.architecture_revision,
+        "architecture_config": _architecture_signature(model),
         "model": model.state_dict(),
         "optimizer": optimizer.state_dict(),
         "epoch": epoch,
@@ -156,6 +172,8 @@ def load_cognitive_checkpoint(
         raise ValueError("checkpoint architecture ID mismatch")
     if payload.get("architecture_revision") != model.architecture_revision:
         raise ValueError("checkpoint architecture revision mismatch")
+    if payload.get("architecture_config") != _architecture_signature(model):
+        raise ValueError("checkpoint architecture configuration mismatch")
     model.load_state_dict(payload["model"], strict=True)
     optimizer.load_state_dict(payload["optimizer"])
     epoch, global_step = payload.get("epoch"), payload.get("global_step")
