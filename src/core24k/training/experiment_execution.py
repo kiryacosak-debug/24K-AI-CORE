@@ -191,6 +191,8 @@ def execute_native_controlled_experiment(
         raise ValueError("proposal training configuration must be a mapping")
     proposed["training"] = CognitiveTrainingConfig(**dict(training_parameters))
     candidate_config = ControlledLearningConfig(**proposed)
+    if candidate_config.split_seed != current_config.split_seed:
+        raise ValueError("controlled experiments cannot change split_seed; benchmark identity must remain fixed")
     if dataclasses.asdict(candidate_config) != dict(proposal.proposed_parameters):
         raise ValueError("proposal parameters are not in canonical native config form")
 
