@@ -20,6 +20,13 @@ def test_core_predicts_a_distinct_latent_outcome_for_each_candidate_action():
     assert output.predicted_action_outcomes is not None
     assert output.predicted_action_outcomes.shape == (2, 5, 16)
     assert not torch.allclose(output.predicted_action_outcomes[:, 0], output.predicted_action_outcomes[:, 1])
+    assert output.predicted_action_values is not None
+    assert output.predicted_action_values.shape == (2, 5)
+    expected = model.action_head(model.final_norm(model.layers(
+        model.input_dropout(model.token_embedding(tokens) + model.position_embedding(torch.arange(tokens.shape[1]))[None]),
+        mask=torch.triu(torch.ones(tokens.shape[1], tokens.shape[1], dtype=torch.bool), diagonal=1),
+    )).mean(dim=1)) + torch.sigmoid(model.action_outcome_policy_gate) * output.predicted_action_values
+    assert output.action_logits.shape == expected.shape
 
 
 def test_action_outcome_objective_trains_the_selected_candidate():

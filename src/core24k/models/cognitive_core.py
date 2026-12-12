@@ -25,6 +25,7 @@ class CognitiveOutput:
     semantic_memory_attention: Tensor | None = None
     decision_context_attention: Tensor | None = None
     predicted_action_outcomes: Tensor | None = None
+    predicted_action_values: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -170,6 +171,11 @@ class NativeCognitiveCore(nn.Module):
             nn.Linear(width * 2, width * 2), nn.GELU(),
             nn.Linear(width * 2, width), nn.LayerNorm(width),
         )
+        # Estimate the utility of each imagined next state and feed it back into policy logits.
+        self.action_outcome_value_head = nn.Sequential(
+            nn.Linear(width, width // 2 or 1), nn.GELU(), nn.Linear(width // 2 or 1, 1),
+        )
+        self.action_outcome_policy_gate = nn.Parameter(torch.tensor(-2.0))
         self.visual_alignment_head = nn.Linear(width, width, bias=False)
         self.text_alignment_head = nn.Linear(width, width, bias=False)
 
@@ -471,10 +477,13 @@ class NativeCognitiveCore(nn.Module):
         predicted_action_outcomes = self.action_outcome_predictor(
             torch.cat((repeated_state, action_tokens), dim=-1)
         )
+        predicted_action_values = self.action_outcome_value_head(predicted_action_outcomes).squeeze(-1)
+        action_logits = self.action_head(pooled) + torch.sigmoid(self.action_outcome_policy_gate) * predicted_action_values
         return CognitiveOutput(
             token_logits, self.value_head(pooled).squeeze(-1),
-            self.action_head(pooled), alignment_logits, memory_attention,
+            action_logits, alignment_logits, memory_attention,
             video_frame_embeddings, predicted_video_next_states,
             image_video_alignment_logits, graph_output.node_embeddings if graph_output is not None else None,
-            semantic_memory_attention, decision_context_attention, predicted_action_outcomes,
+            semantic_memory_attention, decision_context_attention,
+            predicted_action_outcomes, predicted_action_values,
         )
