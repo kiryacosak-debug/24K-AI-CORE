@@ -14,6 +14,7 @@ def test_standard_dataset_feeds_observed_action_outcomes_into_native_training():
             f"e{i}", f"g{i}", f"Authored experience {i} has a distinct outcome.",
             "act" if i % 2 == 0 else "wait", float(i) / 5,
             "owner-authored", "OWNER-ORIGINAL", True,
+            observed_action_outcome_value=(i - 3) / 4,
         )
         for i in range(12)
     )
@@ -22,7 +23,8 @@ def test_standard_dataset_feeds_observed_action_outcomes_into_native_training():
     batch = next(iter(build_cognitive_dataloader(
         rows, tokenizer, ontology, max_length=32, batch_size=6, shuffle=False,
     )))
-    assert torch.equal(batch["action_outcome_value_targets"], batch["value_targets"])
+    assert torch.equal(batch["action_outcome_value_targets"], torch.tensor([-0.75, -0.5, -0.25, 0.0, 0.25, 0.5]))
+    assert bool(batch["action_outcome_value_mask"].all())
     model = NativeCognitiveCore(
         vocab_size=tokenizer.vocab_size, width=16, depth=1, heads=4,
         max_sequence_length=32, num_actions=ontology.size,

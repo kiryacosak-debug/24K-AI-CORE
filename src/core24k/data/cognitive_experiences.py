@@ -83,7 +83,6 @@ class CognitiveTrainingExample:
     source: str
     license_id: str
     rights_verified: bool
-    observed_action_outcome_value: float | None = None
 
     def __post_init__(self) -> None:
         for name in ("example_id", "group_id", "text", "action_id", "source", "license_id"):
@@ -98,12 +97,6 @@ class CognitiveTrainingExample:
         object.__setattr__(self, "value_target", float(self.value_target))
         if not isinstance(self.rights_verified, bool):
             raise ValueError("rights_verified must be boolean")
-        if self.observed_action_outcome_value is not None:
-            if (isinstance(self.observed_action_outcome_value, bool)
-                    or not isinstance(self.observed_action_outcome_value, (int, float))
-                    or not math.isfinite(float(self.observed_action_outcome_value))):
-                raise ValueError("observed_action_outcome_value must be finite when supplied")
-            object.__setattr__(self, "observed_action_outcome_value", float(self.observed_action_outcome_value))
 
 
 class CognitiveExperienceCorpus:
@@ -233,13 +226,7 @@ class NativeCognitiveDataset(Dataset[dict[str, Tensor]]):
                 "input_ids": torch.tensor(ids, dtype=torch.long),
                 "action_target": torch.tensor(ontology.index(example.action_id), dtype=torch.long),
                 "value_target": torch.tensor(example.value_target, dtype=torch.float32),
-                "action_outcome_value_target": torch.tensor(
-                    0.0 if example.observed_action_outcome_value is None
-                    else example.observed_action_outcome_value, dtype=torch.float32,
-                ),
-                "action_outcome_value_mask": torch.tensor(
-                    example.observed_action_outcome_value is not None, dtype=torch.bool,
-                ),
+                "action_outcome_value_target": torch.tensor(example.value_target, dtype=torch.float32),
                 "example_index": torch.tensor(len(self._rows), dtype=torch.long),
             })
 
@@ -271,7 +258,6 @@ def collate_cognitive_examples(rows: Sequence[dict[str, Tensor]], *, pad_token_i
         "action_targets": action_targets,
         "value_targets": value_targets,
         "action_outcome_value_targets": torch.stack([row["action_outcome_value_target"] for row in rows]),
-        "action_outcome_value_mask": torch.stack([row["action_outcome_value_mask"] for row in rows]),
     }
     if all("example_index" in row for row in rows):
         result["example_indices"] = torch.stack([row["example_index"] for row in rows])
