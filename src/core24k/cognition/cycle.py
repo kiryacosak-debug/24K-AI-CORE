@@ -21,6 +21,7 @@ from core24k.cognition.symbolic import ActionOperator, WorldState
 from core24k.learning.feedback import LearningLedger, Prediction, PredictionOutcome
 from core24k.learning.induction import (
     ConceptInductionEngine, InductionObservation, RelationProposal,
+    observations_from_episodes,
 )
 from core24k.learning.planner_guidance import LearningGuidedPlanner
 
@@ -99,6 +100,22 @@ class CognitiveCycle:
     ) -> tuple[RelationProposal, ...]:
         """Generate candidate relations; induction never writes semantic memory."""
         return self.induction_engine.induce(observations)
+
+    def induce_from_episodes(
+        self,
+        *,
+        context_ref: str,
+        verified_event_ids: Iterable[str] = (),
+    ) -> tuple[RelationProposal, ...]:
+        """Induce candidate relations from stored episodes using an explicit verification allowlist."""
+        if self.memory is None or not hasattr(self.memory, "episodic"):
+            raise RuntimeError("episode induction requires CognitiveMemory")
+        observations = observations_from_episodes(
+            self.memory.episodic.all(),
+            context_ref=context_ref,
+            verified_event_ids=verified_event_ids,
+        )
+        return self.induce_relations(observations)
 
     def accept_induced_relation(
         self,
