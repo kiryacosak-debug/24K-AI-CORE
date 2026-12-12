@@ -3,12 +3,15 @@ from datetime import datetime, timezone
 import pytest
 import torch
 
+from core24k.auth.session import PrincipalContext, TenantScope
+from core24k.profiles.access import ProfilePrincipal
 from core24k.cognition.beliefs import BeliefLedger, Evidence, Proposition
 from core24k.cognition.cycle import CognitiveCycle
 from core24k.cognition.planning import EvidenceGroundedPlanner
 from core24k.cognition.projection import proposition_fact
 from core24k.cognition.symbolic import ActionOperator, WorldState
 from core24k.data.cognitive_experiences import CognitiveExperienceCorpus, CognitiveTrainingExample
+from core24k.data.persistent_experiences import SQLiteCognitiveExperienceStore
 from core24k.training.verified_experience import ingest_verified_plan_experience
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=timezone.utc)
@@ -20,6 +23,14 @@ class FakeDurableMemory:
     def accept_experience(self, **kwargs):
         self.calls.append(kwargs)
         return type("Result", (), {"action": type("Action", (), {"value": self.action})()})()
+
+
+def context():
+    return PrincipalContext(
+        principal=ProfilePrincipal("tenant-a"),
+        tenant=TenantScope("tenant-a"), issuer="https://issuer.example",
+        audience="24k-tests", expires_at=2_000_000_000,
+    )
 
 
 def make_example():
@@ -52,21 +63,23 @@ def setup_observation(*, verified=True, success=True, actions=None):
     return cycle, observation
 
 
-def ingest(cycle, observation, corpus, memory):
+def ingest(cycle, observation, corpus, memory, experience_store=None):
     return ingest_verified_plan_experience(
         cycle, corpus, observation=observation, model=object(),
-        durable_memory=memory, context=object(), input_ids=torch.tensor([[1, 2]]),
-        example=make_example(), occurred_at=NOW,
+        durable_memory=memory, context=context(), input_ids=torch.tensor([[1, 2]]),
+        example=make_example(), occurred_at=NOW, experience_store=experience_store,
     )
 
 
-def test_only_canonical_verified_success_with_exact_trace_enters_memory_and_training():
+def test_only_canonical_verified_success_enters_memory_ram_and_durable_corpus(tmp_path):
     cycle, observation = setup_observation()
     corpus, memory = CognitiveExperienceCorpus(), FakeDurableMemory()
-    result = ingest(cycle, observation, corpus, memory)
+    store = SQLiteCognitiveExperienceStore(tmp_path / "experiences.sqlite3")
+    result = ingest(cycle, observation, corpus, memory, store)
     assert result.action.value == "retained"
     assert len(memory.calls) == 1
     assert corpus.examples() == (make_example(),)
+    assert store.load(context=context()).examples() == (make_example(),)
 
 
 @pytest.mark.parametrize("kwargs", [
@@ -74,13 +87,15 @@ def test_only_canonical_verified_success_with_exact_trace_enters_memory_and_trai
     {"actions": ("manual-completion",)},
     {"verified": False},
 ])
-def test_failed_alternative_or_unverified_execution_never_enters_learning(kwargs):
+def test_failed_alternative_or_unverified_execution_never_enters_learning(kwargs, tmp_path):
     cycle, observation = setup_observation(**kwargs)
     corpus, memory = CognitiveExperienceCorpus(), FakeDurableMemory()
+    store = SQLiteCognitiveExperienceStore(tmp_path / "experiences.sqlite3")
     with pytest.raises(PermissionError):
-        ingest(cycle, observation, corpus, memory)
+        ingest(cycle, observation, corpus, memory, store)
     assert memory.calls == []
     assert corpus.examples() == ()
+    assert store.count(context=context()) == 0
 
 
 def test_forged_plan_or_outcome_reference_is_rejected():
@@ -94,9 +109,11 @@ def test_forged_plan_or_outcome_reference_is_rejected():
         ingest(cycle, forged, CognitiveExperienceCorpus(), FakeDurableMemory())
 
 
-def test_deferred_memory_is_not_admitted_to_training():
+def test_deferred_memory_is_not_admitted_to_training_or_durable_corpus(tmp_path):
     cycle, observation = setup_observation()
     corpus, memory = CognitiveExperienceCorpus(), FakeDurableMemory("deferred")
+    store = SQLiteCognitiveExperienceStore(tmp_path / "experiences.sqlite3")
     with pytest.raises(PermissionError, match="retention"):
-        ingest(cycle, observation, corpus, memory)
+        ingest(cycle, observation, corpus, memory, store)
     assert corpus.examples() == ()
+    assert store.count(context=context()) == 0

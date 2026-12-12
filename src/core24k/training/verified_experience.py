@@ -6,21 +6,28 @@ from typing import Any
 import torch
 from torch import Tensor
 
+from core24k.auth.session import PrincipalContext
 from core24k.cognition.cycle import CognitiveCycle
 from core24k.cognition.plan_feedback import PlanObservation
 from core24k.data.cognitive_experiences import CognitiveExperienceCorpus, CognitiveTrainingExample
+from core24k.data.persistent_experiences import SQLiteCognitiveExperienceStore
 from core24k.learning.feedback import FeedbackStatus
 
 
 def ingest_verified_plan_experience(
     cycle: CognitiveCycle, corpus: CognitiveExperienceCorpus, *,
     observation: PlanObservation, model: Any, durable_memory: Any,
-    context: Any, input_ids: Tensor, example: CognitiveTrainingExample,
-    occurred_at: datetime, attention_mask: Tensor | None = None,
-    visual_inputs: Any = None, salience: float = 0.8,
-    confidence: float = 1.0, support_count: int = 1,
+    context: PrincipalContext, input_ids: Tensor, example: CognitiveTrainingExample,
+    occurred_at: datetime, experience_store: SQLiteCognitiveExperienceStore | None = None,
+    attention_mask: Tensor | None = None, visual_inputs: Any = None,
+    salience: float = 0.8, confidence: float = 1.0, support_count: int = 1,
 ):
-    """Persist and ingest one experience only after canonical observer validation."""
+    """Persist and ingest one experience only after canonical observer validation.
+
+    If an experience_store is supplied, its tenant-scoped durable append happens
+    only after associative-memory consolidation succeeds. The in-memory corpus is
+    updated last, so a failed durable append cannot leak into this training view.
+    """
     if not isinstance(cycle, CognitiveCycle):
         raise TypeError("cycle must be a CognitiveCycle")
     if not isinstance(corpus, CognitiveExperienceCorpus):
@@ -29,6 +36,10 @@ def ingest_verified_plan_experience(
         raise TypeError("observation must be a PlanObservation")
     if not isinstance(example, CognitiveTrainingExample):
         raise TypeError("example must be a CognitiveTrainingExample")
+    if not isinstance(context, PrincipalContext):
+        raise TypeError("authenticated PrincipalContext is required")
+    if experience_store is not None and not isinstance(experience_store, SQLiteCognitiveExperienceStore):
+        raise TypeError("experience_store must be a SQLiteCognitiveExperienceStore")
     if not isinstance(input_ids, Tensor) or input_ids.ndim != 2 or input_ids.shape[0] != 1:
         raise ValueError("input_ids must contain exactly one tokenized experience")
     if not isinstance(occurred_at, datetime) or occurred_at.tzinfo is None:
@@ -72,6 +83,8 @@ def ingest_verified_plan_experience(
                      getattr(memory_result, "action", None))
     if action == "deferred":
         raise PermissionError("verified experience did not pass durable-memory retention")
+    if experience_store is not None:
+        experience_store.append(example, context=context)
     cycle.ingest_verified_training_feedback(
         corpus, prediction_id=observation.prediction_id, example=example,
     )
