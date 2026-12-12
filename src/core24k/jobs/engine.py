@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from dataclasses import dataclass, replace
 from enum import Enum
 from threading import RLock
@@ -45,6 +46,15 @@ class JobOperation(str, Enum):
     GENERATE = "generate"
     EDIT = "edit"
     VIDEO = "video"
+
+
+def retry_delay_seconds(attempt_count: int, *, base_seconds: float = 2.0, max_seconds: float = 300.0) -> float:
+    """Deterministic capped exponential backoff; attempt_count starts at one."""
+    if attempt_count < 1 or not math.isfinite(base_seconds) or not math.isfinite(max_seconds):
+        raise ValueError("attempt_count must be positive and backoff bounds finite")
+    if base_seconds <= 0 or max_seconds < base_seconds or max_seconds > 86400:
+        raise ValueError("backoff bounds must satisfy 0 < base <= max <= 86400")
+    return min(base_seconds * (2 ** min(attempt_count - 1, 16)), max_seconds)
 
 
 @dataclass(frozen=True)
@@ -288,8 +298,8 @@ class InMemoryGenerationJobRepository:
         self, job_id: str, lease_token: str, context: PrincipalContext,
         now: float, result_ref: str,
     ) -> GenerationJob:
-        if not result_ref.strip() or len(result_ref) > 1024:
-            raise ValueError("result_ref must be a non-empty private asset reference")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", result_ref):
+            raise ValueError("result_ref must be an opaque private asset identifier, not a URL")
         with self._lock:
             job = self._leased(job_id, lease_token, context, now)
             if job.cancel_requested:
@@ -306,8 +316,8 @@ class InMemoryGenerationJobRepository:
         self, job_id: str, lease_token: str, context: PrincipalContext,
         now: float, error_code: str, retry_delay: float,
     ) -> GenerationJob:
-        if not error_code or len(error_code) > 96 or retry_delay < 0 or not math.isfinite(retry_delay):
-            raise ValueError("a bounded error code and finite non-negative retry delay are required")
+        if not error_code or len(error_code) > 96 or retry_delay < 0 or retry_delay > 86400 or not math.isfinite(retry_delay):
+            raise ValueError("a bounded error code and retry delay between 0 and 86400 seconds are required")
         with self._lock:
             job = self._leased(job_id, lease_token, context, now)
             status = JobStatus.QUEUED if job.attempt_count < job.max_attempts else JobStatus.FAILED

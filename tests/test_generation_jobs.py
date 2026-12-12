@@ -5,7 +5,7 @@ import pytest
 from core24k.auth.session import PrincipalContext, TenantScope
 from core24k.jobs.engine import (
     GenerationJobService, IdempotencyConflict, InMemoryGenerationJobRepository,
-    JobConflict, JobOperation, JobRequest, JobStatus, LeaseLost,
+    JobConflict, JobOperation, JobRequest, JobStatus, LeaseLost, retry_delay_seconds,
 )
 from core24k.profiles.access import ProfilePrincipal
 
@@ -54,12 +54,12 @@ def test_claim_heartbeat_and_complete_requires_current_lease():
     assert claimed.attempt_count == 1
     extended = repo.heartbeat(job.job_id, claimed.lease_token, context(), 110, 30)
     assert extended.lease_expires_at == 140
-    done = repo.complete(job.job_id, claimed.lease_token, context(), 120, "private://result-1")
+    done = repo.complete(job.job_id, claimed.lease_token, context(), 120, "asset-result-1")
     assert done.status is JobStatus.SUCCEEDED
     assert done.result_ref == "private://result-1"
     assert done.lease_token is None
     with pytest.raises(LeaseLost):
-        repo.complete(job.job_id, claimed.lease_token, context(), 121, "private://stale")
+        repo.complete(job.job_id, claimed.lease_token, context(), 121, "asset-stale")
 
 
 def test_failure_retries_then_becomes_terminal():
@@ -84,7 +84,7 @@ def test_expired_lease_is_requeued_or_terminal_and_old_worker_cannot_finish():
     assert second and second.job_id == job.job_id and second.attempt_count == 2
     with pytest.raises(LeaseLost):
         repo.complete(job.job_id, first.lease_token, context(), 9, "private://stale")
-    assert repo.complete(job.job_id, second.lease_token, context(), 9, "private://fresh").status is JobStatus.SUCCEEDED
+    assert repo.complete(job.job_id, second.lease_token, context(), 9, "asset-fresh").status is JobStatus.SUCCEEDED
 
 
 def test_cancel_queued_and_running_jobs():
@@ -128,3 +128,19 @@ def test_job_migration_adds_rls_claim_index_and_append_only_history():
     assert "core_generation_jobs_claim_idx" in sql
     assert "BEFORE UPDATE OR DELETE ON core_generation_job_events" in sql
     assert "current_setting('app.tenant_id', true)" in sql
+
+
+
+def test_exponential_backoff_is_capped_and_validated():
+    assert [retry_delay_seconds(n) for n in (1, 2, 3, 4)] == [2, 4, 8, 16]
+    assert retry_delay_seconds(20) == 300
+    with pytest.raises(ValueError):
+        retry_delay_seconds(0)
+
+
+def test_result_reference_rejects_external_urls():
+    svc, repo = service()
+    job = svc.submit(request(), context(), now=1)
+    claimed = repo.claim_next(context(), "worker", 1, 30)
+    with pytest.raises(ValueError):
+        repo.complete(job.job_id, claimed.lease_token, context(), 2, "https://public.example/image.png")
