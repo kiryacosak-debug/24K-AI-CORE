@@ -51,8 +51,9 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
                             action_weight: float = 1.0, alignment_weight: float = 0.0,
                             temporal_order_weight: float = 0.25,
                             next_state_prediction_weight: float = 0.25,
-                            cross_modal_alignment_weight: float = 0.1) -> dict[str, Tensor]:
-    if min(language_weight, value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight, cross_modal_alignment_weight) < 0:
+                            cross_modal_alignment_weight: float = 0.1,
+                            memory_retrieval_weight: float = 0.1) -> dict[str, Tensor]:
+    if min(language_weight, value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight, cross_modal_alignment_weight, memory_retrieval_weight) < 0:
         raise ValueError("loss weights must be non-negative")
     input_ids = batch["input_ids"]
     attention_mask = batch.get("attention_mask")
@@ -117,6 +118,29 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
                 F.cross_entropy(logits, labels)
                 + F.cross_entropy(logits.transpose(0, 1), labels)
             )
+    memory_retrieval_loss = language_loss.new_zeros(())
+    memory_targets = batch.get("memory_target_indices")
+    if memory_targets is not None:
+        if output.memory_attention is None:
+            raise ValueError("memory_target_indices require retrieved memory slots")
+        memory_targets = memory_targets.to(device=output.memory_attention.device, dtype=torch.long)
+        if memory_targets.shape != (input_ids.shape[0],):
+            raise ValueError("memory_target_indices must have shape [batch]")
+        if bool(((memory_targets < 0) | (memory_targets >= output.memory_attention.shape[1])).any()):
+            raise ValueError("memory_target_indices contain an unknown memory slot")
+        memory_mask = batch.get("memory_mask")
+        if memory_mask is not None:
+            valid_targets = memory_mask.to(device=memory_targets.device, dtype=torch.bool).gather(
+                1, memory_targets.unsqueeze(1),
+            ).squeeze(1)
+            if not bool(valid_targets.all()):
+                raise ValueError("memory targets must point to valid, unmasked slots")
+        memory_retrieval_loss = F.nll_loss(
+            output.memory_attention.clamp_min(1e-8).log(), memory_targets,
+        )
+    elif memory_retrieval_weight > 0 and output.memory_attention is not None:
+        # Retrieval is exposed to the model but is not assigned fabricated labels.
+        memory_retrieval_loss = language_loss.new_zeros(())
     temporal_order_loss = language_loss.new_zeros(())
     next_state_loss = language_loss.new_zeros(())
     video_difficulty_weight_mean = language_loss.new_ones(())
@@ -157,7 +181,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
         "action_loss": action_loss, "alignment_loss": alignment_loss,
-        "cross_modal_alignment_loss": cross_modal_alignment_loss,
+        "cross_modal_alignment_loss": cross_modal_alignment_loss,\n        "memory_retrieval_loss": memory_retrieval_loss,
         "temporal_order_loss": temporal_order_loss,
         "next_state_prediction_loss": next_state_loss,
         "video_difficulty_weight_mean": video_difficulty_weight_mean,
@@ -171,7 +195,7 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
                          action_weight: float = 1.0, alignment_weight: float = 0.0,
                          temporal_order_weight: float = 0.25,
                          next_state_prediction_weight: float = 0.25,
-                         cross_modal_alignment_weight: float = 0.1) -> dict[str, float]:
+                         cross_modal_alignment_weight: float = 0.1,\n                         memory_retrieval_weight: float = 0.1) -> dict[str, float]:
     if max_grad_norm <= 0:
         raise ValueError("max_grad_norm must be positive")
     model.train()

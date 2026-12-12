@@ -124,3 +124,41 @@ def test_multi_epoch_fit_rejects_one_shot_iterators(tmp_path):
             config=CognitiveTrainingConfig(epochs=2),
             checkpoint_path=tmp_path / "best.pt",
         )
+
+
+
+def test_joint_language_video_and_persistent_memory_retrieval_loss():
+    from core24k.training.cognition import cognitive_training_loss
+
+    model = make_model()
+    batch = {
+        "input_ids": torch.tensor([[257, 10, 11, 258], [257, 12, 13, 258]]),
+        "attention_mask": torch.ones(2, 4, dtype=torch.bool),
+        "video_clip": torch.rand(2, 3, 4, 32, 32),
+        "memory_keys": torch.rand(2, 3, 32),
+        "memory_values": torch.rand(2, 3, 32),
+        "memory_mask": torch.tensor([[1, 1, 0], [1, 1, 1]], dtype=torch.bool),
+        "memory_target_indices": torch.tensor([1, 2]),
+    }
+    losses = cognitive_training_loss(model, batch)
+    assert torch.isfinite(losses["loss"])
+    assert losses["memory_retrieval_loss"] > 0
+    assert losses["temporal_order_loss"] > 0
+    losses["loss"].backward()
+    assert model.associative_memory.query.weight.grad is not None
+
+
+def test_memory_retrieval_targets_cannot_point_to_masked_slots():
+    from core24k.training.cognition import cognitive_training_loss
+
+    model = make_model()
+    batch = {
+        "input_ids": torch.tensor([[257, 10, 11, 258], [257, 12, 13, 258]]),
+        "attention_mask": torch.ones(2, 4, dtype=torch.bool),
+        "memory_keys": torch.rand(2, 2, 32),
+        "memory_values": torch.rand(2, 2, 32),
+        "memory_mask": torch.tensor([[1, 0], [1, 1]], dtype=torch.bool),
+        "memory_target_indices": torch.tensor([1, 0]),
+    }
+    with pytest.raises(ValueError, match="valid, unmasked"):
+        cognitive_training_loss(model, batch)
