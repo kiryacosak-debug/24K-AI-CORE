@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable
+import math
+from typing import Iterable, Mapping
 
 from core24k.cognition.symbolic import ActionOperator, PlanResult, SymbolicPlanner, WorldState
 from .feedback import LearningLedger
@@ -58,7 +59,7 @@ class LearningGuidedPlanner:
     def fuse_action_priorities(
         self,
         actions: Iterable[ActionOperator],
-        policy_priorities: dict[str, float] | None = None,
+        policy_priorities: Mapping[str, float] | None = None,
         *,
         context_ref: str | None = None,
     ) -> tuple[dict[str, float], dict[str, int]]:
@@ -71,7 +72,7 @@ class LearningGuidedPlanner:
         """
         operators = tuple(actions)
         policy = {} if policy_priorities is None else policy_priorities
-        if not isinstance(policy, dict):
+        if not isinstance(policy, Mapping):
             raise TypeError("policy_priorities must be a mapping of action IDs to scores")
         learned, counts = self.action_priorities(operators, context_ref=context_ref)
         fused: dict[str, float] = {}
@@ -84,7 +85,7 @@ class LearningGuidedPlanner:
             if isinstance(raw, bool) or not isinstance(raw, (int, float)):
                 raise ValueError("policy priorities must be finite non-negative numbers")
             score = float(raw)
-            if not __import__("math").isfinite(score) or score < 0:
+            if not math.isfinite(score) or score < 0:
                 raise ValueError("policy priorities must be finite non-negative numbers")
             fused[action_id] = (
                 0.5 * score + 0.5 * learned[action_id]
