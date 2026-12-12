@@ -8,8 +8,9 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import unicodedata
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Iterator
 
 from core24k.auth.session import PrincipalContext, require_same_tenant
 from core24k.data.cognitive_experiences import CognitiveExperienceCorpus, CognitiveTrainingExample
@@ -25,6 +26,8 @@ class SQLiteCognitiveExperienceStore:
         if timeout <= 0:
             raise ValueError("timeout must be positive")
         self.timeout = float(timeout)
+        if self.database_path != ":memory:":
+            Path(self.database_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS cognitive_experiences (
@@ -47,11 +50,19 @@ class SQLiteCognitiveExperienceStore:
                 ON cognitive_experiences (tenant_id, group_id)
             """)
 
-    def _connect(self):
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.database_path, timeout=self.timeout)
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("PRAGMA journal_mode = WAL")
-        return connection
+        try:
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute("PRAGMA journal_mode = WAL")
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     @staticmethod
     def _tenant(context: PrincipalContext) -> str:
