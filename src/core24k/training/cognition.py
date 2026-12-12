@@ -212,9 +212,17 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         if not bool(torch.isfinite(observed_value_targets).all()):
             raise ValueError("action_outcome_value_targets must be finite")
         selected_values = predicted_values.gather(1, action_targets.unsqueeze(1)).squeeze(1)
-        action_outcome_value_loss = F.smooth_l1_loss(
-            selected_values, observed_value_targets.detach(),
-        )
+        outcome_mask = batch.get("action_outcome_value_mask")
+        if outcome_mask is None:
+            outcome_mask = torch.ones_like(observed_value_targets, dtype=torch.bool)
+        else:
+            outcome_mask = outcome_mask.to(device=predicted_values.device, dtype=torch.bool)
+            if outcome_mask.shape != (input_ids.shape[0],):
+                raise ValueError("action_outcome_value_mask must have shape [batch]")
+        if bool(outcome_mask.any()):
+            action_outcome_value_loss = F.smooth_l1_loss(
+                selected_values[outcome_mask], observed_value_targets[outcome_mask].detach(),
+            )
     if output.alignment_logits is None:
         if alignment_weight > 0:
             raise ValueError("alignment loss requires paired visual inputs")

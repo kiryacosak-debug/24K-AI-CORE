@@ -42,6 +42,7 @@ class SQLiteCognitiveExperienceStore:
                     text_sha256 TEXT NOT NULL,
                     action_id TEXT NOT NULL,
                     value_target REAL NOT NULL,
+                    action_outcome_value_target REAL,
                     source TEXT NOT NULL,
                     license_id TEXT NOT NULL,
                     rights_verified INTEGER NOT NULL CHECK (rights_verified = 1),
@@ -49,6 +50,9 @@ class SQLiteCognitiveExperienceStore:
                     UNIQUE (tenant_id, text_sha256)
                 )
             """)
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(cognitive_experiences)")}
+            if "action_outcome_value_target" not in columns:
+                connection.execute("ALTER TABLE cognitive_experiences ADD COLUMN action_outcome_value_target REAL")
             connection.execute("""
                 CREATE INDEX IF NOT EXISTS idx_cognitive_experiences_group
                 ON cognitive_experiences (tenant_id, group_id)
@@ -103,11 +107,11 @@ class SQLiteCognitiveExperienceStore:
                 connection.execute("""
                     INSERT INTO cognitive_experiences
                     (tenant_id, example_id, group_id, text, text_sha256, action_id,
-                     value_target, source, license_id, rights_verified)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                     value_target, action_outcome_value_target, source, license_id, rights_verified)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
                 """, (tenant_id, example.example_id, example.group_id, example.text,
                       self._digest(example.text), example.action_id, example.value_target,
-                      example.source, example.license_id))
+                      example.observed_action_outcome_value, example.source, example.license_id))
         except sqlite3.IntegrityError as exc:
             raise ValueError("duplicate experience ID or canonical text in tenant corpus") from exc
 
@@ -122,15 +126,15 @@ class SQLiteCognitiveExperienceStore:
             rows.append((
                 tenant_id, example.example_id, example.group_id, example.text,
                 self._digest(example.text), example.action_id, example.value_target,
-                example.source, example.license_id, 1,
+                example.observed_action_outcome_value, example.source, example.license_id, 1,
             ))
         try:
             with self._connect() as connection:
                 connection.executemany("""
                     INSERT INTO cognitive_experiences
                     (tenant_id, example_id, group_id, text, text_sha256, action_id,
-                     value_target, source, license_id, rights_verified)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     value_target, action_outcome_value_target, source, license_id, rights_verified)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, rows)
         except sqlite3.IntegrityError as exc:
             raise ValueError("corpus contains duplicates or overlaps existing tenant experiences") from exc
@@ -199,17 +203,18 @@ class SQLiteCognitiveExperienceStore:
         with self._connect() as connection:
             rows = connection.execute("""
                 SELECT example_id, group_id, text, action_id, value_target,
-                       source, license_id, rights_verified
+                       action_outcome_value_target, source, license_id, rights_verified
                 FROM cognitive_experiences
                 WHERE tenant_id = ? ORDER BY example_id
             """, (tenant_id,)).fetchall()
         for row in rows:
-            if row[7] != 1:
+            if row[8] != 1:
                 raise PermissionError("stored experience has no verified rights flag")
             corpus.add(CognitiveTrainingExample(
                 example_id=row[0], group_id=row[1], text=row[2], action_id=row[3],
-                value_target=float(row[4]), source=row[5], license_id=row[6],
+                value_target=float(row[4]), source=row[6], license_id=row[7],
                 rights_verified=True,
+                observed_action_outcome_value=(None if row[5] is None else float(row[5])),
             ))
         return corpus
 
