@@ -97,6 +97,16 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                     if row is not None:
                         created = _job(row)
                         self._event(cursor, created, context.principal.user_id, "job.queued", None, JobStatus.QUEUED, job.created_at)
+                        # Job and notification are committed atomically in this transaction.
+                        cursor.execute(
+                            """INSERT INTO core_outbox
+                            (outbox_id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, created_at, available_at)
+                            VALUES (%s, %s, 'generation_job', %s, 'generation_job.queued',
+                                    %s::jsonb, %s, %s)""",
+                            (str(uuid4()), created.tenant_id, created.job_id,
+                             json.dumps({"job_id": created.job_id, "operation": created.operation.value}),
+                             _dt(job.created_at), _dt(job.created_at)),
+                        )
                         return created
                     cursor.execute(
                         f"""SELECT {_COLUMNS} FROM core_generation_jobs
