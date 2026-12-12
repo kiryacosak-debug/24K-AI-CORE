@@ -11,7 +11,7 @@ import sqlite3
 import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, Protocol, runtime_checkable
 
 from core24k.auth.session import PrincipalContext, require_same_tenant
 from core24k.data.cognitive_experiences import CognitiveExperienceCorpus, CognitiveTrainingExample
@@ -162,4 +162,161 @@ class SQLiteCognitiveExperienceStore:
                 "SELECT COUNT(*) FROM cognitive_experiences WHERE tenant_id = ?",
                 (tenant_id,),
             ).fetchone()
+        return int(row[0])
+
+
+@runtime_checkable
+class CognitiveExperienceStore(Protocol):
+    """Structural contract shared by local and multi-worker durable stores."""
+
+    def contains(self, example: CognitiveTrainingExample, *, context: PrincipalContext) -> bool: ...
+    def append(self, example: CognitiveTrainingExample, *, context: PrincipalContext) -> None: ...
+    def append_corpus(self, corpus: CognitiveExperienceCorpus, *, context: PrincipalContext) -> int: ...
+    def load(self, *, context: PrincipalContext) -> CognitiveExperienceCorpus: ...
+    def count(self, *, context: PrincipalContext) -> int: ...
+
+
+class PostgresCognitiveExperienceStore:
+    """Shared, tenant-isolated PostgreSQL store for verified training experiences.
+
+    The caller supplies a connection factory compatible with the repository's
+    other PostgreSQL adapters. Every operation installs the authenticated tenant
+    in the current transaction; database RLS remains the security boundary.
+    """
+
+    def __init__(self, connection_factory) -> None:
+        if not callable(connection_factory):
+            raise TypeError("connection_factory must be callable")
+        self._connection_factory = connection_factory
+
+    @staticmethod
+    def _tenant(context: PrincipalContext) -> str:
+        if not isinstance(context, PrincipalContext):
+            raise TypeError("authenticated PrincipalContext is required")
+        require_same_tenant(context.tenant.tenant_id, context)
+        return context.tenant.tenant_id
+
+    @staticmethod
+    def _install_tenant(cursor, context: PrincipalContext) -> None:
+        cursor.execute(
+            "SELECT set_config('app.tenant_id', %s, true)",
+            (context.tenant.tenant_id,),
+        )
+
+    @staticmethod
+    def _digest(text: str) -> str:
+        canonical = " ".join(unicodedata.normalize("NFC", text).split())
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    @classmethod
+    def _row(cls, row) -> CognitiveTrainingExample:
+        if not bool(row[7]):
+            raise PermissionError("stored experience has no verified rights flag")
+        return CognitiveTrainingExample(
+            example_id=str(row[0]), group_id=str(row[1]), text=str(row[2]),
+            action_id=str(row[3]), value_target=float(row[4]), source=str(row[5]),
+            license_id=str(row[6]), rights_verified=True,
+        )
+
+    @classmethod
+    def _values(cls, example: CognitiveTrainingExample, tenant_id: str):
+        if not isinstance(example, CognitiveTrainingExample):
+            raise TypeError("example must be a CognitiveTrainingExample")
+        if example.rights_verified is not True or not example.license_id.strip():
+            raise PermissionError("persistent training data requires verified usage rights and license")
+        return (
+            tenant_id, example.example_id, example.group_id, example.text,
+            cls._digest(example.text), example.action_id, example.value_target,
+            example.source, example.license_id, True,
+        )
+
+    def contains(self, example: CognitiveTrainingExample, *, context: PrincipalContext) -> bool:
+        tenant_id = self._tenant(context)
+        values = self._values(example, tenant_id)
+        with self._connection_factory() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    self._install_tenant(cursor, context)
+                    cursor.execute(
+                        """SELECT 1 FROM core_cognitive_experiences
+                        WHERE tenant_id=%s AND (example_id=%s OR text_sha256=%s)
+                        LIMIT 1""",
+                        (tenant_id, values[1], values[4]),
+                    )
+                    return cursor.fetchone() is not None
+
+    def append(self, example: CognitiveTrainingExample, *, context: PrincipalContext) -> None:
+        tenant_id = self._tenant(context)
+        values = self._values(example, tenant_id)
+        try:
+            with self._connection_factory() as connection:
+                with connection.transaction():
+                    with connection.cursor() as cursor:
+                        self._install_tenant(cursor, context)
+                        cursor.execute(
+                            """INSERT INTO core_cognitive_experiences
+                            (tenant_id, example_id, group_id, text, text_sha256, action_id,
+                             value_target, source, license_id, rights_verified)
+                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                            values,
+                        )
+        except Exception as exc:
+            if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
+                raise ValueError("duplicate experience ID or canonical text in tenant corpus") from exc
+            raise
+
+    def append_corpus(self, corpus: CognitiveExperienceCorpus, *, context: PrincipalContext) -> int:
+        if not isinstance(corpus, CognitiveExperienceCorpus):
+            raise TypeError("corpus must be a CognitiveExperienceCorpus")
+        tenant_id = self._tenant(context)
+        rows = [self._values(item, tenant_id) for item in corpus.examples()]
+        try:
+            with self._connection_factory() as connection:
+                with connection.transaction():
+                    with connection.cursor() as cursor:
+                        self._install_tenant(cursor, context)
+                        for row in rows:
+                            cursor.execute(
+                                """INSERT INTO core_cognitive_experiences
+                                (tenant_id, example_id, group_id, text, text_sha256, action_id,
+                                 value_target, source, license_id, rights_verified)
+                                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                                row,
+                            )
+        except Exception as exc:
+            if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
+                raise ValueError("corpus contains duplicates or overlaps existing tenant experiences") from exc
+            raise
+        return len(rows)
+
+    def load(self, *, context: PrincipalContext) -> CognitiveExperienceCorpus:
+        tenant_id = self._tenant(context)
+        corpus = CognitiveExperienceCorpus()
+        with self._connection_factory() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    self._install_tenant(cursor, context)
+                    cursor.execute(
+                        """SELECT example_id, group_id, text, action_id, value_target,
+                                  source, license_id, rights_verified
+                        FROM core_cognitive_experiences
+                        WHERE tenant_id=%s ORDER BY example_id""",
+                        (tenant_id,),
+                    )
+                    rows = cursor.fetchall()
+        for row in rows:
+            corpus.add(self._row(row))
+        return corpus
+
+    def count(self, *, context: PrincipalContext) -> int:
+        tenant_id = self._tenant(context)
+        with self._connection_factory() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    self._install_tenant(cursor, context)
+                    cursor.execute(
+                        "SELECT COUNT(*) FROM core_cognitive_experiences WHERE tenant_id=%s",
+                        (tenant_id,),
+                    )
+                    row = cursor.fetchone()
         return int(row[0])

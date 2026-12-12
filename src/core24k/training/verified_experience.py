@@ -10,7 +10,7 @@ from core24k.auth.session import PrincipalContext
 from core24k.cognition.cycle import CognitiveCycle
 from core24k.cognition.plan_feedback import PlanObservation
 from core24k.data.cognitive_experiences import CognitiveExperienceCorpus, CognitiveTrainingExample
-from core24k.data.persistent_experiences import SQLiteCognitiveExperienceStore
+from core24k.data.persistent_experiences import CognitiveExperienceStore
 from core24k.learning.feedback import FeedbackStatus
 
 
@@ -18,7 +18,7 @@ def ingest_verified_plan_experience(
     cycle: CognitiveCycle, corpus: CognitiveExperienceCorpus, *,
     observation: PlanObservation, model: Any, durable_memory: Any,
     context: PrincipalContext, input_ids: Tensor, example: CognitiveTrainingExample,
-    occurred_at: datetime, experience_store: SQLiteCognitiveExperienceStore | None = None,
+    occurred_at: datetime, experience_store: CognitiveExperienceStore | None = None,
     attention_mask: Tensor | None = None, visual_inputs: Any = None,
     salience: float = 0.8, confidence: float = 1.0, support_count: int = 1,
 ):
@@ -33,8 +33,8 @@ def ingest_verified_plan_experience(
         raise TypeError("example must be a CognitiveTrainingExample")
     if not isinstance(context, PrincipalContext):
         raise TypeError("authenticated PrincipalContext is required")
-    if experience_store is not None and not isinstance(experience_store, SQLiteCognitiveExperienceStore):
-        raise TypeError("experience_store must be a SQLiteCognitiveExperienceStore")
+    if experience_store is not None and not isinstance(experience_store, CognitiveExperienceStore):
+        raise TypeError("experience_store must implement CognitiveExperienceStore")
     if not isinstance(input_ids, Tensor) or input_ids.ndim != 2 or input_ids.shape[0] != 1:
         raise ValueError("input_ids must contain exactly one tokenized experience")
     if not isinstance(occurred_at, datetime) or occurred_at.tzinfo is None:

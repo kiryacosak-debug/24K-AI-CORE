@@ -11,7 +11,7 @@ from typing import Any
 import torch
 
 from core24k.auth.session import PrincipalContext
-from core24k.data.persistent_experiences import SQLiteCognitiveExperienceStore
+from core24k.data.persistent_experiences import CognitiveExperienceStore
 from core24k.data.cognitive_experiences import ActionOntology
 from core24k.models.cognitive_core import NativeCognitiveCore
 from core24k.registry.cognitive_checkpoints import (
@@ -34,7 +34,7 @@ class PersistentLearningCycleResult:
 
 def train_from_persistent_experiences(
     *,
-    store: SQLiteCognitiveExperienceStore,
+    store: CognitiveExperienceStore,
     context: PrincipalContext,
     active_model: NativeCognitiveCore,
     ontology: ActionOntology,
@@ -51,8 +51,8 @@ def train_from_persistent_experiences(
     An unsuccessful or inconclusive candidate leaves the active model and version
     registry untouched. This function intentionally does not activate a version.
     """
-    if not isinstance(store, SQLiteCognitiveExperienceStore):
-        raise TypeError("store must be a SQLiteCognitiveExperienceStore")
+    if not isinstance(store, CognitiveExperienceStore):
+        raise TypeError("store must implement CognitiveExperienceStore")
     if not isinstance(context, PrincipalContext):
         raise TypeError("authenticated PrincipalContext is required")
     if not isinstance(active_model, NativeCognitiveCore):
