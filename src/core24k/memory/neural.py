@@ -94,5 +94,15 @@ class TenantNeuralMemoryStore:
             torch.ones((1, len(selected)), dtype=torch.bool),
         )
 
+    def entries_for_tenant(self, tenant_id: str) -> tuple[NeuralMemoryEntry, ...]:
+        """Return a stable read-only snapshot for one tenant only."""
+        if not isinstance(tenant_id, str) or not tenant_id.strip():
+            raise ValueError("tenant_id must be a non-empty string")
+        tenant = tenant_id.strip()
+        return tuple(
+            self._entries[key] for key in sorted(self._entries)
+            if key[0] == tenant
+        )
+
     def __len__(self) -> int:
         return len(self._entries)
