@@ -6,7 +6,7 @@ fingerprint, and benchmark fingerprint.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -68,6 +68,8 @@ class LearningInterventionRecord:
     replay_examples: int
     created_by: str
     created_at: str
+    previous_event_sha256: str = "0" * 64
+    event_sha256: str = ""
 
 
 @dataclass(frozen=True)
@@ -148,6 +150,33 @@ def make_intervention_record(
         action_deltas=deltas, new_examples=new_examples, replay_examples=replay_examples,
         created_by=context.principal.user_id, created_at=datetime.now(timezone.utc).isoformat(),
     )
+
+
+def intervention_event_fingerprint(record: LearningInterventionRecord, previous_event_sha256: str) -> str:
+    if not isinstance(previous_event_sha256, str) or not _HEX.fullmatch(previous_event_sha256):
+        raise ValueError("previous event fingerprint must be a SHA-256 digest")
+    payload = asdict(record)
+    payload.pop("previous_event_sha256", None)
+    payload.pop("event_sha256", None)
+    payload["previous_event_sha256"] = previous_event_sha256
+    encoded = json.dumps(_canonical(payload), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def verify_intervention_history(records: tuple[LearningInterventionRecord, ...]) -> bool:
+    previous = "0" * 64
+    seen = set()
+    for record in records:
+        cycle_key = (record.tenant_id, record.model_id, record.cycle_id)
+        if cycle_key in seen or record.previous_event_sha256 != previous:
+            return False
+        if not _HEX.fullmatch(record.event_sha256):
+            return False
+        if intervention_event_fingerprint(record, previous) != record.event_sha256:
+            return False
+        seen.add(cycle_key)
+        previous = record.event_sha256
+    return True
 
 
 def summarize_precedents(records: tuple[LearningInterventionRecord, ...]) -> InterventionPrecedent:
@@ -249,7 +278,16 @@ class InMemoryCausalLearningMemory:
                 for (tenant, _), existing in self._records.items()
             ):
                 raise ValueError("intervention event or cycle already exists")
-            self._records[key] = record
+            tenant_records = sorted(
+                (item for (tenant, _), item in self._records.items() if tenant == record.tenant_id),
+                key=lambda item: (item.created_at, item.event_id),
+            )
+            previous = tenant_records[-1].event_sha256 if tenant_records else "0" * 64
+            if tenant_records and not verify_intervention_history(tuple(tenant_records)):
+                raise ValueError("existing intervention history integrity check failed")
+            sealed = replace(record, previous_event_sha256=previous)
+            sealed = replace(sealed, event_sha256=intervention_event_fingerprint(sealed, previous))
+            self._records[key] = sealed
 
 
     def for_benchmark(self, *, context: PrincipalContext, model_id: str,
@@ -315,7 +353,7 @@ class PostgresCausalLearningMemory:
                          intervention_sha256, intervention_parameters, baseline_parameters,
                          protocol_sha256, baseline_sha256, candidate_sha256, outcome, action_accuracy_delta, value_mae_delta,
                          value_rmse_delta, action_deltas, new_examples, replay_examples,
-                         created_by, created_at)
+                         created_by, created_at, previous_event_sha256, event_sha256)
                         VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s)""",
                         (record.event_id, record.tenant_id, record.model_id, record.cycle_id,
                          record.benchmark_sha256, record.intervention_sha256,
@@ -325,7 +363,7 @@ class PostgresCausalLearningMemory:
                          record.value_mae_delta, record.value_rmse_delta,
                          json.dumps(dict(record.action_deltas)), record.new_examples,
                          record.replay_examples, record.created_by,
-                         datetime.fromisoformat(record.created_at)),
+                         datetime.fromisoformat(record.created_at), record.previous_event_sha256, record.event_sha256),
                     )
 
 
@@ -344,7 +382,7 @@ class PostgresCausalLearningMemory:
                         intervention_sha256, intervention_parameters, baseline_parameters,
                         protocol_sha256, baseline_sha256, candidate_sha256, outcome, action_accuracy_delta, value_mae_delta,
                         value_rmse_delta, action_deltas, new_examples, replay_examples,
-                        created_by, created_at
+                        created_by, created_at, previous_event_sha256, event_sha256
                         FROM core_learning_intervention_memory
                         WHERE tenant_id=%s AND model_id=%s AND benchmark_sha256=%s
                         ORDER BY created_at, event_id""",
@@ -363,6 +401,7 @@ class PostgresCausalLearningMemory:
             value_rmse_delta=row[14], action_deltas=decode(row[15]),
             new_examples=int(row[16]), replay_examples=int(row[17]),
             created_by=str(row[18]), created_at=row[19].isoformat(),
+            previous_event_sha256=str(row[20]).strip(), event_sha256=str(row[21]).strip(),
         ) for row in rows)
 
     def similar(self, *, context: PrincipalContext, model_id: str,
