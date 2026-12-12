@@ -22,6 +22,7 @@ class CognitiveOutput:
     predicted_video_next_states: Tensor | None = None
     image_video_alignment_logits: Tensor | None = None
     semantic_node_embeddings: Tensor | None = None
+    semantic_memory_attention: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -307,6 +308,7 @@ class NativeCognitiveCore(nn.Module):
         alignment_prefix_length = sum(tokens.shape[1] for tokens in visual_tokens)
         graph_output = None
         graph_visual_index = None
+        semantic_memory_attention = None
         graph_inputs = (
             semantic_node_features, semantic_edge_index, semantic_relation_ids,
         )
@@ -349,9 +351,10 @@ class NativeCognitiveCore(nn.Module):
                     raise ValueError("each batch item must have at least one valid memory slot")
             if graph_output is not None:
                 # Retrieve relevant episodes into each graph event before joint reasoning.
-                graph_context, _ = self.semantic_memory_attention(
+                graph_context, semantic_memory_attention = self.semantic_memory_attention(
                     graph_output.node_embeddings, memory_values, memory_values,
-                    key_padding_mask=~memory_valid, need_weights=False,
+                    key_padding_mask=~memory_valid, need_weights=True,
+                    average_attn_weights=True,
                 )
                 conditioned_nodes = self.semantic_memory_norm(
                     graph_output.node_embeddings + graph_context
@@ -434,4 +437,5 @@ class NativeCognitiveCore(nn.Module):
             self.action_head(pooled), alignment_logits, memory_attention,
             video_frame_embeddings, predicted_video_next_states,
             image_video_alignment_logits, graph_output.node_embeddings if graph_output is not None else None,
+            semantic_memory_attention,
         )

@@ -127,8 +127,9 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
                             cross_modal_alignment_weight: float = 0.1,
                             memory_retrieval_weight: float = 0.1,
                             semantic_relation_weight: float = 0.2,
-                            semantic_event_transition_weight: float = 0.2) -> dict[str, Tensor]:
-    if min(language_weight, value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight, cross_modal_alignment_weight, memory_retrieval_weight, semantic_relation_weight, semantic_event_transition_weight) < 0:
+                            semantic_event_transition_weight: float = 0.2,
+                            semantic_memory_retrieval_weight: float = 0.1) -> dict[str, Tensor]:
+    if min(language_weight, value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight, cross_modal_alignment_weight, memory_retrieval_weight, semantic_relation_weight, semantic_event_transition_weight, semantic_memory_retrieval_weight) < 0:
         raise ValueError("loss weights must be non-negative")
     input_ids = batch["input_ids"]
     attention_mask = batch.get("attention_mask")
@@ -234,6 +235,37 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
     elif semantic_relation_weight > 0 and batch.get("semantic_node_features") is not None:
         # Message passing without edge labels is valid inference, not supervised relation learning.
         semantic_relation_loss = language_loss.new_zeros(())
+    semantic_memory_retrieval_loss = language_loss.new_zeros(())
+    semantic_memory_targets = batch.get("semantic_memory_target_indices")
+    if semantic_memory_targets is not None:
+        attention = output.semantic_memory_attention
+        if attention is None:
+            raise ValueError("semantic_memory_target_indices require semantic graph inputs and retrieved memory")
+        semantic_memory_targets = semantic_memory_targets.to(device=attention.device, dtype=torch.long)
+        expected = attention.shape[:2]
+        if semantic_memory_targets.shape != expected:
+            raise ValueError("semantic_memory_target_indices must have shape [batch, graph nodes]")
+        supervised = semantic_memory_targets.ne(-100)
+        node_mask = batch.get("semantic_node_mask")
+        if node_mask is not None:
+            if node_mask.shape != expected:
+                raise ValueError("semantic_node_mask must match semantic graph nodes")
+            supervised &= node_mask.to(device=attention.device, dtype=torch.bool)
+        invalid = supervised & ((semantic_memory_targets < 0) | (semantic_memory_targets >= attention.shape[-1]))
+        if bool(invalid.any()):
+            raise ValueError("semantic memory targets contain an unknown memory slot")
+        if bool(supervised.any()):
+            safe_targets = semantic_memory_targets.masked_fill(~supervised, 0)
+            memory_valid = batch.get("memory_mask")
+            if memory_valid is not None:
+                if memory_valid.shape != (attention.shape[0], attention.shape[-1]):
+                    raise ValueError("memory_mask must match retrieved memory slots")
+                target_valid = memory_valid.to(device=attention.device, dtype=torch.bool).gather(1, safe_targets)
+                if not bool(target_valid[supervised].all()):
+                    raise ValueError("semantic memory targets must point to valid, unmasked slots")
+            semantic_memory_retrieval_loss = F.nll_loss(
+                attention[supervised].clamp_min(1e-8).log(), safe_targets[supervised],
+            )
     semantic_event_transition_loss_value = language_loss.new_zeros(())
     transition_mask = batch.get("semantic_transition_mask")
     if transition_mask is not None:
@@ -282,6 +314,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         + memory_retrieval_weight * memory_retrieval_loss
         + semantic_relation_weight * semantic_relation_loss
         + semantic_event_transition_weight * semantic_event_transition_loss_value
+        + semantic_memory_retrieval_weight * semantic_memory_retrieval_loss
     )
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
@@ -290,6 +323,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         "memory_retrieval_loss": memory_retrieval_loss,
         "semantic_relation_loss": semantic_relation_loss,
         "semantic_event_transition_loss": semantic_event_transition_loss_value,
+        "semantic_memory_retrieval_loss": semantic_memory_retrieval_loss,
         "temporal_order_loss": temporal_order_loss,
         "next_state_prediction_loss": next_state_loss,
         "video_difficulty_weight_mean": video_difficulty_weight_mean,
@@ -306,7 +340,8 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
                          cross_modal_alignment_weight: float = 0.1,
                          memory_retrieval_weight: float = 0.1,
                          semantic_relation_weight: float = 0.2,
-                         semantic_event_transition_weight: float = 0.2) -> dict[str, float]:
+                         semantic_event_transition_weight: float = 0.2,
+                         semantic_memory_retrieval_weight: float = 0.1) -> dict[str, float]:
     if max_grad_norm <= 0:
         raise ValueError("max_grad_norm must be positive")
     model.train()
@@ -321,6 +356,7 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
         memory_retrieval_weight=memory_retrieval_weight,
         semantic_relation_weight=semantic_relation_weight,
         semantic_event_transition_weight=semantic_event_transition_weight,
+        semantic_memory_retrieval_weight=semantic_memory_retrieval_weight,
     )
     metrics["loss"].backward()
     nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
