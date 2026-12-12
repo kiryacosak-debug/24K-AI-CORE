@@ -30,6 +30,9 @@ from .learning_history import (
     make_learning_cycle_record,
 )
 from .longitudinal import LongitudinalComparison, compare_benchmark_metrics
+from .regression_diagnostics import (
+    RegressionDiagnosis, RegressionDiagnosticInput, diagnose_regression,
+)
 
 
 @dataclass(frozen=True)
@@ -42,6 +45,7 @@ class PersistentLearningCycleResult:
     incremental_new_examples: int = 0
     replay_examples: int = 0
     longitudinal_comparison: LongitudinalComparison | None = None
+    regression_diagnosis: RegressionDiagnosis | None = None
 
 
 def run_persistent_learning_cycle(
@@ -98,6 +102,8 @@ def run_persistent_learning_cycle(
     training_example_ids = None
     incremental_new_examples = 0
     replay_examples = 0
+    new_examples_by_action = None
+    replay_examples_by_action = None
     if history and history[-1].example_ids:
         previous_ids = set(history[-1].example_ids)
         current_ids = {item.example_id for item in corpus.examples()}
@@ -117,6 +123,15 @@ def run_persistent_learning_cycle(
         training_example_ids = frozenset(new_train_ids | set(replay_ids))
         incremental_new_examples = len(new_train_ids)
         replay_examples = len(replay_ids)
+        by_id = {item.example_id: item for item in corpus.examples()}
+        new_examples_by_action = {}
+        replay_examples_by_action = {}
+        for example_id in new_train_ids:
+            action = by_id[example_id].action_id
+            new_examples_by_action[action] = new_examples_by_action.get(action, 0) + 1
+        for example_id in replay_ids:
+            action = by_id[example_id].action_id
+            replay_examples_by_action[action] = replay_examples_by_action.get(action, 0) + 1
 
     learning = learn_and_promote(
         active_model, corpus, ontology=ontology, device=device,
@@ -141,12 +156,29 @@ def run_persistent_learning_cycle(
         None,
     )
     comparison = None
+    diagnosis = None
     if previous_accepted is not None:
         comparison = compare_benchmark_metrics(
             previous_accepted.candidate_metrics, record.candidate_metrics,
             previous_benchmark_sha256=previous_accepted.benchmark_sha256,
             current_benchmark_sha256=record.benchmark_sha256,
         )
+        if comparison.comparable and comparison.status == "regression":
+            previous_actions = {
+                row["action"]: row["accuracy"]
+                for row in previous_accepted.candidate_metrics.get("per_action_accuracy", ())
+            }
+            current_actions = {
+                row["action"]: row["accuracy"]
+                for row in record.candidate_metrics.get("per_action_accuracy", ())
+            }
+            if previous_actions and current_actions:
+                diagnosis = diagnose_regression(RegressionDiagnosticInput(
+                    previous_action_accuracy=previous_actions,
+                    current_action_accuracy=current_actions,
+                    new_examples_by_action=new_examples_by_action,
+                    replay_examples_by_action=replay_examples_by_action,
+                ))
     return PersistentLearningCycleResult(
         corpus_examples=corpus_examples,
         learning=learning,
@@ -155,4 +187,5 @@ def run_persistent_learning_cycle(
         incremental_new_examples=incremental_new_examples,
         replay_examples=replay_examples,
         longitudinal_comparison=comparison,
+        regression_diagnosis=diagnosis,
     )
