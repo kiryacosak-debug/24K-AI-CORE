@@ -1,6 +1,7 @@
 """End-to-end rights-aware dataset -> candidate training -> gated promotion."""
 from __future__ import annotations
 
+import hashlib
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,6 +52,49 @@ class ControlledLearningResult:
     tokenizer_vocab_size: int
     training_history: tuple[dict[str, float], ...]
     promotion: PromotionResult
+    training_examples_used: int = 0
+    replay_examples_used: int = 0
+
+
+def _replay_rank(seed: str, example_id: str) -> bytes:
+    """Stable ranking makes replay selection reproducible across processes."""
+    return hashlib.sha256(
+        f"24k-replay-v1:{seed}:{example_id}".encode("utf-8")
+    ).digest()
+
+
+def _select_incremental_training_examples(
+    train_examples: tuple,
+    new_example_ids: frozenset[str],
+    *,
+    replay_limit: int,
+    seed: str,
+) -> tuple[tuple, int]:
+    """Mix newly admitted examples with bounded, train-split-only replay."""
+    if not isinstance(new_example_ids, frozenset) or not new_example_ids:
+        raise ValueError("training_example_ids must be a non-empty frozenset")
+
+    available = {item.example_id for item in train_examples}
+    if not new_example_ids <= available:
+        raise ValueError("incremental training IDs must belong to the train split")
+
+    new_examples = tuple(
+        item for item in train_examples if item.example_id in new_example_ids
+    )
+    if not new_examples:
+        raise ValueError("incremental training selection is empty")
+
+    previous_examples = (
+        item for item in train_examples if item.example_id not in new_example_ids
+    )
+    replay = tuple(sorted(
+        previous_examples,
+        key=lambda item: (_replay_rank(seed, item.example_id), item.example_id),
+    )[:replay_limit])
+
+    # Keep the new batch first; replay is bounded and never draws from
+    # validation or test, so evaluation data cannot leak into optimization.
+    return new_examples + replay, len(replay)
 
 
 def learn_and_promote(
@@ -63,7 +107,7 @@ def learn_and_promote(
     promotion_policy: PromotionPolicy = PromotionPolicy(),
     training_example_ids: frozenset[str] | None = None,
 ) -> ControlledLearningResult:
-    """Train a private candidate from verified corpus splits and gate on test data."""
+    """Train a private candidate with optional incremental replay, then gate it."""
     if not isinstance(corpus, CognitiveExperienceCorpus):
         raise TypeError("corpus must be a CognitiveExperienceCorpus")
     splits = corpus.split(seed=config.split_seed)
@@ -71,16 +115,15 @@ def learn_and_promote(
     if any(counts[name] == 0 for name in ("train", "validation", "test")):
         raise ValueError("train, validation, and test splits must all be non-empty")
     tokenizer = corpus.train_tokenizer(splits, vocab_size=config.vocab_size)
+
     train_examples = splits["train"]
+    replay_used = 0
     if training_example_ids is not None:
-        if not isinstance(training_example_ids, frozenset) or not training_example_ids:
-            raise ValueError("training_example_ids must be a non-empty frozenset")
-        available = {item.example_id for item in train_examples}
-        if not training_example_ids <= available:
-            raise ValueError("incremental training IDs must belong to the train split")
-        train_examples = tuple(item for item in train_examples if item.example_id in training_example_ids)
-        if not train_examples:
-            raise ValueError("incremental training selection is empty")
+        train_examples, replay_used = _select_incremental_training_examples(
+            train_examples, training_example_ids,
+            replay_limit=config.replay_examples, seed=config.split_seed,
+        )
+
     if active_model.vocab_size < tokenizer.vocab_size:
         raise ValueError(
             "active model vocabulary is smaller than the train-only tokenizer; "
@@ -120,4 +163,6 @@ def learn_and_promote(
     return ControlledLearningResult(
         splits=counts, tokenizer_vocab_size=tokenizer.vocab_size,
         training_history=tuple(history), promotion=promotion,
+        training_examples_used=len(train_examples),
+        replay_examples_used=replay_used,
     )
