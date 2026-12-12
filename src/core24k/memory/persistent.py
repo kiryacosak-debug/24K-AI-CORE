@@ -89,7 +89,8 @@ class PersistentAssociativeMemory:
         input_ids: Tensor, source: str, license_id: str, rights_verified: bool,
         salience: float, confidence: float, support_count: int,
         occurred_at: datetime, attention_mask: Tensor | None = None,
-        visual_inputs: Any = None, protected: bool = False,
+        visual_inputs: Any = None, images: Tensor | None = None,
+        protected: bool = False,
     ) -> ConsolidationResult:
         """Encode an accepted experience with native 24K weights and consolidate it."""
         if rights_verified is not True:
@@ -104,7 +105,9 @@ class PersistentAssociativeMemory:
         was_training = bool(model.training)
         try:
             model.eval()
-            keys, values = encoder(input_ids, attention_mask, visual_inputs)
+            keys, values = encoder(
+                input_ids, attention_mask, visual_inputs, images=images,
+            )
         finally:
             model.train(was_training)
         if keys.ndim != 2 or values.shape != keys.shape or keys.shape[0] != 1:
@@ -119,7 +122,8 @@ class PersistentAssociativeMemory:
 
     def retrieve_for_experience(
         self, model: Any, input_ids: Tensor, *, context: PrincipalContext,
-        attention_mask: Tensor | None = None, visual_inputs: Any = None, limit: int = 8,
+        attention_mask: Tensor | None = None, visual_inputs: Any = None,
+        images: Tensor | None = None, limit: int = 8,
     ) -> NeuralMemoryBatch:
         """Encode current text/visual context and retrieve matching durable memories."""
         encoder = getattr(model, "encode_memory_experience", None)
@@ -128,7 +132,9 @@ class PersistentAssociativeMemory:
         was_training = bool(model.training)
         try:
             model.eval()
-            keys, _ = encoder(input_ids, attention_mask, visual_inputs)
+            keys, _ = encoder(
+                input_ids, attention_mask, visual_inputs, images=images,
+            )
         finally:
             model.train(was_training)
         if keys.ndim != 2 or keys.shape[0] != 1:

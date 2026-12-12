@@ -20,6 +20,7 @@ def ingest_verified_plan_experience(
     context: PrincipalContext, input_ids: Tensor, example: CognitiveTrainingExample,
     occurred_at: datetime, experience_store: CognitiveExperienceStore | None = None,
     attention_mask: Tensor | None = None, visual_inputs: Any = None,
+    images: Tensor | None = None,
     visual_asset_refs: dict[str, str] | None = None,
     salience: float = 0.8, confidence: float = 1.0, support_count: int = 1,
 ):
@@ -87,11 +88,11 @@ def ingest_verified_plan_experience(
                 or any(not isinstance(value, str) or not value.strip() for value in visual_asset_refs.values())
             ):
                 raise ValueError("visual_asset_refs must contain private face/pose asset IDs")
-        if visual_inputs is not None and visual_asset_refs is None:
+        if (visual_inputs is not None or images is not None) and visual_asset_refs is None:
             raise ValueError(
                 "multimodal recovery requires private visual_asset_refs; raw tensors are not persisted"
             )
-        if visual_asset_refs is not None and visual_inputs is None:
+        if visual_asset_refs is not None and visual_inputs is None and images is None:
             raise ValueError(
                 "initial multimodal consolidation requires resolved visual_inputs alongside durable asset IDs"
             )
@@ -118,7 +119,7 @@ def ingest_verified_plan_experience(
         input_ids=input_ids, source=outcome.source, license_id=example.license_id,
         rights_verified=True, salience=salience, confidence=confidence,
         support_count=support_count, occurred_at=occurred_at,
-        attention_mask=attention_mask, visual_inputs=visual_inputs,
+        attention_mask=attention_mask, visual_inputs=visual_inputs, images=images,
     )
     action = getattr(getattr(memory_result, "action", None), "value",
                      getattr(memory_result, "action", None))
