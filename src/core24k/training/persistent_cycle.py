@@ -25,16 +25,17 @@ from .controlled_learning import (
 )
 from .promotion import PromotionPolicy
 from .learning_history import (
-    LearningCycleLedger, LearningCycleRecord, make_learning_cycle_record,
+    LearningCycleLedger, LearningCycleRecord, corpus_fingerprint, make_learning_cycle_record,
 )
 
 
 @dataclass(frozen=True)
 class PersistentLearningCycleResult:
     corpus_examples: int
-    learning: ControlledLearningResult
+    learning: ControlledLearningResult | None
     registered_version: CognitiveModelVersion | None
-    cycle_record: LearningCycleRecord
+    cycle_record: LearningCycleRecord | None
+    skipped_unchanged_dataset: bool = False
 
 
 def run_persistent_learning_cycle(
@@ -67,13 +68,24 @@ def run_persistent_learning_cycle(
         raise TypeError("authenticated PrincipalContext is required")
     if not isinstance(ontology, ActionOntology) or ontology.size != active_model.num_actions:
         raise ValueError("ontology must match the native model action space")
-    if not callable(getattr(cycle_ledger, "append", None)):
-        raise TypeError("cycle_ledger must expose append(record, context=...)")
+    if not callable(getattr(cycle_ledger, "append", None)) or not callable(getattr(cycle_ledger, "list", None)):
+        raise TypeError("cycle_ledger must expose append(record, context=...) and list(context=...)")
 
     corpus = experience_store.load(context=context)
     corpus_examples = len(corpus.examples())
     if corpus_examples == 0:
         raise ValueError("no ready, rights-verified experiences are available for training")
+
+    dataset_sha256 = corpus_fingerprint(corpus)
+    history = cycle_ledger.list(context=context, model_id=model_id)
+    if history and history[-1].dataset_sha256 == dataset_sha256:
+        return PersistentLearningCycleResult(
+            corpus_examples=corpus_examples,
+            learning=None,
+            registered_version=None,
+            cycle_record=history[-1],
+            skipped_unchanged_dataset=True,
+        )
 
     learning = learn_and_promote(
         active_model, corpus, ontology=ontology, device=device,

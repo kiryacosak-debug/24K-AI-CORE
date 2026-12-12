@@ -124,3 +124,40 @@ def test_persistent_cycle_audits_rejection_without_checkpointing(tmp_path, monke
     assert result.registered_version is None
     assert result.cycle_record.status == "candidate_rejected"
     assert ledger.list(context=make_context(), model_id="core") == (result.cycle_record,)
+
+
+
+def test_persistent_cycle_skips_identical_dataset_without_retraining_or_checkpointing(tmp_path, monkeypatch):
+    store = SQLiteCognitiveExperienceStore(tmp_path / "experiences.sqlite3")
+    add_experience(store)
+    ledger = InMemoryLearningCycleLedger()
+    promotion = make_promotion(False)
+    learning = ControlledLearningResult(
+        splits={"train": 1, "validation": 1, "test": 1},
+        tokenizer_vocab_size=259, training_history=(), promotion=promotion,
+    )
+    calls = []
+    monkeypatch.setattr(
+        persistent_cycle, "learn_and_promote",
+        lambda *args, **kwargs: (calls.append(True) or learning),
+    )
+    first = persistent_cycle.run_persistent_learning_cycle(
+        make_model(), store, context=make_context(),
+        ontology=ActionOntology("actions", ("observe",)),
+        device=torch.device("cpu"), model_id="core", version="v4",
+        checkpoint_store=object(), version_registry=object(), cycle_ledger=ledger,
+    )
+    assert first.learning is learning
+    assert first.skipped_unchanged_dataset is False
+    second = persistent_cycle.run_persistent_learning_cycle(
+        make_model(), store, context=make_context(),
+        ontology=ActionOntology("actions", ("observe",)),
+        device=torch.device("cpu"), model_id="core", version="v5",
+        checkpoint_store=object(), version_registry=object(), cycle_ledger=ledger,
+    )
+    assert second.learning is None
+    assert second.registered_version is None
+    assert second.skipped_unchanged_dataset is True
+    assert second.cycle_record is first.cycle_record
+    assert calls == [True]
+    assert ledger.list(context=make_context(), model_id="core") == (first.cycle_record,)
