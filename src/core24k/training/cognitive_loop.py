@@ -40,6 +40,7 @@ def _architecture_signature(model: NativeCognitiveCore) -> dict[str, Any]:
         "max_sequence_length": model.max_sequence_length,
         "num_actions": model.num_actions, "pad_token_id": model.pad_token_id,
         "visual_input_dims": dict(model.visual_input_dims),
+        "visual_config": dict(model.visual_config),
     }
 
 

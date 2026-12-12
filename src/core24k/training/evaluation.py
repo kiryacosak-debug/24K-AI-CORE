@@ -1,12 +1,10 @@
 """Held-out action and value metrics for the native cognitive model."""
 from __future__ import annotations
-
 from dataclasses import dataclass
 import math
 from typing import Iterable, Mapping
 import torch
 from torch import Tensor
-
 from core24k.data.cognitive_experiences import ActionOntology
 from core24k.models.cognitive_core import NativeCognitiveCore
 
@@ -21,10 +19,10 @@ class CognitiveEvaluationMetrics:
 
 
 @torch.inference_mode()
-def evaluate_cognitive_capabilities(
-    model: NativeCognitiveCore, batches: Iterable[Mapping[str, Tensor]], *,
-    ontology: ActionOntology, device: torch.device,
-) -> CognitiveEvaluationMetrics:
+def evaluate_cognitive_capabilities(model: NativeCognitiveCore,
+                                    batches: Iterable[Mapping[str, Tensor]], *,
+                                    ontology: ActionOntology,
+                                    device: torch.device) -> CognitiveEvaluationMetrics:
     if not isinstance(ontology, ActionOntology):
         raise TypeError("ontology must be an ActionOntology")
     if ontology.size != model.num_actions:
@@ -47,8 +45,8 @@ def evaluate_cognitive_capabilities(
             visual_inputs = {
                 target: batch[key].to(device)
                 for key, target in {
-                    "visual_identity": "identity", "visual_pose": "pose",
-                    "visual_depth": "depth", "visual_edit": "edit",
+                    "visual_image": "image", "visual_identity": "identity",
+                    "visual_pose": "pose", "visual_depth": "depth", "visual_edit": "edit",
                 }.items() if key in batch
             } or None
             action_targets = batch["action_targets"].to(device=device, dtype=torch.long)
