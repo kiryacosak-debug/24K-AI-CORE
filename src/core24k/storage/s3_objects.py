@@ -30,6 +30,20 @@ class S3PrivateObjectStore:
             ServerSideEncryption="AES256",
         )
 
+    def get_private(self, object_key: str) -> bytes:
+        if not object_key.startswith("private/") or ".." in object_key.split("/"):
+            raise AssetStorageError("object key is outside the private namespace")
+        try:
+            response = self._client.get_object(Bucket=self._bucket, Key=object_key)
+            body = response["Body"]
+            content = body.read()
+            body.close()
+            if not isinstance(content, bytes):
+                raise TypeError("object body did not return bytes")
+            return content
+        except Exception as exc:
+            raise AssetStorageError("could not read private object") from exc
+
     def delete(self, object_key: str) -> None:
         if not object_key.startswith("private/") or ".." in object_key.split("/"):
             raise AssetStorageError("object key is outside the private namespace")

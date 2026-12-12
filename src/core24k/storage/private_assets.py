@@ -41,6 +41,7 @@ class AssetMetadata:
 
 class PrivateObjectStore(Protocol):
     def put_private(self, object_key: str, content: bytes, media_type: str) -> None: ...
+    def get_private(self, object_key: str) -> bytes: ...
     def delete(self, object_key: str) -> None: ...
     def presign_get(self, object_key: str, expires_in_seconds: int) -> str: ...
 
@@ -63,6 +64,13 @@ class InMemoryPrivateObjectStore:
             if object_key in self.objects:
                 raise AssetStorageError("object key collision")
             self.objects[object_key] = (bytes(content), media_type)
+
+    def get_private(self, object_key: str) -> bytes:
+        with self._lock:
+            stored = self.objects.get(object_key)
+            if stored is None:
+                raise KeyError(object_key)
+            return bytes(stored[0])
 
     def delete(self, object_key: str) -> None:
         with self._lock:
@@ -198,6 +206,34 @@ class PrivateAssetService:
             self._objects.delete(object_key)
             raise
         return record
+
+    def read_private_asset(
+        self,
+        asset_id: str,
+        context: PrincipalContext,
+        *,
+        expected_kind: AssetKind | None = None,
+    ) -> tuple[AssetMetadata, bytes]:
+        """Return verified private bytes only after tenant, owner and kind checks."""
+        record = self._metadata.get(asset_id, context)
+        require_same_tenant(record.tenant_id, context)
+        if record.owner_subject != context.principal.user_id:
+            raise AssetStorageError("asset is private or unavailable")
+        if expected_kind is not None and record.asset_kind is not expected_kind:
+            raise AssetStorageError("reference asset kind does not match requested role")
+        try:
+            content = self._objects.get_private(record.object_key)
+        except Exception as exc:
+            raise AssetStorageError("private reference bytes are unavailable") from exc
+        if not isinstance(content, bytes) or len(content) != record.byte_size:
+            raise AssetStorageError("private reference bytes failed integrity validation")
+        if sha256(content).hexdigest() != record.content_sha256:
+            raise AssetStorageError("private reference checksum mismatch")
+        try:
+            self._image_sanitizer.sanitize(content)
+        except ImageValidationError as exc:
+            raise AssetStorageError("stored reference image failed validation") from exc
+        return record, content
 
     def signed_download_url(
         self,
