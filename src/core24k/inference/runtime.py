@@ -94,7 +94,11 @@ class EngineJobBackend:
             raise BackendFailure("cancelled", retryable=False)
         task = _TASKS.get(self.operation)
         if self.operation is JobOperation.VIDEO:
-            task = TaskType.IMAGE_TO_VIDEO if job.payload.get("reference_ids") else TaskType.TEXT_TO_VIDEO
+            has_video_reference = any(
+                job.payload.get(key)
+                for key in ("reference_ids", "pose_reference_id", "face_reference_id")
+            )
+            task = TaskType.IMAGE_TO_VIDEO if has_video_reference else TaskType.TEXT_TO_VIDEO
         request = self._request(job, task)
         try:
             engine = self.registry.resolve(model_id, task)

@@ -42,3 +42,37 @@ def test_video_rejects_non_private_output_reference():
     engine=PipelineVideoEngine(info((TaskType.TEXT_TO_VIDEO,)),Pipeline(),BadSink())
     with pytest.raises(RuntimeError):
         engine.generate(GenerationRequest(TaskType.TEXT_TO_VIDEO,"scene",frames=24,fps=24))
+
+
+def test_image_to_video_resolves_pose_and_face_references():
+    class CapturingResolver:
+        def __init__(self): self.requests = []
+        def resolve_video_inputs(self, request):
+            self.requests.append(request)
+            return {"reference_images": ["face-and-pose-conditioned-frame"]}
+    pipeline = Pipeline()
+    resolver = CapturingResolver()
+    engine = PipelineVideoEngine(
+        info((TaskType.IMAGE_TO_VIDEO,)), pipeline, Sink(),
+        reference_resolver=resolver,
+    )
+    request = GenerationRequest(
+        TaskType.IMAGE_TO_VIDEO, "animate portrait",
+        pose_reference_id="pose_ref123", face_reference_id="face_ref123",
+        frames=24, fps=24,
+    )
+    engine.generate(request)
+    assert resolver.requests == [request]
+    assert pipeline.calls[0][1]["reference_images"] == ["face-and-pose-conditioned-frame"]
+
+
+def test_text_to_video_rejects_unhandled_visual_references():
+    pipeline = Pipeline()
+    engine = PipelineVideoEngine(info((TaskType.TEXT_TO_VIDEO,)), pipeline, Sink())
+    request = GenerationRequest(
+        TaskType.TEXT_TO_VIDEO, "animate portrait",
+        face_reference_id="face_ref123", frames=24, fps=24,
+    )
+    with pytest.raises(ValueError, match="does not accept"):
+        engine.generate(request)
+    assert pipeline.calls == []

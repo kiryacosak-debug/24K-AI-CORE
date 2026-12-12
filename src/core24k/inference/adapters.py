@@ -274,13 +274,23 @@ class PipelineVideoEngine:
         if not self.supports(request.task):
             raise ValueError("video engine does not support requested task")
         kwargs: dict[str, Any] = {}
+        has_references = bool(
+            request.reference_ids or request.pose_reference_id or request.face_reference_id
+        )
         if request.task is TaskType.IMAGE_TO_VIDEO:
-            if not request.reference_ids or self.reference_resolver is None:
+            if not has_references or self.reference_resolver is None:
                 raise ValueError("image-to-video requires at least one authorized reference")
             resolved = dict(self.reference_resolver.resolve_video_inputs(request))
-            if set(resolved) - self._ALLOWED_INPUTS or "reference_images" not in resolved:
+            if (
+                not resolved
+                or set(resolved) - self._ALLOWED_INPUTS
+                or "reference_images" not in resolved
+                or not resolved["reference_images"]
+            ):
                 raise ValueError("video reference resolver returned invalid inputs")
             kwargs.update(resolved)
+        elif has_references:
+            raise ValueError("text-to-video does not accept image, face or pose references")
         video = self.pipeline.generate(
             request.prompt, width=request.width, height=request.height,
             frames=request.frames, fps=request.fps, seed=request.seed, **kwargs,
