@@ -60,6 +60,82 @@ def _one_change(
     return key, candidate.get(key)
 
 
+
+@dataclass(frozen=True)
+class CausalExperimentRecommendation:
+    proposed_parameters: Mapping[str, Any] | None
+    changed_parameter: str | None
+    evidence: CausalEffectEstimate | None
+    requires_human_approval: bool
+    recommendation: str
+
+
+def recommend_single_variable_change(
+    current_parameters: Mapping[str, Any],
+    report: CausalLearningReport,
+    *,
+    minimum_samples: int = 3,
+) -> CausalExperimentRecommendation:
+    """Turn validated causal estimates into a proposal, never an activation."""
+    if not isinstance(current_parameters, Mapping) or not current_parameters:
+        raise ValueError("current_parameters must be a non-empty mapping")
+    if not isinstance(report, CausalLearningReport):
+        raise TypeError("report must be a CausalLearningReport")
+    if type(minimum_samples) is not int or minimum_samples < 2:
+        raise ValueError("minimum_samples must be at least two")
+
+    eligible = []
+    for estimate in report.estimates:
+        if estimate.samples < minimum_samples:
+            continue
+        if estimate.conclusion != "consistent_benefit_on_measured_metrics":
+            continue
+        # A positive action-accuracy interval or negative error interval is
+        # required; an estimate without a usable interval cannot drive a proposal.
+        action_gain = (
+            estimate.action_accuracy_ci95 is not None
+            and estimate.action_accuracy_ci95[0] > 0
+        )
+        mae_gain = (
+            estimate.value_mae_ci95 is not None
+            and estimate.value_mae_ci95[1] < 0
+        )
+        if not (action_gain or mae_gain):
+            continue
+        if estimate.parameter not in current_parameters:
+            continue
+        if current_parameters[estimate.parameter] == estimate.tested_value:
+            continue
+        eligible.append(estimate)
+
+    if not eligible:
+        return CausalExperimentRecommendation(
+            None, None, None, True,
+            "No sufficiently repeated, matched, single-variable benefit is established. Keep current parameters.",
+        )
+
+    eligible.sort(key=lambda item: (
+        -item.samples,
+        -(item.mean_action_accuracy_delta or 0.0),
+        item.parameter,
+        repr(item.tested_value),
+    ))
+    chosen = eligible[0]
+    proposed = dict(current_parameters)
+    proposed[chosen.parameter] = chosen.tested_value
+    return CausalExperimentRecommendation(
+        proposed_parameters=proposed,
+        changed_parameter=chosen.parameter,
+        evidence=chosen,
+        requires_human_approval=True,
+        recommendation=(
+            "A controlled candidate experiment is justified by repeated matched evidence. "
+            "Human approval and a fresh isolated benchmark evaluation are required; "
+            "this recommendation does not change the active model."
+        ),
+    )
+
+
 class CausalLearningEngine:
     """Analyze repeated single-variable interventions on matched evaluations.
 

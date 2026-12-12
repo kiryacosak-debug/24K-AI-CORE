@@ -33,6 +33,8 @@ class CognitiveCycle:
         observer: PlanExecutionObserver | None = None,
         revisions: ReasoningRevisionLedger | None = None,
         associative_memory: Any | None = None,
+        causal_memory: Any | None = None,
+        causal_learning_engine: Any | None = None,
     ) -> None:
         if memory is not None and not isinstance(getattr(memory, "beliefs", None), BeliefLedger):
             raise TypeError("memory must expose a BeliefLedger as .beliefs")
@@ -42,6 +44,11 @@ class CognitiveCycle:
             raise ValueError("observer and cycle must share the same LearningLedger")
         self.memory = memory
         self.associative_memory = associative_memory
+        self.causal_memory = causal_memory
+        if causal_learning_engine is None:
+            from core24k.training.causal_learning import CausalLearningEngine
+            causal_learning_engine = CausalLearningEngine()
+        self.causal_learning_engine = causal_learning_engine
         self.beliefs = (
             memory.beliefs if memory is not None
             else beliefs if beliefs is not None
@@ -114,6 +121,30 @@ class CognitiveCycle:
         return ingest_verified_feedback(
             self.learning_ledger, corpus,
             prediction_id=prediction_id, example=example,
+        )
+
+    def analyze_causal_history(
+        self, *, context: Any, model_id: str, benchmark_sha256: str,
+    ):
+        """Analyze tenant-scoped intervention history for one model and benchmark."""
+        if self.causal_memory is None:
+            raise RuntimeError("causal intervention memory is not configured")
+        records = self.causal_memory.for_benchmark(
+            context=context, model_id=model_id, benchmark_sha256=benchmark_sha256,
+        )
+        return self.causal_learning_engine.analyze(records)
+
+    def recommend_causal_experiment(
+        self, *, context: Any, model_id: str, benchmark_sha256: str,
+        current_parameters: Mapping[str, Any], minimum_samples: int = 3,
+    ):
+        """Propose one evidence-backed parameter change; never applies it."""
+        from core24k.training.causal_learning import recommend_single_variable_change
+        report = self.analyze_causal_history(
+            context=context, model_id=model_id, benchmark_sha256=benchmark_sha256,
+        )
+        return recommend_single_variable_change(
+            current_parameters, report, minimum_samples=minimum_samples,
         )
 
     def decide(self, candidates: Iterable[DecisionCandidate]) -> DecisionResult:
