@@ -213,12 +213,19 @@ def evaluate_example_difficulty(
             if "value_targets" in batch:
                 components["value"] = (output.value - batch["value_targets"].to(output.value)).abs()
             if "action_targets" in batch and "action_outcome_value_targets" in batch:
-                chosen_values = output.predicted_action_values.gather(
-                    1, batch["action_targets"].long().unsqueeze(1),
-                ).squeeze(1)
-                components["action_outcome_value"] = (
-                    chosen_values - batch["action_outcome_value_targets"].to(chosen_values)
-                ).abs()
+                observed_mask = batch.get("action_outcome_value_mask")
+                if observed_mask is None:
+                    observed_mask = torch.ones_like(batch["action_targets"], dtype=torch.bool)
+                else:
+                    observed_mask = observed_mask.to(device=output.value.device, dtype=torch.bool)
+                if bool(observed_mask.any()):
+                    chosen_values = output.predicted_action_values.gather(
+                        1, batch["action_targets"].long().unsqueeze(1),
+                    ).squeeze(1)
+                    components["action_outcome_value"] = (
+                        chosen_values[observed_mask]
+                        - batch["action_outcome_value_targets"].to(chosen_values)[observed_mask]
+                    ).abs()
             if output.predicted_video_next_states is not None and output.video_frame_embeddings is not None:
                 components["video_transition"] = F.smooth_l1_loss(
                     output.predicted_video_next_states,
