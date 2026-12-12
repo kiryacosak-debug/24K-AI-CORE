@@ -19,6 +19,7 @@ class CognitiveOutput:
     memory_attention: Tensor | None = None
     video_frame_embeddings: Tensor | None = None
     predicted_video_next_states: Tensor | None = None
+    image_video_alignment_logits: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -175,6 +176,7 @@ class NativeCognitiveCore(nn.Module):
             if images.shape[0] != batch_size:
                 raise ValueError("image batch size must match input_ids")
             image_output = self.vision_encoder(images)
+            image_tokens_for_alignment = image_output.tokens
             visual_tokens.append(image_output.tokens)
             visual_masks.append(torch.ones(
                 image_output.tokens.shape[:2], device=input_ids.device, dtype=torch.bool,
@@ -247,6 +249,7 @@ class NativeCognitiveCore(nn.Module):
         visual_masks: list[Tensor] = []
         video_frame_embeddings = None
         predicted_video_next_states = None
+        image_tokens_for_alignment = None
         if images is not None:
             if images.shape[0] != batch_size:
                 raise ValueError("image batch size must match input_ids")
@@ -315,6 +318,18 @@ class NativeCognitiveCore(nn.Module):
             text_embedding = F.normalize(self.text_alignment_head(pooled), dim=-1)
             alignment_logits = (visual_embedding @ text_embedding.transpose(0, 1)) / self.alignment_temperature
 
+        image_video_alignment_logits = None
+        if image_tokens_for_alignment is not None and video_frame_embeddings is not None:
+            # Keep modality-specific pooled representations before joint fusion;
+            # paired image/clip examples receive their own symmetric contrastive signal.
+            image_pooled = image_tokens_for_alignment.mean(dim=1)
+            video_pooled = video_frame_embeddings.mean(dim=1)
+            image_embedding = F.normalize(self.visual_alignment_head(image_pooled), dim=-1)
+            video_embedding = F.normalize(self.visual_alignment_head(video_pooled), dim=-1)
+            image_video_alignment_logits = (
+                image_embedding @ video_embedding.transpose(0, 1)
+            ) / self.alignment_temperature
+
         memory_attention = None
         if (memory_keys is None) != (memory_values is None):
             raise ValueError("memory_keys and memory_values must be supplied together")
@@ -330,4 +345,5 @@ class NativeCognitiveCore(nn.Module):
             token_logits, self.value_head(pooled).squeeze(-1),
             self.action_head(pooled), alignment_logits, memory_attention,
             video_frame_embeddings, predicted_video_next_states,
+            image_video_alignment_logits,
         )

@@ -105,6 +105,19 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
             F.cross_entropy(output.alignment_logits, labels)
             + F.cross_entropy(output.alignment_logits.transpose(0, 1), labels)
         )
+    cross_modal_alignment_loss = language_loss.new_zeros(())
+    if output.image_video_alignment_logits is not None:
+        logits = output.image_video_alignment_logits
+        if logits.shape[0] != logits.shape[1] or logits.shape[0] != input_ids.shape[0]:
+            raise ValueError("image/video alignment logits must be square and match the batch")
+        if logits.shape[0] < 2 and alignment_weight > 0:
+            raise ValueError("image/video contrastive alignment requires batch size >= 2")
+        labels = torch.arange(logits.shape[0], device=logits.device)
+        cross_modal_alignment_loss = 0.5 * (
+            F.cross_entropy(logits, labels)
+            + F.cross_entropy(logits.transpose(0, 1), labels)
+        )
+        alignment_loss = 0.5 * (alignment_loss + cross_modal_alignment_loss)
     temporal_order_loss = language_loss.new_zeros(())
     next_state_loss = language_loss.new_zeros(())
     video_difficulty_weight_mean = language_loss.new_ones(())
@@ -144,6 +157,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
         "action_loss": action_loss, "alignment_loss": alignment_loss,
+        "cross_modal_alignment_loss": cross_modal_alignment_loss,
         "temporal_order_loss": temporal_order_loss,
         "next_state_prediction_loss": next_state_loss,
         "video_difficulty_weight_mean": video_difficulty_weight_mean,

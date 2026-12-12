@@ -71,7 +71,7 @@ def test_component_aware_replay_priorities_normalize_task_scales_and_bound_score
 
 def test_component_aware_replay_priorities_reject_invalid_task_emphasis():
     with pytest.raises(ValueError, match="unknown replay task"):
-        persistent_cycle._component_aware_replay_priorities(
+        persistent_learning._component_aware_replay_priorities(
             {"example": 1.0}, {"example": {"language": 1.0}},
             task_emphasis={"unknown": 1.0},
         )
