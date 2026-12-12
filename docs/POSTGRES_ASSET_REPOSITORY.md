@@ -23,3 +23,14 @@ Do not create a connection factory from client-supplied configuration. The runti
 This is a repository adapter, not a provisioned database. No PostgreSQL server, credentials, connection pool, or production role is configured by the commit. The tests use a recording fake to verify SQL ordering and tenant context; they do not replace integration tests against a real PostgreSQL server with two independent tenants and a non-owner role.
 
 The adapter expects a psycopg 3-compatible connection with `connection.transaction()` and `connection.cursor()`. Install the optional `postgres` dependency extra when wiring the real backend.
+
+
+## S3-compatible private object storage
+
+`src/core24k/storage/s3_objects.py` provides `S3PrivateObjectStore` for AWS S3 or a compatible service such as self-hosted MinIO. Install the optional `s3` extra and inject a configured boto3 client. The adapter:
+- accepts only keys under `private/` and rejects path traversal;
+- writes with server-side AES256 encryption and never sets a public ACL;
+- deletes only objects under the private namespace;
+- signs GET requests for at most 300 seconds.
+
+The bucket/container itself must still have public access blocked and encryption policy enforced. No S3 bucket, MinIO server, credentials, or endpoint is provisioned by this repository change.

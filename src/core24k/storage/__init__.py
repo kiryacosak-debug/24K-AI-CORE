@@ -1,6 +1,6 @@
 """Private, tenant-scoped reference asset storage."""
 
-from core24k.storage.private_assets import (
+from core24k.storage.s3_objects import S3PrivateObjectStore\nfrom core24k.storage.private_assets import (
     AssetKind,
     AssetMetadata,
     AssetStorageError,
@@ -15,5 +15,5 @@ __all__ = [
     "AssetStorageError",
     "InMemoryAssetMetadataRepository",
     "InMemoryPrivateObjectStore",
-    "PrivateAssetService",
+    "PrivateAssetService",\n    "S3PrivateObjectStore",
 ]

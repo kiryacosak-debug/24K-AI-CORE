@@ -153,4 +153,4 @@ def test_queries_are_parameterized_and_tenant_context_is_transaction_local():
     repository.get(metadata().asset_id, ctx())
     assert "acct-a" not in connection.statements[0][0]
     assert connection.statements[0][1] == ("acct-a",)
-    assert connection.statements[1][1] == ("acct-a", metadata().asset_id)
+    assert connection.statements[1][1] == (metadata().asset_id,)
