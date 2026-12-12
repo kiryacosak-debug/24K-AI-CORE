@@ -182,6 +182,64 @@ class CognitiveCycle:
         )
 
 
+    def execute_recommended_native_experiment(
+        self, *, context: Any, model_id: str, cycle_id: str,
+        active_model: Any, corpus: Any, ontology: Any, device: Any,
+        current_config: Any, approved: bool, minimum_samples: int = 3,
+        promotion_policy: Any = None,
+    ):
+        """Close the causal-learning loop through isolated native training.
+
+        Returns (recommendation, execution). No candidate is trained unless the
+        evidence supports one change and the caller explicitly approves it.
+        A successful held-out gate is recorded, but never activates the model.
+        """
+        if self.causal_memory is None:
+            raise RuntimeError("causal intervention memory is not configured")
+        from dataclasses import asdict
+        from core24k.training.controlled_learning import ControlledLearningConfig
+        from core24k.training.causal_memory import ControlledExperimentProposal
+        from core24k.training.experiment_execution import execute_native_controlled_experiment
+        from core24k.training.learning_history import examples_fingerprint
+        from core24k.training.promotion import PromotionPolicy
+
+        if not isinstance(current_config, ControlledLearningConfig):
+            raise TypeError("current_config must be a ControlledLearningConfig")
+        if type(approved) is not bool:
+            raise TypeError("approved must be a boolean")
+        policy = promotion_policy if promotion_policy is not None else PromotionPolicy()
+        benchmark_sha256 = examples_fingerprint(
+            corpus.split(seed=current_config.split_seed)["test"]
+        )
+        recommendation = self.recommend_causal_experiment(
+            context=context, model_id=model_id,
+            benchmark_sha256=benchmark_sha256,
+            current_parameters=asdict(current_config),
+            minimum_samples=minimum_samples,
+        )
+        if recommendation.proposed_parameters is None:
+            return recommendation, None
+
+        evidence = recommendation.evidence
+        proposal = ControlledExperimentProposal(
+            proposed_parameters=recommendation.proposed_parameters,
+            changed_parameter=recommendation.changed_parameter,
+            matching_cycles=evidence.samples,
+            improved=0,
+            regressed=0,
+            mean_action_accuracy_delta=evidence.mean_action_accuracy_delta,
+            requires_human_approval=True,
+            recommendation=recommendation.recommendation,
+        )
+        execution = execute_native_controlled_experiment(
+            context=context, model_id=model_id, cycle_id=cycle_id,
+            active_model=active_model, corpus=corpus, ontology=ontology,
+            device=device, current_config=current_config, proposal=proposal,
+            causal_memory=self.causal_memory, approved=approved,
+            promotion_policy=policy,
+        )
+        return recommendation, execution
+
     def record_grounded_plan(self, *, plan_id: str, strategy_id: str,
                              plan: GroundedPlan, created_at: datetime,
                              context_ref: str | None = None):
