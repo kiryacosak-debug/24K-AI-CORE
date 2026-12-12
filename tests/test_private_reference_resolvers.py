@@ -6,7 +6,9 @@ from PIL import Image
 
 from core24k.auth.session import PrincipalContext, TenantScope
 from core24k.contracts import GenerationRequest, TaskType
-from core24k.inference.reference_resolvers import PrivateImageVisualReferenceResolver
+from core24k.inference.reference_resolvers import (
+    PrivateImageVisualReferenceResolver, PrivateVideoReferenceResolver,
+)
 from core24k.profiles.access import ProfilePrincipal, ProfileRecord, ProfileVisibility
 from core24k.profiles.store import InMemoryProfileRepository
 from core24k.storage.private_assets import (
