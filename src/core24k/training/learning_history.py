@@ -125,6 +125,13 @@ def make_learning_cycle_record(
         candidate_metrics=_metrics(promotion.candidate) | (
             {"training_next_state_loss": mean_next_state_loss}
             if mean_next_state_loss is not None else {}
+        ) | (
+            {"per_example_difficulty": {
+                str(example_id): float(score)
+                for example_id, score in learning.per_example_difficulty.items()
+                if isinstance(example_id, str) and isinstance(score, (int, float))
+                and __import__("math").isfinite(float(score)) and float(score) > 0
+            }} if isinstance(getattr(learning, "per_example_difficulty", None), Mapping) else {}
         ),
         rejection_reasons=tuple(promotion.reasons),
         registered_artifact_ref=registered_artifact_ref,

@@ -161,7 +161,7 @@ def collate_cognitive_multimodal(rows: Sequence[dict[str, Tensor]], *,
         raise ValueError("cannot collate an empty multimodal batch")
     visual_names = sorted(key for key in rows[0] if key.startswith("visual_"))
     video_present = "video_clip" in rows[0]
-    expected = {"input_ids", "action_target", "value_target", *visual_names}
+    expected = {"input_ids", "action_target", "value_target", "example_index", *visual_names}
     if video_present:
         expected.add("video_clip")
     for row in rows:

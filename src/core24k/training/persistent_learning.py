@@ -119,6 +119,7 @@ def train_from_persistent_experiences(
         visual_records = visual_store.load(context=context)
 
     replay_action_priority = None
+    replay_example_priority = None
     if cycle_ledger is not None:
         prior_records = cycle_ledger.list(context=context, model_id=model_id)
         benchmark = examples_fingerprint(splits["test"])
@@ -133,6 +134,15 @@ def train_from_persistent_experiences(
                 and isinstance(row.get("accuracy"), (int, float))
                 and 0.0 <= float(row["accuracy"]) <= 1.0
             }
+            raw_difficulty = latest_metrics.get("per_example_difficulty", {}) if isinstance(latest_metrics, Mapping) else {}
+            if isinstance(raw_difficulty, Mapping):
+                replay_example_priority = {
+                    str(example_id): float(score)
+                    for example_id, score in raw_difficulty.items()
+                    if isinstance(example_id, str) and isinstance(score, (int, float))
+                    and not isinstance(score, bool) and torch.isfinite(torch.tensor(float(score)))
+                    and float(score) > 0
+                }
         prior_losses = [
             float(record.candidate_metrics["training_next_state_loss"])
             for record in prior_records
@@ -156,6 +166,7 @@ def train_from_persistent_experiences(
         config=config, promotion_policy=promotion_policy,
         training_example_ids=training_example_ids,
         replay_action_priority=replay_action_priority,
+        replay_example_priority=replay_example_priority,
         visual_records=visual_records, visual_input_dims=visual_input_dims,
     )
     registered = None

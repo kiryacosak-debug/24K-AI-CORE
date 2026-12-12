@@ -16,7 +16,7 @@ from core24k.data.multimodal_experiences import (
     VisualFeatureRecord, VideoFeatureRecord, build_cognitive_multimodal_dataloader,
 )
 from core24k.models.cognitive_core import NativeCognitiveCore
-from .cognitive_loop import CognitiveTrainingConfig, fit_cognitive_core
+from .cognitive_loop import CognitiveTrainingConfig, evaluate_example_difficulty, fit_cognitive_core
 from .promotion import PromotionPolicy, PromotionResult, promote_cognitive_candidate
 
 
@@ -57,6 +57,7 @@ class ControlledLearningResult:
     promotion: PromotionResult
     training_examples_used: int = 0
     replay_examples_used: int = 0
+    per_example_difficulty: Mapping[str, float] | None = None
 
 
 def _replay_rank(seed: str, example_id: str) -> bytes:
@@ -73,6 +74,7 @@ def _select_incremental_training_examples(
     replay_limit: int,
     seed: str,
     action_priority: Mapping[str, float] | None = None,
+    example_priority: Mapping[str, float] | None = None,
 ) -> tuple[tuple, int]:
     """Mix new examples with deterministic replay biased toward weak actions."""
     if not isinstance(new_example_ids, frozenset) or not new_example_ids:
@@ -107,9 +109,17 @@ def _select_incremental_training_examples(
         if not torch.isfinite(torch.tensor(value)) or value <= 0:
             raise ValueError("action replay priorities must be finite and positive")
         weights[action] = min(4.0, max(0.25, value))
+    if example_priority is not None and not isinstance(example_priority, Mapping):
+        raise TypeError("example_priority must map stable example IDs to difficulty scores")
+    priorities = {}
+    for item in train_examples:
+        raw = 1.0 if example_priority is None else float(example_priority.get(item.example_id, 1.0))
+        if not torch.isfinite(torch.tensor(raw)) or raw <= 0:
+            raise ValueError("example difficulty priorities must be finite and positive")
+        priorities[item.example_id] = min(4.0, max(0.25, raw))
     group_queues = {
         action: {group: iter(sorted(rows, key=lambda item: (
-            _replay_rank(seed, item.example_id), item.example_id,
+            -priorities[item.example_id], _replay_rank(seed, item.example_id), item.example_id,
         ))) for group, rows in sorted(groups.items())}
         for action, groups in sorted(partitions.items())
     }
@@ -155,6 +165,7 @@ def learn_and_promote(
     promotion_policy: PromotionPolicy = PromotionPolicy(),
     training_example_ids: frozenset[str] | None = None,
     replay_action_priority: Mapping[str, float] | None = None,
+    replay_example_priority: Mapping[str, float] | None = None,
     visual_records: Sequence[VisualFeatureRecord] | None = None,
     visual_input_dims: Mapping[str, int] | None = None,
     video_records: Sequence[VideoFeatureRecord] | None = None,
@@ -175,6 +186,7 @@ def learn_and_promote(
             train_examples, training_example_ids,
             replay_limit=config.replay_examples, seed=config.split_seed,
             action_priority=replay_action_priority,
+            example_priority=replay_example_priority,
         )
 
     if active_model.vocab_size < tokenizer.vocab_size:
@@ -239,6 +251,7 @@ def learn_and_promote(
             splits["test"], seed=config.loader_seed, shuffle=False,
         )
     history: list[dict[str, float]] = []
+    per_example_difficulty: dict[str, float] = {}
 
     def train_candidate(candidate: NativeCognitiveCore) -> None:
         optimizer = torch.optim.AdamW(
@@ -251,6 +264,10 @@ def learn_and_promote(
                 device=device, config=config.training,
                 checkpoint_path=Path(directory) / "best-candidate.pt",
             ))
+        per_example_difficulty.update(evaluate_example_difficulty(
+            candidate, train_loader, tuple(item.example_id for item in train_examples),
+            device=device,
+        ))
 
     promotion = promote_cognitive_candidate(
         active_model, train_candidate=train_candidate,
@@ -262,4 +279,5 @@ def learn_and_promote(
         training_history=tuple(history), promotion=promotion,
         training_examples_used=len(train_examples),
         replay_examples_used=replay_used,
+        per_example_difficulty=per_example_difficulty,
     )

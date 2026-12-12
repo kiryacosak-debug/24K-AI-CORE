@@ -5,10 +5,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 import torch
+import torch.nn.functional as F
 from torch import Tensor
 from torch.optim import Optimizer
 from ..models.cognitive_core import NativeCognitiveCore
-from .cognition import cognitive_training_loss, train_cognitive_step
+from .cognition import cognitive_training_loss, train_cognitive_step, _visual_inputs
 
 
 @dataclass(frozen=True)
@@ -111,6 +112,80 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
         raise ValueError("evaluation loader produced no batches")
     return {name: value / count for name, value in totals.items()} | {"batches": float(count)}
 
+
+
+@torch.inference_mode()
+def evaluate_example_difficulty(
+    model: NativeCognitiveCore,
+    batches: Iterable[Mapping[str, Tensor]],
+    example_ids: tuple[str, ...],
+    *,
+    device: torch.device,
+) -> dict[str, float]:
+    """Score each train example from the fitted model without exposing its text.
+
+    Each task loss is normalized by its batch mean before combination, so the
+    score measures relative difficulty across language, action, value and video
+    objectives instead of allowing one task's units to dominate.
+    """
+    if not example_ids or any(not isinstance(item, str) or not item for item in example_ids):
+        raise ValueError("example_ids must contain non-empty stable IDs")
+    model.to(device)
+    was_training = model.training
+    model.eval()
+    scores: dict[str, list[float]] = {}
+    try:
+        for raw_batch in batches:
+            batch = _move_batch(raw_batch, device)
+            indices = batch.get("example_indices")
+            if indices is None or indices.ndim != 1 or indices.shape[0] != batch["input_ids"].shape[0]:
+                raise ValueError("difficulty evaluation requires one example index per row")
+            output = model(
+                batch["input_ids"], attention_mask=batch.get("attention_mask"),
+                visual_inputs=_visual_inputs(batch), images=batch.get("visual_image"),
+                video_clips=batch.get("video_clip"),
+                memory_keys=batch.get("memory_keys"), memory_values=batch.get("memory_values"),
+                memory_mask=batch.get("memory_mask"),
+            )
+            targets = batch["input_ids"][:, 1:].clone()
+            mask = batch.get("attention_mask")
+            if mask is not None:
+                targets.masked_fill_(~mask[:, 1:].to(dtype=torch.bool), -100)
+            else:
+                targets.masked_fill_(targets == model.pad_token_id, -100)
+            token_losses = F.cross_entropy(
+                output.token_logits[:, :-1, :].transpose(1, 2), targets,
+                ignore_index=-100, reduction="none",
+            )
+            valid = targets.ne(-100)
+            components = [(token_losses.sum(dim=1) / valid.sum(dim=1).clamp_min(1))]
+            if "action_targets" in batch:
+                components.append(F.cross_entropy(
+                    output.action_logits, batch["action_targets"].long(), reduction="none",
+                ))
+            if "value_targets" in batch:
+                components.append((output.value - batch["value_targets"].to(output.value)).abs())
+            if output.predicted_video_next_states is not None and output.video_frame_embeddings is not None:
+                components.append(F.smooth_l1_loss(
+                    output.predicted_video_next_states,
+                    output.video_frame_embeddings[:, 1:].detach(),
+                    reduction="none",
+                ).mean(dim=(1, 2)))
+            normalized = []
+            for component in components:
+                scale = component.detach().mean().clamp_min(1e-8)
+                normalized.append(component.detach() / scale)
+            combined = torch.stack(normalized, dim=0).mean(dim=0)
+            for index, score in zip(indices.tolist(), combined.tolist()):
+                if type(index) is not int or not 0 <= index < len(example_ids):
+                    raise ValueError("batch contains an unknown example index")
+                scores.setdefault(example_ids[index], []).append(float(score))
+    finally:
+        model.train(was_training)
+    if set(scores) != set(example_ids):
+        missing = sorted(set(example_ids) - set(scores))
+        raise ValueError(f"difficulty evaluation missed train examples: {missing[:3]}")
+    return {key: sum(values) / len(values) for key, values in sorted(scores.items())}
 
 def save_cognitive_checkpoint(path: str | Path, *, model: NativeCognitiveCore,
                               optimizer: Optimizer, epoch: int, global_step: int,

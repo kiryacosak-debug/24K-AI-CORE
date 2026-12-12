@@ -226,6 +226,7 @@ class NativeCognitiveDataset(Dataset[dict[str, Tensor]]):
                 "input_ids": torch.tensor(ids, dtype=torch.long),
                 "action_target": torch.tensor(ontology.index(example.action_id), dtype=torch.long),
                 "value_target": torch.tensor(example.value_target, dtype=torch.float32),
+                "example_index": torch.tensor(len(self._rows), dtype=torch.long),
             })
 
     def __len__(self) -> int:
@@ -250,12 +251,17 @@ def collate_cognitive_examples(rows: Sequence[dict[str, Tensor]], *, pad_token_i
         attention_mask[index, :sequence.numel()] = True
     action_targets = torch.stack([row["action_target"] for row in rows])
     value_targets = torch.stack([row["value_target"] for row in rows])
-    return {
+    result = {
         "input_ids": input_ids,
         "attention_mask": attention_mask,
         "action_targets": action_targets,
         "value_targets": value_targets,
     }
+    if all("example_index" in row for row in rows):
+        result["example_indices"] = torch.stack([row["example_index"] for row in rows])
+    elif any("example_index" in row for row in rows):
+        raise ValueError("example_index must be present for every row or none")
+    return result
 
 
 def build_cognitive_dataloader(
