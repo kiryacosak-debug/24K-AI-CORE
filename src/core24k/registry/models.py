@@ -15,6 +15,32 @@ from core24k.factory.manifest import ModelManifest
 from core24k.pipeline.compatibility import PipelineCompatibilitySpec, validate_image_stack
 from .checkpoints import CheckpointLoadReport, VerifiedCheckpointLoader
 
+
+def validate_engine_pipeline_binding(
+    engine: Engine,
+    *,
+    model: Any,
+    autoencoder: Any,
+    text_encoder: Any,
+    compatibility: PipelineCompatibilitySpec,
+) -> None:
+    """Require the registered image engine to wrap this exact validated stack.
+
+    Matching model IDs are insufficient: an adapter could otherwise point at a
+    different pipeline while the registry validates unrelated in-memory objects.
+    """
+    pipeline = getattr(engine, "pipeline", None)
+    if pipeline is None:
+        raise ValueError("verified Flow-DiT engine must expose its loaded pipeline")
+    if getattr(pipeline, "model", None) is not model:
+        raise ValueError("engine pipeline is not bound to the verified Flow-DiT model")
+    if getattr(pipeline, "autoencoder", None) is not autoencoder:
+        raise ValueError("engine pipeline is not bound to the verified VAE")
+    if getattr(pipeline, "text_encoder", None) is not text_encoder:
+        raise ValueError("engine pipeline is not bound to the verified text encoder")
+    if getattr(pipeline, "compatibility", None) != compatibility:
+        raise ValueError("engine pipeline compatibility contract does not match registry")
+
 def sha256_file(path: str | Path, *, chunk_size: int = 1024 * 1024) -> str:
     if chunk_size < 4096:
         raise ValueError("chunk_size must be at least 4096")
@@ -91,6 +117,13 @@ class VerifiedModelRegistry:
             checkpoint_path, model=model, manifest=manifest
         )
         validate_image_stack(model, autoencoder, text_encoder, compatibility)
+        validate_engine_pipeline_binding(
+            engine,
+            model=model,
+            autoencoder=autoencoder,
+            text_encoder=text_encoder,
+            compatibility=compatibility,
+        )
         record = self.register(manifest, checkpoint_path, engine, enabled=enabled)
         return record, report
 
