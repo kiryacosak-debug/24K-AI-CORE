@@ -43,3 +43,22 @@ def test_video_timeline_flags_identity_drift():
 def test_hard_gate_does_not_average_away_anatomy_failure():
     result = hard_quality_gate(identity_score=.99, anatomy_passed=False, prompt_score=.99)
     assert not result.accepted and "anatomy validation failed" in result.hard_failures
+
+
+def test_body_pose_report_is_enforced_by_hard_quality_gate():
+    from core24k.evaluation.body_pose import evaluate_body_pose
+    from core24k.evaluation.gates import hard_quality_gate
+
+    reference = [
+        (.50,.08,.99),(.48,.07,.99),(.52,.07,.99),(.46,.08,.99),(.54,.08,.99),
+        (.40,.25,.99),(.60,.25,.99),(.34,.42,.99),(.66,.42,.99),(.30,.58,.99),
+        (.70,.58,.99),(.44,.55,.99),(.56,.55,.99),(.43,.74,.99),(.57,.74,.99),
+        (.42,.94,.99),(.58,.94,.99),
+    ]
+    altered = list(reference)
+    altered[9] = (.12,.72,.99)
+    report = evaluate_body_pose(reference, altered)
+    result = hard_quality_gate(identity_score=.99, anatomy_passed=True,
+                               prompt_score=.99, body_pose=report)
+    assert not result.accepted
+    assert "body pose validation failed" in result.hard_failures
