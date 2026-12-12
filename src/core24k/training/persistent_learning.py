@@ -118,9 +118,21 @@ def train_from_persistent_experiences(
             raise TypeError("visual_store must be a SQLiteVisualFeatureStore")
         visual_records = visual_store.load(context=context)
 
+    replay_action_priority = None
     if cycle_ledger is not None:
         prior_records = cycle_ledger.list(context=context, model_id=model_id)
         benchmark = examples_fingerprint(splits["test"])
+        matching_history = [record for record in prior_records if record.benchmark_sha256 == benchmark]
+        if matching_history:
+            latest_metrics = matching_history[-1].candidate_metrics
+            per_action = latest_metrics.get("per_action_accuracy", []) if isinstance(latest_metrics, Mapping) else []
+            replay_action_priority = {
+                str(row["action"]): max(0.25, min(4.0, 1.0 - float(row["accuracy"]) + 0.25))
+                for row in per_action
+                if isinstance(row, Mapping) and isinstance(row.get("action"), str)
+                and isinstance(row.get("accuracy"), (int, float))
+                and 0.0 <= float(row["accuracy"]) <= 1.0
+            }
         prior_losses = [
             float(record.candidate_metrics["training_next_state_loss"])
             for record in prior_records
@@ -143,6 +155,7 @@ def train_from_persistent_experiences(
         active_model, corpus, ontology=ontology, device=device,
         config=config, promotion_policy=promotion_policy,
         training_example_ids=training_example_ids,
+        replay_action_priority=replay_action_priority,
         visual_records=visual_records, visual_input_dims=visual_input_dims,
     )
     registered = None

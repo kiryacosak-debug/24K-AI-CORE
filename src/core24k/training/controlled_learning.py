@@ -72,8 +72,9 @@ def _select_incremental_training_examples(
     *,
     replay_limit: int,
     seed: str,
+    action_priority: Mapping[str, float] | None = None,
 ) -> tuple[tuple, int]:
-    """Mix new examples with deterministic, action- and group-diverse replay."""
+    """Mix new examples with deterministic replay biased toward weak actions."""
     if not isinstance(new_example_ids, frozenset) or not new_example_ids:
         raise ValueError("training_example_ids must be a non-empty frozenset")
     if type(replay_limit) is not int or replay_limit < 0:
@@ -89,34 +90,54 @@ def _select_incremental_training_examples(
     if not new_examples:
         raise ValueError("incremental training selection is empty")
 
-    # Partition old train-only examples by action, then group. Round-robin
-    # across partitions prevents a frequent action or source group from
-    # monopolizing the bounded replay budget.
-    partitions: dict[tuple[str, str], list] = {}
+    # Partition old train-only examples by action, then group. Historical
+    # per-action benchmark accuracy determines a bounded replay priority.
+    partitions: dict[str, dict[str, list]] = {}
     for item in train_examples:
         if item.example_id in new_example_ids:
             continue
-        key = (str(item.action_id), str(item.group_id))
-        partitions.setdefault(key, []).append(item)
-    queues = {
-        key: iter(sorted(rows, key=lambda item: (
+        action = str(item.action_id)
+        group = str(item.group_id)
+        partitions.setdefault(action, {}).setdefault(group, []).append(item)
+    if action_priority is not None and not isinstance(action_priority, Mapping):
+        raise TypeError("action_priority must be a mapping of action IDs to weights")
+    weights = {}
+    for action in partitions:
+        value = 1.0 if action_priority is None else float(action_priority.get(action, 1.0))
+        if not torch.isfinite(torch.tensor(value)) or value <= 0:
+            raise ValueError("action replay priorities must be finite and positive")
+        weights[action] = min(4.0, max(0.25, value))
+    group_queues = {
+        action: {group: iter(sorted(rows, key=lambda item: (
             _replay_rank(seed, item.example_id), item.example_id,
-        )))
-        for key, rows in sorted(partitions.items())
+        ))) for group, rows in sorted(groups.items())}
+        for action, groups in sorted(partitions.items())
     }
+    group_order = {action: list(groups) for action, groups in group_queues.items()}
+    group_cursor = {action: 0 for action in group_queues}
+    action_deficit = {action: 0.0 for action in group_queues}
     replay_rows = []
-    active_keys = list(queues)
-    while active_keys and len(replay_rows) < replay_limit:
-        remaining = []
-        for key in active_keys:
-            if len(replay_rows) >= replay_limit:
-                remaining.append(key)
-                continue
-            item = next(queues[key], None)
-            if item is not None:
-                replay_rows.append(item)
-                remaining.append(key)
-        active_keys = remaining
+    while len(replay_rows) < replay_limit:
+        available = [action for action in group_queues if group_order[action]]
+        if not available:
+            break
+        total_weight = sum(weights[action] for action in available)
+        for action in available:
+            action_deficit[action] += weights[action]
+        chosen = max(available, key=lambda action: (action_deficit[action], action))
+        action_deficit[chosen] -= total_weight
+        groups = group_order[chosen]
+        emitted = None
+        for _ in range(len(groups)):
+            index = group_cursor[chosen] % len(groups)
+            group = groups[index]
+            group_cursor[chosen] += 1
+            emitted = next(group_queues[chosen][group], None)
+            if emitted is not None:
+                break
+            groups.pop(index)
+        if emitted is not None:
+            replay_rows.append(emitted)
 
     replay = tuple(replay_rows)
     # New examples are always retained; replay is bounded and cannot draw
@@ -133,6 +154,7 @@ def learn_and_promote(
     config: ControlledLearningConfig = ControlledLearningConfig(),
     promotion_policy: PromotionPolicy = PromotionPolicy(),
     training_example_ids: frozenset[str] | None = None,
+    replay_action_priority: Mapping[str, float] | None = None,
     visual_records: Sequence[VisualFeatureRecord] | None = None,
     visual_input_dims: Mapping[str, int] | None = None,
     video_records: Sequence[VideoFeatureRecord] | None = None,
@@ -152,6 +174,7 @@ def learn_and_promote(
         train_examples, replay_used = _select_incremental_training_examples(
             train_examples, training_example_ids,
             replay_limit=config.replay_examples, seed=config.split_seed,
+            action_priority=replay_action_priority,
         )
 
     if active_model.vocab_size < tokenizer.vocab_size:
