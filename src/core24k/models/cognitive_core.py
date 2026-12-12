@@ -17,6 +17,7 @@ class CognitiveOutput:
     action_logits: Tensor
     alignment_logits: Tensor | None = None
     memory_attention: Tensor | None = None
+    video_frame_embeddings: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -166,6 +167,8 @@ class NativeCognitiveCore(nn.Module):
             raise ValueError("each experience must contain at least one valid token")
         visual_tokens: list[Tensor] = []
         visual_masks: list[Tensor] = []
+        video_frame_embeddings = None
+        video_frame_embeddings = None
         if images is not None:
             if images.shape[0] != batch_size:
                 raise ValueError("image batch size must match input_ids")
@@ -178,6 +181,7 @@ class NativeCognitiveCore(nn.Module):
             if video_clips.shape[0] != batch_size:
                 raise ValueError("video clip batch size must match input_ids")
             video_output = self.video_encoder(video_clips)
+            video_frame_embeddings = video_output.frame_embeddings
             visual_tokens.append(video_output.frame_embeddings)
             visual_masks.append(torch.ones(
                 video_output.frame_embeddings.shape[:2], device=input_ids.device, dtype=torch.bool,
@@ -319,4 +323,5 @@ class NativeCognitiveCore(nn.Module):
         return CognitiveOutput(
             token_logits, self.value_head(pooled).squeeze(-1),
             self.action_head(pooled), alignment_logits, memory_attention,
+            video_frame_embeddings,
         )
