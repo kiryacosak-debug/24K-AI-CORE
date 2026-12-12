@@ -1,14 +1,20 @@
 # Persistent Cognitive Model Version Registry
 
 The cognitive version registry is separate from the in-memory runtime registry.
-It stores immutable, tenant-scoped metadata for a candidate only after the
-controlled promotion function reports success and the active candidate's
-actual state hash matches the promotion result.
+It stores immutable, tenant-scoped metadata only after the controlled promotion
+function reports success and the active candidate's actual state hash matches
+the promotion result.
 
-Each version records architecture identity, checkpoint SHA-256, private
-artifact storage reference, baseline and candidate held-out metrics, and the
-two model-state hashes. The checkpoint itself remains in private artifact
-storage and must still pass `VerifiedCheckpointLoader` before it is loaded.
+Two hashes are intentionally distinct:
+- `candidate_sha256` hashes the in-memory model state dictionary.
+- `checkpoint_sha256` hashes the serialized checkpoint bytes in private
+  artifact storage. The caller must compute this digest from the stored object
+  and pass it to registration; the registry does not pretend the state hash is
+  the serialized file hash.
+
+Each version records architecture identity, private artifact reference,
+baseline and candidate held-out metrics, and both hashes. The checkpoint must
+still pass `VerifiedCheckpointLoader` before it is loaded.
 
 Activation updates one tenant/model pointer transactionally and appends an
 immutable activation event. Rollback points the active pointer to an earlier

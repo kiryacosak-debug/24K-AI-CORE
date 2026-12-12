@@ -50,7 +50,8 @@ class ModelActivation:
 
 class CognitiveModelVersionRepository(Protocol):
     def register_promoted(self, model_id: str, version: str, artifact_ref: str,
-                          promotion: PromotionResult, context: PrincipalContext) -> CognitiveModelVersion: ...
+                          checkpoint_sha256: str, promotion: PromotionResult,
+                          context: PrincipalContext) -> CognitiveModelVersion: ...
     def activate(self, model_id: str, version: str, *, reason: str,
                  context: PrincipalContext) -> ModelActivation: ...
     def rollback(self, model_id: str, target_version: str, *, reason: str,
@@ -61,7 +62,8 @@ class CognitiveModelVersionRepository(Protocol):
 
 
 def _validate_registration(model_id: str, version: str, artifact_ref: str,
-                           promotion: PromotionResult, context: PrincipalContext) -> CognitiveModelVersion:
+                           checkpoint_sha256: str, promotion: PromotionResult,
+                           context: PrincipalContext) -> CognitiveModelVersion:
     if not isinstance(model_id, str) or not _ID.fullmatch(model_id):
         raise ValueError("model_id must be a bounded identifier")
     if not isinstance(version, str) or not _VERSION.fullmatch(version):
@@ -71,6 +73,8 @@ def _validate_registration(model_id: str, version: str, artifact_ref: str,
     path = PurePosixPath(artifact_ref)
     if path.is_absolute() or ".." in path.parts or "://" in artifact_ref or any(ord(c) < 32 for c in artifact_ref):
         raise ValueError("artifact_ref must be a private relative storage key, not a URL or path traversal")
+    if not isinstance(checkpoint_sha256, str) or not _HEX.fullmatch(checkpoint_sha256):
+        raise ValueError("checkpoint_sha256 must identify the serialized checkpoint bytes")
     if not isinstance(promotion, PromotionResult):
         raise TypeError("promotion must be a PromotionResult")
     if not promotion.promoted or promotion.reasons:
@@ -102,7 +106,7 @@ def _validate_registration(model_id: str, version: str, artifact_ref: str,
     return CognitiveModelVersion(
         tenant_id=context.tenant.tenant_id, model_id=model_id, version=version,
         architecture_id=architecture_id, architecture_revision=architecture_revision,
-        checkpoint_sha256=promotion.candidate_sha256, artifact_ref=artifact_ref,
+        checkpoint_sha256=checkpoint_sha256, artifact_ref=artifact_ref,
         baseline_metrics=metrics(promotion.baseline), candidate_metrics=metrics(promotion.candidate),
         baseline_sha256=promotion.baseline_sha256, candidate_sha256=promotion.candidate_sha256,
         created_by=context.principal.user_id, created_at=datetime.now(timezone.utc).isoformat(),
@@ -133,8 +137,8 @@ class InMemoryCognitiveModelVersionRepository:
         self._events: dict[tuple[str, str], list[ModelActivation]] = {}
         self._lock = RLock()
 
-    def register_promoted(self, model_id, version, artifact_ref, promotion, context):
-        record = _validate_registration(model_id, version, artifact_ref, promotion, context)
+    def register_promoted(self, model_id, version, artifact_ref, checkpoint_sha256, promotion, context):
+        record = _validate_registration(model_id, version, artifact_ref, checkpoint_sha256, promotion, context)
         key = (record.tenant_id, model_id, version)
         with self._lock:
             if key in self._versions:
@@ -211,8 +215,8 @@ class PostgresCognitiveModelVersionRepository:
         v.architecture_revision, v.checkpoint_sha256, v.artifact_ref, v.baseline_metrics,
         v.candidate_metrics, v.baseline_sha256, v.candidate_sha256, v.created_by, v.created_at, v.approved"""
 
-    def register_promoted(self, model_id, version, artifact_ref, promotion, context):
-        record = _validate_registration(model_id, version, artifact_ref, promotion, context)
+    def register_promoted(self, model_id, version, artifact_ref, checkpoint_sha256, promotion, context):
+        record = _validate_registration(model_id, version, artifact_ref, checkpoint_sha256, promotion, context)
         with self._connection_factory() as connection:
             with connection.transaction():
                 with connection.cursor() as cursor:
