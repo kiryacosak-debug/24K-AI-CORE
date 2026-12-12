@@ -115,3 +115,40 @@ def test_missing_reinforcement_target_fails_closed():
     repository = PostgresNeuralMemoryRepository(factory(cursor), width=2)
     with pytest.raises(KeyError):
         repository.reinforce("missing", amount=1, context=context())
+
+
+
+def test_reinforcement_operation_is_idempotent_after_retry():
+    first = Cursor([("op-1",), (5,)])
+    repository = PostgresNeuralMemoryRepository(factory(first), width=2)
+    assert repository.reinforce(
+        "memory-1", amount=2, context=context(), operation_id="plan-42"
+    ) == 5
+    assert "core_neural_memory_reinforcement_events" in first.calls[1][0]
+
+    retry = Cursor([None, ("memory-1", 2), (5,)])
+    repository = PostgresNeuralMemoryRepository(factory(retry), width=2)
+    assert repository.reinforce(
+        "memory-1", amount=2, context=context(), operation_id="plan-42"
+    ) == 5
+    assert not any(
+        "INSERT INTO core_neural_memory_reinforcements" in query
+        for query, _ in retry.calls
+    )
+
+
+def test_reinforcement_operation_id_cannot_be_reused_for_another_payload():
+    cursor = Cursor([None, ("other-memory", 2)])
+    repository = PostgresNeuralMemoryRepository(factory(cursor), width=2)
+    with pytest.raises(ValueError, match="different reinforcement"):
+        repository.reinforce(
+            "memory-1", amount=2, context=context(), operation_id="plan-42"
+        )
+
+
+def test_reinforcement_operation_id_is_validated():
+    repository = PostgresNeuralMemoryRepository(factory(Cursor()), width=2)
+    with pytest.raises(ValueError, match="operation_id"):
+        repository.reinforce(
+            "memory-1", amount=1, context=context(), operation_id=" "
+        )

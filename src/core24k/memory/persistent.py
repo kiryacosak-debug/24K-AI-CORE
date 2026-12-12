@@ -55,7 +55,10 @@ class PersistentAssociativeMemory:
             index = int(torch.argmax(similarities).item())
             if float(similarities[index]) >= self.duplicate_threshold:
                 matched = existing[index]
-                count = self.repository.reinforce(matched.entry_id, amount=candidate.support_count, context=context)
+                count = self.repository.reinforce(
+                    matched.entry_id, amount=candidate.support_count, context=context,
+                    operation_id=candidate.entry_id,
+                )
                 return ConsolidationResult(ConsolidationAction.REINFORCED, score, matched.entry_id,
                                            f"durable support count is now {count}; original vectors unchanged")
         if candidate.protected or score >= self.retain_threshold:

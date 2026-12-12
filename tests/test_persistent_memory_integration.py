@@ -9,6 +9,7 @@ from core24k.memory.persistent import PersistentAssociativeMemory
 class FakeDurableRepository:
     def __init__(self, width):
         self.width, self.entries, self.support = width, {}, {}
+        self.operations = {}
     def entries_for_tenant(self, tenant_id, context):
         assert tenant_id == context.tenant.tenant_id
         return tuple(v for (tenant, _), v in sorted(self.entries.items()) if tenant == tenant_id)
@@ -17,9 +18,16 @@ class FakeDurableRepository:
         key = (entry.tenant_id, entry.entry_id)
         if key in self.entries: raise ValueError("duplicate")
         self.entries[key] = entry
-    def reinforce(self, entry_id, *, amount, context):
+    def reinforce(self, entry_id, *, amount, context, operation_id=None):
         key = (context.tenant.tenant_id, entry_id)
         if key not in self.entries: raise KeyError(entry_id)
+        if operation_id is not None:
+            op_key = (context.tenant.tenant_id, operation_id)
+            payload = (entry_id, amount)
+            if op_key in self.operations:
+                if self.operations[op_key] != payload: raise ValueError("operation id reused")
+                return self.support[key]
+            self.operations[op_key] = payload
         self.support[key] = self.support.get(key, 0) + amount
         return self.support[key]
     def retrieve(self, query, *, tenant_id, context, limit=8):
@@ -57,6 +65,9 @@ def test_duplicate_reinforcement_is_persisted_without_new_vector_row():
     result = service.consolidate(candidate("m2", key=torch.tensor([.9999,.01,0.])), context=context)
     assert result.action is ConsolidationAction.REINFORCED
     assert result.matched_entry_id == "m1"
+    assert repo.support[("tenant-a","m1")] == 4
+    repeated = service.consolidate(candidate("m2", key=torch.tensor([.9999,.01,0.])), context=context)
+    assert repeated.action is ConsolidationAction.REINFORCED
     assert repo.support[("tenant-a","m1")] == 4
     assert len(repo.entries) == 1
 

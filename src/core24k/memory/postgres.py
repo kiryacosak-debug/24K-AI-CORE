@@ -135,16 +135,62 @@ class PostgresNeuralMemoryRepository:
 
     def reinforce(
         self, entry_id: str, *, amount: int, context: PrincipalContext,
+        operation_id: str | None = None,
     ) -> int:
-        """Durably increment evidence support without mutating stored vectors."""
+        """Increment support; operation_id makes retries exactly-once per tenant."""
         if not isinstance(entry_id, str) or not entry_id.strip():
             raise ValueError("entry_id must be non-empty")
         if type(amount) is not int or amount < 1:
             raise ValueError("amount must be a positive integer")
+        if operation_id is not None and (
+            not isinstance(operation_id, str) or not operation_id.strip()
+            or len(operation_id) > 256
+        ):
+            raise ValueError("operation_id must be a non-empty string of at most 256 characters")
+        tenant_id = context.tenant.tenant_id
         with self._connection_factory() as connection:
             with connection.transaction():
                 with connection.cursor() as cursor:
                     self._install_tenant(cursor, context)
+                    if operation_id is not None:
+                        cursor.execute(
+                            """
+                            INSERT INTO core_neural_memory_reinforcement_events
+                                (tenant_id, operation_id, entry_id, amount)
+                            SELECT tenant_id, %s, entry_id, %s
+                            FROM core_neural_memories
+                            WHERE tenant_id = %s AND entry_id = %s
+                            ON CONFLICT (tenant_id, operation_id) DO NOTHING
+                            RETURNING operation_id
+                            """,
+                            (operation_id.strip(), amount, tenant_id, entry_id.strip()),
+                        )
+                        inserted = cursor.fetchone()
+                        if inserted is None:
+                            cursor.execute(
+                                """
+                                SELECT entry_id, amount
+                                FROM core_neural_memory_reinforcement_events
+                                WHERE tenant_id = %s AND operation_id = %s
+                                """,
+                                (tenant_id, operation_id.strip()),
+                            )
+                            prior = cursor.fetchone()
+                            if prior is None:
+                                raise KeyError("memory entry does not exist in the authenticated tenant")
+                            if str(prior[0]) != entry_id.strip() or int(prior[1]) != amount:
+                                raise ValueError("operation_id was already used for a different reinforcement")
+                            cursor.execute(
+                                """
+                                SELECT support_count
+                                FROM core_neural_memory_reinforcements
+                                WHERE tenant_id = %s AND entry_id = %s
+                                """,
+                                (tenant_id, entry_id.strip()),
+                            )
+                            current = cursor.fetchone()
+                            return int(current[0]) if current is not None else 0
+
                     cursor.execute(
                         """
                         INSERT INTO core_neural_memory_reinforcements
@@ -158,7 +204,7 @@ class PostgresNeuralMemoryRepository:
                             updated_at = now()
                         RETURNING support_count
                         """,
-                        (amount, context.tenant.tenant_id, entry_id.strip()),
+                        (amount, tenant_id, entry_id.strip()),
                     )
                     row = cursor.fetchone()
                     if row is None:
