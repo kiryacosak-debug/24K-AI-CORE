@@ -170,9 +170,10 @@ class CognitiveExperienceCorpus:
             raise ValueError("all train, validation, and test splits are required")
         if not splits["train"]:
             raise ValueError("training split is empty")
+        split_names = ("train", "validation", "test")
         group_sets = {
             name: {item.group_id for item in splits[name]}
-            for name in ("train", "validation", "test")
+            for name in split_names
         }
         if (
             group_sets["train"] & group_sets["validation"]
@@ -180,6 +181,18 @@ class CognitiveExperienceCorpus:
             or group_sets["validation"] & group_sets["test"]
         ):
             raise ValueError("group leakage detected between dataset splits")
+        id_sets = {
+            name: [item.example_id for item in splits[name]]
+            for name in split_names
+        }
+        if any(len(ids) != len(set(ids)) for ids in id_sets.values()):
+            raise ValueError("duplicate example_id found within a dataset split")
+        if (
+            set(id_sets["train"]) & set(id_sets["validation"])
+            or set(id_sets["train"]) & set(id_sets["test"])
+            or set(id_sets["validation"]) & set(id_sets["test"])
+        ):
+            raise ValueError("example leakage detected between dataset splits")
         for example in (*splits["train"], *splits["validation"], *splits["test"]):
             if not example.rights_verified or not example.source or not example.license_id:
                 raise PermissionError("unverified example found in dataset split")

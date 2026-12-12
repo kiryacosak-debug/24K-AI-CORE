@@ -125,3 +125,36 @@ def test_unknown_action_and_unverified_dataset_fail_closed():
         NativeCognitiveDataset((example(1, action="unknown"),), tokenizer, ontology, max_length=64)
     with pytest.raises(PermissionError):
         NativeCognitiveDataset((example(1, rights=False),), tokenizer, ontology, max_length=64)
+
+
+
+def test_tokenizer_rejects_duplicate_example_ids_across_splits():
+    corpus = build_corpus()
+    splits = corpus.split(seed="fixed")
+    train = list(splits["train"])
+    validation = list(splits["validation"])
+    assert train and validation
+    duplicate = train[0]
+    validation[0] = CognitiveTrainingExample(
+        duplicate.example_id, "different-group", "Distinct held-out text.",
+        duplicate.action_id, duplicate.value_target, duplicate.source,
+        duplicate.license_id, True,
+    )
+    tampered = {**splits, "train": tuple(train), "validation": tuple(validation)}
+    with pytest.raises(ValueError, match="example leakage"):
+        corpus.train_tokenizer(tampered, vocab_size=280)
+
+
+def test_tokenizer_rejects_duplicate_ids_inside_a_split():
+    corpus = build_corpus()
+    splits = corpus.split(seed="fixed")
+    train = list(splits["train"])
+    assert train
+    train.append(CognitiveTrainingExample(
+        train[0].example_id, "another-group", "Another distinct text.",
+        train[0].action_id, train[0].value_target, train[0].source,
+        train[0].license_id, True,
+    ))
+    tampered = {**splits, "train": tuple(train)}
+    with pytest.raises(ValueError, match="duplicate example_id"):
+        corpus.train_tokenizer(tampered, vocab_size=280)
