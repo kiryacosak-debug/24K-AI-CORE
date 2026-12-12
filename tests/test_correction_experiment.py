@@ -63,6 +63,7 @@ def test_correction_experiment_rejects_empty_replay():
         vocab_size=280, width=32, depth=1, heads=4,
         max_sequence_length=128, num_actions=4, pad_token_id=256,
     )
+    replay = CorrectionReplayBuffer()
     benchmark = CognitiveBenchmark([
         CognitiveBenchmarkCase(
             case_id="test", task="recall", split="test",
@@ -113,7 +114,7 @@ def test_correction_experiment_rejects_non_finite_learning_rate():
     )
     with pytest.raises(ValueError, match="finite positive"):
         run_correction_replay_experiment(
-            model, CorrectionReplayBuffer(), NativeBPETokenizer(),
+            model, replay, NativeBPETokenizer(),
             CognitiveBenchmark([
                 CognitiveBenchmarkCase(
                     case_id="test-finite", task="recall", split="test",

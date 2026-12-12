@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import Iterable
 
 from ..data.text_corpus import TextExample
 from .feedback import Prediction, PredictionOutcome
@@ -86,15 +85,12 @@ class CorrectionReplayBuffer:
         return tuple(self._items[key] for key in sorted(self._items))
 
     def to_text_examples(self) -> tuple[TextExample, ...]:
-        """Export verified corrections into the native rights-aware text dataset."""
+        """Export only verified targets; never teach the model the rejected answer."""
         result: list[TextExample] = []
         for item in self.examples():
-            # Train on the verified target, not on the incorrect answer as context.
-            # The rejected output remains in the audit record but is not a target.
             text = (
                 f"Question: {item.prompt}\n"
-                f"Previous answer: {item.incorrect_output}\n"
-                f"Verified correction: {item.corrected_output}"
+                f"Correct answer: {item.corrected_output}"
             )
             digest = hashlib.sha256(" ".join(text.split()).encode("utf-8")).hexdigest()
             result.append(TextExample(

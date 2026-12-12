@@ -86,5 +86,5 @@ def test_export_produces_native_rights_aware_training_examples():
     assert len(examples) == 1
     assert examples[0].rights_verified
     assert examples[0].source == "24K original benchmark"
-    assert "Previous answer: 4" in examples[0].text
-    assert "Verified correction: 5" in examples[0].text
+    assert "Correct answer: 5" in examples[0].text
+    assert "4" not in examples[0].text
