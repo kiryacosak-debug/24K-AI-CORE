@@ -16,7 +16,7 @@ dependencies = []
 api = ["fastapi>=0.110", "uvicorn[standard]>=0.27", "pydantic>=2.6"]
 training = ["torch>=2.4"]
 vision = ["numpy>=1.26", "opencv-python-headless>=4.10", "onnxruntime>=1.18"]
-dev = ["pytest>=8.0", "ruff>=0.3", "mypy>=1.8"]
+dev = ["pytest>=8.0", "ruff>=0.3", "mypy>=1.8", "numpy>=1.26"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
