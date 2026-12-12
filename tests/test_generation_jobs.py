@@ -3,6 +3,7 @@ from dataclasses import replace
 import pytest
 
 from core24k.auth.session import PrincipalContext, TenantScope
+from core24k.jobs.postgres import PostgresGenerationJobRepository
 from core24k.jobs.engine import (
     GenerationJobService, IdempotencyConflict, InMemoryGenerationJobRepository,
     JobConflict, JobOperation, JobRequest, JobStatus, LeaseLost, retry_delay_seconds,
@@ -144,3 +145,22 @@ def test_result_reference_rejects_external_urls():
     claimed = repo.claim_next(context(), "worker", 1, 30)
     with pytest.raises(ValueError):
         repo.complete(job.job_id, claimed.lease_token, context(), 2, "https://public.example/image.png")
+
+
+
+def test_job_payload_rejects_credentials_and_biometric_embeddings():
+    svc, _ = service()
+    with pytest.raises(ValueError):
+        svc.submit(
+            JobRequest(JobOperation.GENERATE, {"prompt": "ok", "api_key": "secret"}, "bad-1"),
+            context(), now=1,
+        )
+    with pytest.raises(ValueError):
+        svc.submit(
+            JobRequest(JobOperation.GENERATE, {"face_embedding": [0.1, 0.2]}, "bad-2"),
+            context(), now=1,
+        )
+
+
+def test_postgres_repository_is_importable():
+    assert PostgresGenerationJobRepository is not None

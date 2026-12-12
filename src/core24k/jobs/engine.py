@@ -135,6 +135,19 @@ def _validate_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     value = json.loads(json.dumps(dict(payload), ensure_ascii=False, allow_nan=False))
     if not isinstance(value, dict):
         raise ValueError("job payload must be a JSON object")
+    forbidden = re.compile(r"(?:token|password|secret|api[_-]?key|authorization|signed[_-]?url|embedding|image[_-]?bytes)", re.I)
+
+    def inspect(node: Any) -> None:
+        if isinstance(node, dict):
+            for key, child in node.items():
+                if not isinstance(key, str) or forbidden.search(key):
+                    raise ValueError("job payload contains a credential, raw image, or biometric field")
+                inspect(child)
+        elif isinstance(node, list):
+            for child in node:
+                inspect(child)
+
+    inspect(value)
     return value
 
 
