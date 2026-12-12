@@ -106,6 +106,7 @@ def run_persistent_learning_cycle(
     intervention_parameters = asdict(config)
     intervention_sha256 = intervention_fingerprint(intervention_parameters)
     prior_intervention_precedent = None
+    next_experiment_proposal = None
     if causal_memory is not None:
         prior_records = causal_memory.similar(
             context=context, model_id=model_id, benchmark_sha256=benchmark_sha256,
