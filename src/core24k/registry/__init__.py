@@ -1,7 +1,8 @@
 """Model artifact verification, registry, and controlled version promotion."""
 from .checkpoints import CheckpointLoadReport, VerifiedCheckpointLoader
 from .models import RegisteredModel, VerifiedModelRegistry, sha256_file
-from .versioned import VersionedModelRegistry\nfrom .promotion import (
+from .versioned import VersionedModelRegistry
+from .promotion import (
     ActiveVersionStore,
     ControlledPromoter,
     InMemoryActiveVersionStore,
@@ -18,6 +19,7 @@ __all__ = [
     "PromotionRequest",
     "RegisteredModel",
     "VerifiedCheckpointLoader",
-    "VerifiedModelRegistry",\n    "VersionedModelRegistry",
+    "VerifiedModelRegistry",
+    "VersionedModelRegistry",
     "sha256_file",
 ]
