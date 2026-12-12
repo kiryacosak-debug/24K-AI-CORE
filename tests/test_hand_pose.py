@@ -28,7 +28,7 @@ def test_identical_hand_passes():
 def test_hand_translation_scale_and_rotation_are_normalized():
     original = hand()
     # Rotate 90 degrees, scale and translate while keeping all points in frame.
-    transformed = [(.15 + (y-.19)*.8, .15 + (x-.30)*.8) for x,y in original]
+    transformed = [(.15 + (.80-y)*.8, .15 + (x-.30)*.8) for x,y in original]
     report = evaluate_hand_pose(with_confidence(original), with_confidence(transformed))
     assert report.accepted
     assert report.mean_joint_error == pytest.approx(0.0, abs=1e-5)
