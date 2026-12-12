@@ -48,12 +48,13 @@ class LearningGuidedPlanner:
         for action in tuple(actions):
             performance = self.ledger.performance(action.action_id, context_ref=context_ref)
             counts[action.action_id] = performance.verified_count
-            priorities[action.action_id] = (
-                performance.accuracy
-                if performance.verified_count >= self.min_verified_examples
-                and performance.accuracy is not None
-                else 0.0
-            )
+            if performance.verified_count < self.min_verified_examples or performance.accuracy is None:
+                priorities[action.action_id] = 0.0
+            elif performance.numeric_count >= self.min_verified_examples and performance.mean_observed_value is not None:
+                reward_score = (performance.mean_observed_value + 1.0) / 2.0
+                priorities[action.action_id] = 0.5 * performance.accuracy + 0.5 * reward_score
+            else:
+                priorities[action.action_id] = performance.accuracy
         return priorities, counts
 
     def fuse_action_priorities(

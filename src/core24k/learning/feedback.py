@@ -64,6 +64,8 @@ class StrategyPerformance:
     matches: int
     mismatches: int
     context_ref: str | None=None
+    numeric_count: int = 0
+    mean_observed_value: float | None = None
     @property
     def accuracy(self):
         return None if self.verified_count==0 else self.matches/self.verified_count
@@ -99,13 +101,22 @@ class LearningLedger:
         if context_ref is not None and (not isinstance(context_ref,str) or not context_ref.strip()):
             raise ValueError("context_ref must be a non-empty string or None")
         matches=mismatches=0
+        numeric_values=[]
         for prediction in self._predictions.values():
             if prediction.strategy_id!=strategy_id: continue
             if context_ref is not None and prediction.context_ref!=context_ref: continue
             status=self.assess(prediction.prediction_id).status
             if status is FeedbackStatus.MATCH: matches+=1
             elif status is FeedbackStatus.MISMATCH: mismatches+=1
-        return StrategyPerformance(strategy_id,matches+mismatches,matches,mismatches,context_ref)
+            if status in (FeedbackStatus.MATCH, FeedbackStatus.MISMATCH):
+                outcome = self._outcomes[self._outcome_by_prediction[prediction.prediction_id]]
+                if outcome.observed_value is not None:
+                    numeric_values.append(outcome.observed_value)
+        mean_value = sum(numeric_values) / len(numeric_values) if numeric_values else None
+        return StrategyPerformance(
+            strategy_id, matches + mismatches, matches, mismatches,
+            context_ref, len(numeric_values), mean_value,
+        )
     def predictions(self,strategy_id=None):
         items=self._predictions.values()
         if strategy_id is not None: items=(x for x in items if x.strategy_id==strategy_id)

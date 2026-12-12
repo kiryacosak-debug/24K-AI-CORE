@@ -86,3 +86,19 @@ def test_prediction_history_is_ordered_and_preserved():
     ledger.record_prediction(Prediction("p-1", "other", "x", NOW))
     assert [item.prediction_id for item in ledger.predictions()] == ["p-1", "p-2"]
     assert len(ledger.predictions("planner-v1")) == 1
+
+
+def test_strategy_performance_summarizes_only_verified_numeric_outcomes():
+    ledger = LearningLedger()
+    for index, (verified, reward) in enumerate(((True, 0.8), (True, -0.2), (False, 1.0))):
+        prediction_id = f"numeric-performance-{index}"
+        ledger.record_prediction(Prediction(prediction_id, "inspect", "success", NOW))
+        ledger.record_outcome(PredictionOutcome(
+            f"numeric-outcome-{index}", prediction_id, "success",
+            NOW + timedelta(minutes=1), "verified-reward", verified,
+            f"signed-{index}" if verified else None, observed_value=reward,
+        ))
+    performance = ledger.performance("inspect")
+    assert performance.verified_count == 2
+    assert performance.numeric_count == 2
+    assert performance.mean_observed_value == pytest.approx(0.3)

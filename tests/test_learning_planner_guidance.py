@@ -71,3 +71,26 @@ def test_neural_scores_remain_unchanged_without_enough_verified_history():
     assert fused["z_reliable"] == 0.8
     assert fused["a_unproven"] == 0.2
     assert counts["z_reliable"] == 4
+
+
+def test_numeric_verified_outcomes_refine_action_priority():
+    ledger = LearningLedger()
+    for index in range(4):
+        for strategy, reward in (("low-reward", -0.8), ("high-reward", 0.8)):
+            prediction_id = f"{strategy}-numeric-{index}"
+            ledger.record_prediction(Prediction(
+                prediction_id, strategy, "success", NOW + timedelta(seconds=index),
+            ))
+            ledger.record_outcome(PredictionOutcome(
+                f"{prediction_id}-outcome", prediction_id, "success",
+                NOW + timedelta(minutes=1, seconds=index), "verified-reward",
+                True, f"signed:{prediction_id}", observed_value=reward,
+            ))
+    priorities, counts = LearningGuidedPlanner(ledger).action_priorities(
+        actions() + [
+            ActionOperator("low-reward", frozenset({"start"}), frozenset({"low"})),
+            ActionOperator("high-reward", frozenset({"start"}), frozenset({"high"})),
+        ],
+    )
+    assert priorities["high-reward"] > priorities["low-reward"]
+    assert counts["high-reward"] == counts["low-reward"] == 4
