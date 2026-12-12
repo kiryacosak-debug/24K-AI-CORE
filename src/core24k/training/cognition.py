@@ -13,7 +13,7 @@ def _visual_inputs(batch: Mapping[str, Tensor]) -> dict[str, Tensor] | None:
         "visual_image": "image", "visual_identity": "identity", "visual_pose": "pose",
         "visual_depth": "depth", "visual_edit": "edit",
     }
-    selected = {target: batch[key] for key, target in branches.items() if key in batch and key != "visual_image"}
+    selected = {target: batch[key] for key, target in branches.items() if key in batch}
     return selected or None
 
 
