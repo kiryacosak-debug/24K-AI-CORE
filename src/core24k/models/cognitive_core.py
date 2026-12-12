@@ -129,6 +129,11 @@ class NativeCognitiveCore(nn.Module):
             ) if self.visual_input_dims else None
         )
         self.associative_memory = NeuralAssociativeReader(width)
+        # Per-token cross-attention makes retrieved memories directly condition language.
+        self.memory_context_attention = nn.MultiheadAttention(
+            embed_dim=width, num_heads=heads, dropout=dropout, batch_first=True,
+        )
+        self.memory_context_norm = nn.LayerNorm(width)
         self.semantic_graph_encoder = NativeSemanticGraphEncoder(
             width=width, num_relations=semantic_relation_types, depth=2,
         )
@@ -361,6 +366,12 @@ class NativeCognitiveCore(nn.Module):
             hidden, mask=causal_mask, src_key_padding_mask=~combined_valid,
         ))
         text_hidden = hidden[:, prefix_length:, :]
+        if memory_values is not None:
+            memory_context, _ = self.memory_context_attention(
+                text_hidden, memory_values, memory_values,
+                key_padding_mask=~memory_valid, need_weights=False,
+            )
+            text_hidden = self.memory_context_norm(text_hidden + memory_context)
         token_logits = self.token_head(text_hidden)
         positions = torch.arange(text_length, device=input_ids.device)[None, :]
         last_valid = positions.expand(batch_size, -1).masked_fill(~valid, -1).max(dim=1).values

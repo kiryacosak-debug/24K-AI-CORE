@@ -81,6 +81,7 @@ def test_persistent_memory_prefix_conditions_causal_language_predictions():
         output_b = model(tokens, memory_keys=keys, memory_values=values_b)
     assert not torch.allclose(output_a.token_logits, output_b.token_logits)
     assert output_a.memory_attention.shape == (1, 1)
+    assert model.memory_context_attention.in_proj_weight.grad is None
 
 
 def test_memory_experience_encoder_does_not_require_retrieval_inputs():
