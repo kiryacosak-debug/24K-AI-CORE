@@ -181,6 +181,56 @@ class CognitiveCycle:
             current_parameters, report, minimum_samples=minimum_samples,
         )
 
+
+    def record_grounded_plan(self, *, plan_id: str, strategy_id: str,
+                             plan: GroundedPlan, created_at: datetime,
+                             context_ref: str | None = None):
+        """Register a reached plan as a prediction before external execution."""
+        return self.observer.record_plan(
+            plan_id, strategy_id, plan, created_at=created_at,
+            context_ref=context_ref,
+        )
+
+    def observe_plan_execution(self, plan_id: str, *, outcome_id: str,
+                               observed_actions: tuple[str, ...],
+                               final_state: WorldState, observed_at: datetime,
+                               source: str, verified: bool = False,
+                               provenance: str | None = None):
+        """Feed an externally observed execution trace back into the shared ledger."""
+        return self.observer.observe(
+            plan_id, outcome_id=outcome_id, observed_actions=observed_actions,
+            final_state=final_state, observed_at=observed_at, source=source,
+            verified=verified, provenance=provenance,
+        )
+
+    def propose_revision_from_observation(
+        self, observation: PlanObservation, *, proposal_id: str,
+        error_kind: ReasoningErrorKind, diagnosis: str,
+        revised_conclusion: str, created_at: datetime,
+        supporting_evidence_ids: tuple[str, ...] = (),
+        contradicting_evidence_ids: tuple[str, ...] = (),
+    ) -> RevisionProposal:
+        """Turn a validated mismatch into an auditable proposal, never an auto-edit."""
+        assessment = self.observer.validate_observation(observation)
+        if assessment.status.value != "mismatch":
+            raise ValueError("reasoning revision requires an observed mismatch")
+        return self.observer.propose_revision(
+            observation.prediction_id, self.revisions,
+            proposal_id=proposal_id, error_kind=error_kind,
+            diagnosis=diagnosis, revised_conclusion=revised_conclusion,
+            created_at=created_at,
+            supporting_evidence_ids=supporting_evidence_ids,
+            contradicting_evidence_ids=contradicting_evidence_ids,
+        )
+
+    def decide_revision(self, proposal_id: str, *, decision_id: str,
+                        accept: bool, rationale: str, decided_at: datetime):
+        """Record explicit acceptance/rejection; accepted proposals remain proposals."""
+        return self.revisions.decide(
+            proposal_id, decision_id=decision_id, accept=accept,
+            rationale=rationale, decided_at=decided_at,
+        )
+
     def decide(self, candidates: Iterable[DecisionCandidate]) -> DecisionResult:
         return self.decision_engine.decide(candidates, beliefs=self.beliefs)
 
