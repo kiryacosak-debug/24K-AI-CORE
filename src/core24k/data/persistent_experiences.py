@@ -12,7 +12,7 @@ import sqlite3
 import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable, Iterator, Protocol, runtime_checkable
+from typing import Any, Callable, Iterator, Mapping, Protocol, runtime_checkable
 
 from core24k.auth.session import PrincipalContext, require_same_tenant
 from core24k.data.cognitive_experiences import CognitiveExperienceCorpus, CognitiveTrainingExample
@@ -323,11 +323,12 @@ class PostgresCognitiveExperienceStore:
 
     def recover_pending_with_memory(
         self, *, context: PrincipalContext, model, durable_memory,
+        resolve_visual_inputs: Callable[[Mapping[str, str]], Mapping[str, Any]] | None = None,
     ) -> tuple[str, ...]:
         """Replay staged text-only events through native 24K weights, then release for training.
 
-        Visual tensors are intentionally not serialized into this outbox. Multimodal
-        replay requires a separately durable, rights-checked artifact reference.
+        Raw visual tensors are never serialized. Multimodal replay uses private,
+        tenant-authorized asset IDs and an injected identity/pose resolver.
         """
         import torch
         from datetime import datetime
@@ -357,8 +358,22 @@ class PostgresCognitiveExperienceStore:
                             "salience", "confidence", "support_count", "occurred_at")
                 if any(key not in payload for key in required):
                     continue
-                if payload.get("visual_inputs") is not None:
-                    continue
+                visual_inputs = None
+                visual_refs = payload.get("visual_asset_refs")
+                if visual_refs is not None:
+                    if (
+                        not isinstance(visual_refs, dict)
+                        or not visual_refs
+                        or any(key not in {"face_reference_id", "pose_reference_id"} for key in visual_refs)
+                        or any(not isinstance(value, str) or not value.strip() for value in visual_refs.values())
+                    ):
+                        continue
+                    if resolve_visual_inputs is None:
+                        continue
+                    resolved = resolve_visual_inputs(visual_refs)
+                    if not isinstance(resolved, Mapping) or "visual_inputs" not in resolved:
+                        raise TypeError("visual resolver must return a visual_inputs mapping")
+                    visual_inputs = resolved["visual_inputs"]
                 accept = getattr(durable_memory, "accept_experience", None)
                 if not callable(accept):
                     raise TypeError("durable_memory must expose accept_experience for replayable events")
@@ -375,7 +390,7 @@ class PostgresCognitiveExperienceStore:
                     license_id=str(payload["license_id"]), rights_verified=True,
                     salience=float(payload["salience"]), confidence=float(payload["confidence"]),
                     support_count=int(payload["support_count"]), occurred_at=occurred_at,
-                    attention_mask=attention_mask, visual_inputs=None,
+                    attention_mask=attention_mask, visual_inputs=visual_inputs,
                 )
                 action = getattr(getattr(result, "action", None), "value",
                                  getattr(result, "action", None))

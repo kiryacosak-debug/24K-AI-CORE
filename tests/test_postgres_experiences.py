@@ -237,7 +237,7 @@ def test_recovery_replays_persisted_text_payload_through_native_memory():
         "input_ids": [[11, 12, 13]], "attention_mask": [[True, True, True]],
         "source": "owned-source", "license_id": "license:owned",
         "salience": 0.8, "confidence": 0.9, "support_count": 1,
-        "occurred_at": "2026-12-12T12:00:00+00:00", "visual_inputs": None,
+        "occurred_at": "2026-12-12T12:00:00+00:00", "visual_asset_refs": None,
     }
     store.stage(example, context=context, memory_payload=payload)
     calls = []
@@ -269,3 +269,54 @@ def test_recovery_leaves_legacy_or_incomplete_outbox_payload_staged():
     ) == ()
     assert store.count(context=context) == 0
     assert store.pending_recovery(context=context) == (("pg-1", "pending_memory"),)
+
+
+
+def test_recovery_resolves_private_visual_asset_ids_before_native_memory():
+    database = FakeDatabase()
+    store = PostgresCognitiveExperienceStore(database.connect)
+    context = make_context()
+    example = make_example()
+    payload = {
+        "format_version": 1, "entry_id": "plan:visual-9",
+        "input_ids": [[4, 5]], "attention_mask": [[True, True]],
+        "source": "owned-source", "license_id": "license:owned",
+        "salience": 0.8, "confidence": 0.9, "support_count": 1,
+        "occurred_at": "2026-12-12T12:00:00+00:00",
+        "visual_asset_refs": {"face_reference_id": "asset-face-123"},
+    }
+    store.stage(example, context=context, memory_payload=payload)
+    calls, resolutions = [], []
+    class MemoryResult:
+        action = type("Action", (), {"value": "retained"})()
+    class Memory:
+        def accept_experience(self, **kwargs):
+            calls.append(kwargs)
+            return MemoryResult()
+    def resolve(refs):
+        resolutions.append(refs)
+        return {"visual_inputs": {"identity": "resolved-native-identity-features"}}
+    assert store.recover_pending_with_memory(
+        context=context, model=object(), durable_memory=Memory(),
+        resolve_visual_inputs=resolve,
+    ) == ("pg-1",)
+    assert resolutions == [{"face_reference_id": "asset-face-123"}]
+    assert calls[0]["visual_inputs"] == {"identity": "resolved-native-identity-features"}
+
+
+def test_recovery_keeps_visual_event_pending_without_private_asset_resolver():
+    database = FakeDatabase()
+    store = PostgresCognitiveExperienceStore(database.connect)
+    context = make_context()
+    payload = {
+        "format_version": 1, "entry_id": "plan:visual-10",
+        "input_ids": [[4, 5]], "source": "owned-source",
+        "license_id": "license:owned", "salience": 0.8, "confidence": 0.9,
+        "support_count": 1, "occurred_at": "2026-12-12T12:00:00+00:00",
+        "visual_asset_refs": {"pose_reference_id": "asset-pose-456"},
+    }
+    store.stage(make_example(), context=context, memory_payload=payload)
+    assert store.recover_pending_with_memory(
+        context=context, model=object(), durable_memory=object()
+    ) == ()
+    assert store.count(context=context) == 0

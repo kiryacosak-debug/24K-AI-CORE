@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from io import BytesIO
-from typing import Any, Protocol
+from typing import Any, Mapping, Protocol
 
 from PIL import Image
 
@@ -50,25 +50,28 @@ class PrivateImageVisualReferenceResolver:
         elif len(dimensions) != 3 or dimensions[0] != 1 or dimensions[1] <= 0 or dimensions[2] != 3:
             raise ValueError("pose keypoints must have shape [1,K,3]")
 
-    def resolve_visual_inputs(self, request: Any) -> dict[str, Any]:
-        if request.reference_ids and not (request.face_reference_id or request.pose_reference_id):
-            raise ValueError("generic reference_ids are not identity or pose conditioning")
+    def resolve_asset_references(self, references: Mapping[str, str]) -> dict[str, Any]:
+        """Resolve durable asset IDs for crash recovery through authenticated private storage."""
+        if not isinstance(references, Mapping) or not references:
+            raise ValueError("visual asset references must be a non-empty mapping")
+        if any(key not in {"face_reference_id", "pose_reference_id"} for key in references):
+            raise ValueError("only face_reference_id and pose_reference_id are supported")
         visual_inputs: dict[str, Any] = {}
-        if request.face_reference_id:
+        if "face_reference_id" in references:
             if self._identity_extractor is None:
                 raise RuntimeError("identity feature extractor is not configured")
             _, content = self._assets.read_private_asset(
-                request.face_reference_id, self._context,
+                references["face_reference_id"], self._context,
                 expected_kind=AssetKind.FACE_REFERENCE,
             )
             features = self._identity_extractor.extract_identity_features(content)
             self._validate_shape(features, "identity")
             visual_inputs["identity"] = features
-        if request.pose_reference_id:
+        if "pose_reference_id" in references:
             if self._pose_extractor is None:
                 raise RuntimeError("pose keypoint extractor is not configured")
             _, content = self._assets.read_private_asset(
-                request.pose_reference_id, self._context,
+                references["pose_reference_id"], self._context,
                 expected_kind=AssetKind.POSE_REFERENCE,
             )
             keypoints = self._pose_extractor.extract_pose_keypoints(content)
@@ -77,6 +80,16 @@ class PrivateImageVisualReferenceResolver:
         if not visual_inputs:
             raise ValueError("no supported visual references were supplied")
         return {"visual_inputs": visual_inputs}
+
+    def resolve_visual_inputs(self, request: Any) -> dict[str, Any]:
+        if request.reference_ids and not (request.face_reference_id or request.pose_reference_id):
+            raise ValueError("generic reference_ids are not identity or pose conditioning")
+        references = {}
+        if request.face_reference_id:
+            references["face_reference_id"] = request.face_reference_id
+        if request.pose_reference_id:
+            references["pose_reference_id"] = request.pose_reference_id
+        return self.resolve_asset_references(references)
 
 
 class PrivateVideoReferenceResolver:

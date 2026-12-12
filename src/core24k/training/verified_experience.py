@@ -20,6 +20,7 @@ def ingest_verified_plan_experience(
     context: PrincipalContext, input_ids: Tensor, example: CognitiveTrainingExample,
     occurred_at: datetime, experience_store: CognitiveExperienceStore | None = None,
     attention_mask: Tensor | None = None, visual_inputs: Any = None,
+    visual_asset_refs: dict[str, str] | None = None,
     salience: float = 0.8, confidence: float = 1.0, support_count: int = 1,
 ):
     """Persist verified successes and failures with non-ambiguous value labels."""
@@ -78,10 +79,17 @@ def ingest_verified_plan_experience(
     lifecycle_store = experience_store if all(callable(getattr(experience_store, name, None)) for name in ("stage", "mark_memory_committed", "mark_ready_for_training")) else None
     memory_entry_id = f"plan:{observation.prediction_id}"
     if lifecycle_store is not None:
-        if visual_inputs is not None:
+        if visual_asset_refs is not None:
+            if (
+                not isinstance(visual_asset_refs, dict)
+                or not visual_asset_refs
+                or any(key not in {"face_reference_id", "pose_reference_id"} for key in visual_asset_refs)
+                or any(not isinstance(value, str) or not value.strip() for value in visual_asset_refs.values())
+            ):
+                raise ValueError("visual_asset_refs must contain private face/pose asset IDs")
+        if visual_inputs is not None and visual_asset_refs is None:
             raise ValueError(
-                "PostgreSQL recovery currently accepts text-only memory events; "
-                "multimodal recovery requires a durable visual artifact reference"
+                "multimodal recovery requires private visual_asset_refs; raw tensors are not persisted"
             )
         payload = {
             "format_version": 1,
@@ -97,7 +105,7 @@ def ingest_verified_plan_experience(
             "confidence": float(confidence),
             "support_count": int(support_count),
             "occurred_at": occurred_at.isoformat(),
-            "visual_inputs": None,
+            "visual_asset_refs": visual_asset_refs,
         }
         lifecycle_store.stage(example, context=context, memory_payload=payload)
 

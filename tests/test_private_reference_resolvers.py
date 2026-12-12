@@ -204,3 +204,27 @@ def test_private_edit_resolver_rejects_missing_mask_and_cross_tenant_assets():
             TaskType.IMAGE_EDIT, "edit",
             reference_ids=(source.asset_id, source.asset_id),
         ))
+
+
+
+def test_recovery_resolver_accepts_durable_private_asset_id_mapping():
+    assets, owner, face, pose = setup_assets()
+    resolver = PrivateImageVisualReferenceResolver(
+        assets, owner, identity_extractor=IdentityExtractor(),
+        pose_extractor=PoseExtractor(),
+    )
+    resolved = resolver.resolve_asset_references({
+        "face_reference_id": face.asset_id,
+        "pose_reference_id": pose.asset_id,
+    })["visual_inputs"]
+    assert tuple(resolved["identity"].shape) == (1, 512)
+    assert tuple(resolved["pose"].shape) == (1, 17, 3)
+
+
+def test_recovery_resolver_rejects_unknown_visual_reference_role():
+    assets, owner, face, _ = setup_assets()
+    resolver = PrivateImageVisualReferenceResolver(
+        assets, owner, identity_extractor=IdentityExtractor(),
+    )
+    with pytest.raises(ValueError, match="only face_reference_id"):
+        resolver.resolve_asset_references({"untrusted_path": face.asset_id})
