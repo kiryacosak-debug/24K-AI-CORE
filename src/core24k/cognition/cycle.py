@@ -21,6 +21,7 @@ from core24k.learning.induction import (
     observations_from_episodes,
 )
 from core24k.learning.planner_guidance import LearningGuidedPlanner
+from core24k.learning.forecast_calibration import ActionForecastCalibrator
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,7 @@ class CognitiveCycle:
         self.decision_engine = decision_engine if decision_engine is not None else DecisionEngine()
         self.planner = planner if planner is not None else EvidenceGroundedPlanner()
         self.observer = observer if observer is not None else PlanExecutionObserver(self.learning_ledger)
+        self.forecast_calibrator = ActionForecastCalibrator()
         self.learning_planner = LearningGuidedPlanner(
             self.learning_ledger, self.planner.planner,
             min_verified_examples=min_verified_action_examples,
@@ -427,12 +429,18 @@ class CognitiveCycle:
                                observed_value: float | None = None,
                                feedback_store=None, context=None):
         """Feed an externally observed execution trace back into the shared ledger."""
-        return self.observer.observe(
+        observation = self.observer.observe(
             plan_id, outcome_id=outcome_id, observed_actions=observed_actions,
             final_state=final_state, observed_at=observed_at, source=source,
             verified=verified, provenance=provenance, observed_value=observed_value,
             feedback_store=feedback_store, context=context,
         )
+        if verified and provenance and observed_value is not None:
+            self.forecast_calibrator.observe(
+                plan_id, observed_actions=observed_actions, observed_value=observed_value,
+                verified=True, provenance=provenance,
+            )
+        return observation
 
     def replan_after_observation(
         self, observation: PlanObservation, *,
@@ -546,6 +554,7 @@ class CognitiveCycle:
         known_propositions: Iterable[Proposition], goals: Iterable[Proposition],
         actions: Iterable[ActionOperator], max_plans: int = 3,
         context_ref: str | None = None,
+        forecast_id: str | None = None,
     ) -> tuple[GroundedPlan, ...]:
         """Rank routes using native per-action utility and confidence forecasts."""
         utilities = getattr(model_output, "predicted_action_utilities", None)
@@ -561,6 +570,7 @@ class CognitiveCycle:
         if set(action_indices) != ids:
             raise ValueError("action_indices must map every supplied action exactly once")
         forecast_costs: dict[str, float] = {}
+        raw_forecasts: dict[str, tuple[float, float]] = {}
         for action_id, index in action_indices.items():
             if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < utilities.shape[1]:
                 raise ValueError(f"invalid model action index for {action_id!r}")
@@ -568,10 +578,13 @@ class CognitiveCycle:
             confidence = float(confidences[0, index].detach().cpu().item())
             if not (abs(utility) < float("inf")) or not (0.0 <= confidence <= 1.0):
                 raise ValueError("model forecasts must be finite and confidence must be in [0, 1]")
-            bounded_utility = max(-1.0, min(1.0, utility))
-            forecast_costs[action_id] = (
-                (1.0 - bounded_utility) / 2.0 + (1.0 - confidence) * 0.25
-            )
+            if not (-1.0 <= utility <= 1.0):
+                raise ValueError("native forecast utility must be in [-1, 1]")
+            raw_forecasts[action_id] = (utility, confidence)
+            corrected_utility, corrected_confidence = self.forecast_calibrator.correct(action_id, utility, confidence)
+            forecast_costs[action_id] = ((1.0 - corrected_utility) / 2.0 + (1.0 - corrected_confidence) * 0.25)
+        if forecast_id is not None:
+            self.forecast_calibrator.register(forecast_id, raw_forecasts)
         return self.compare_plans(
             known_propositions=known_propositions, goals=goals,
             actions=operators, max_plans=max_plans, context_ref=context_ref,
