@@ -26,6 +26,7 @@ class PlanObservation:
     action_sequence_match: bool
     goal_achieved: bool
     assessment: FeedbackAssessment
+    final_state: WorldState
 
 
 class PlanExecutionObserver:
@@ -87,7 +88,8 @@ class PlanExecutionObserver:
         )
         achieved = final_state.satisfies(goal_facts)
         observed = json.dumps(
-            {"goal": self._goal_ids(plan), "actions": list(observed_actions), "achieved": achieved},
+            {"goal": self._goal_ids(plan), "actions": list(observed_actions), "achieved": achieved,
+             "final_state": sorted(final_state.facts)},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"),
         )
         outcome = PredictionOutcome(
@@ -107,7 +109,7 @@ class PlanExecutionObserver:
             prediction_id=plan_id, outcome_id=outcome_id,
             expected_actions=plan.plan.actions, observed_actions=observed_actions,
             action_sequence_match=observed_actions == plan.plan.actions,
-            goal_achieved=achieved, assessment=assessment,
+            goal_achieved=achieved, assessment=assessment, final_state=final_state,
         )
 
     def validate_observation(self, observation: PlanObservation) -> FeedbackAssessment:
@@ -131,6 +133,7 @@ class PlanExecutionObserver:
             "goal": self._goal_ids(plan),
             "actions": list(observation.observed_actions),
             "achieved": observation.goal_achieved,
+            "final_state": sorted(observation.final_state.facts),
         }
         if payload != expected_payload:
             raise PermissionError("observation differs from the canonical recorded execution trace")

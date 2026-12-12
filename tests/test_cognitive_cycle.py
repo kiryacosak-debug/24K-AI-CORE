@@ -92,3 +92,64 @@ def test_cycle_refuses_revision_from_unverified_observation():
             diagnosis="Unverified", revised_conclusion="Do not infer",
             created_at=NOW,
         )
+
+
+def test_verified_observation_replans_from_actual_state_not_stale_initial_state():
+    cycle = CognitiveCycle()
+    ready = Proposition("task", "state", "ready")
+    done = Proposition("task", "state", "done")
+    safe = Proposition("task", "state", "safe")
+    cycle.beliefs.add(
+        Evidence("ready-proof", ready, "verified-input", 0.96, NOW, True, "signed")
+    )
+    original = cycle.plan(
+        known_propositions=(ready, done, safe), goals=(done,),
+        actions=(ActionOperator(
+            "finish", frozenset({proposition_fact(ready)}),
+            frozenset({proposition_fact(done)}),
+        ),),
+    )
+    cycle.record_plan("replan-source", "planner", original, created_at=NOW, context_ref="task-ctx")
+    observed_state = WorldState(frozenset({proposition_fact(safe)}))
+    observation = cycle.observe_plan(
+        "replan-source", outcome_id="replan-outcome",
+        observed_actions=("finish",), final_state=observed_state,
+        observed_at=NOW, source="signed-monitor", verified=True,
+        provenance="trace-sha256",
+    )
+    revised = cycle.replan_after_observation(
+        observation, known_goals=(done,),
+        actions=(ActionOperator(
+            "recover_then_finish", frozenset({proposition_fact(safe)}),
+            frozenset({proposition_fact(done)}),
+        ),),
+    )
+    assert revised.observed_state == observed_state
+    assert revised.previous_actions == ("finish",)
+    assert revised.result.reached_goal
+    assert revised.result.actions == ("recover_then_finish",)
+    assert revised.context_ref == "task-ctx"
+
+
+def test_replanning_rejects_unverified_execution_state():
+    cycle = CognitiveCycle()
+    ready = Proposition("task", "state", "ready")
+    done = Proposition("task", "state", "done")
+    cycle.beliefs.add(
+        Evidence("ready-proof", ready, "verified-input", 0.96, NOW, True, "signed")
+    )
+    plan = cycle.plan(
+        known_propositions=(ready, done), goals=(done,),
+        actions=(ActionOperator("finish", frozenset({proposition_fact(ready)}),
+                                frozenset({proposition_fact(done)}),),),
+    )
+    cycle.record_plan("unverified-replan", "planner", plan, created_at=NOW)
+    observation = cycle.observe_plan(
+        "unverified-replan", outcome_id="unverified-state",
+        observed_actions=("finish",), final_state=WorldState(frozenset()),
+        observed_at=NOW, source="untrusted", verified=False,
+    )
+    with pytest.raises(PermissionError, match="verified observed state"):
+        cycle.replan_after_observation(
+            observation, known_goals=(done,), actions=(),
+        )

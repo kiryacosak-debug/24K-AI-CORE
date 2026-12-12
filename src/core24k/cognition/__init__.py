@@ -1,7 +1,7 @@
 """Native cognitive primitives for the 24K reasoning system."""
 from .beliefs import BeliefAssessment, BeliefLedger, BeliefStatus, Evidence, Proposition
 from .decision import (CandidateAudit, ClaimAudit, DecisionCandidate, DecisionEngine, DecisionResult)
-from .cycle import CognitiveCycle
+from .cycle import CognitiveCycle, ReplannedExecution
 from .projection import BeliefProjection, project_supported_beliefs, proposition_fact
 from .planning import EvidenceGroundedPlanner, GroundedPlan
 from .plan_feedback import PlanExecutionObserver, PlanObservation
@@ -13,7 +13,7 @@ from .symbolic import ActionOperator, PlanResult, SymbolicPlanner, WorldState
 
 __all__ = [
     "ActionOperator", "BeliefAssessment", "BeliefLedger", "BeliefProjection",
-    "CandidateAudit", "ClaimAudit", "CognitiveCycle", "DecisionCandidate", "DecisionEngine", "DecisionResult",
+    "CandidateAudit", "ClaimAudit", "CognitiveCycle", "ReplannedExecution", "DecisionCandidate", "DecisionEngine", "DecisionResult",
     "BeliefStatus", "Evidence", "PlanResult", "Proposition", "ReasoningErrorKind",
     "ReasoningRevisionLedger", "RevisionDecision", "RevisionProposal",
     "RevisionStatus", "SymbolicPlanner", "WorldState", "project_supported_beliefs",

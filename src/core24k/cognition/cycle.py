@@ -10,7 +10,7 @@ from core24k.cognition.decision import DecisionCandidate, DecisionEngine, Decisi
 from core24k.cognition.plan_feedback import PlanExecutionObserver, PlanObservation
 from core24k.cognition.planning import EvidenceGroundedPlanner, GroundedPlan
 from core24k.cognition.revision import ReasoningErrorKind, ReasoningRevisionLedger, RevisionProposal
-from core24k.cognition.symbolic import ActionOperator, WorldState
+from core24k.cognition.symbolic import ActionOperator, PlanResult, WorldState
 from core24k.learning.feedback import (
     LearningLedger, Prediction, PredictionOutcome, persist_verified_feedback_example,
 )
@@ -30,6 +30,16 @@ class NativeExperimentSelection:
     reason: str
     learning_guidance_action: str | None
     requires_human_approval: bool = True
+
+
+@dataclass(frozen=True)
+class ReplannedExecution:
+    """A fresh plan grounded in a verified observed state, not the stale initial state."""
+    source_prediction_id: str
+    observed_state: WorldState
+    previous_actions: tuple[str, ...]
+    result: PlanResult
+    context_ref: str | None
 
 
 class CognitiveCycle:
@@ -421,6 +431,43 @@ class CognitiveCycle:
             final_state=final_state, observed_at=observed_at, source=source,
             verified=verified, provenance=provenance, observed_value=observed_value,
             feedback_store=feedback_store, context=context,
+        )
+
+    def replan_after_observation(
+        self, observation: PlanObservation, *,
+        known_goals: Iterable[Proposition],
+        actions: Iterable[ActionOperator],
+    ) -> ReplannedExecution:
+        """Replan from a verified execution state using newly accumulated action evidence.
+
+        Unverified traces cannot alter the planner's state. The original prediction
+        is reconciled first; the new search starts at the externally observed state,
+        not at the obsolete pre-execution belief projection.
+        """
+        assessment = self.observer.validate_observation(observation)
+        if assessment.outcome is None or not assessment.outcome.verified or not assessment.outcome.provenance:
+            raise PermissionError("replanning requires a verified observed state with provenance")
+        goals = tuple(dict.fromkeys(known_goals))
+        if not goals or not all(isinstance(item, Proposition) for item in goals):
+            raise ValueError("known_goals must contain at least one Proposition")
+        operators = tuple(actions)
+        priorities, _ = self.learning_planner.fuse_action_priorities(
+            operators, context_ref=assessment.prediction.context_ref,
+        )
+        risks = self.learning_planner.action_risk_costs(
+            operators, context_ref=assessment.prediction.context_ref,
+        )
+        result = self.planner.planner.plan(
+            observation.final_state,
+            (proposition_fact(item) for item in goals),
+            operators,
+            action_priorities=priorities,
+            action_risk_costs=risks,
+        )
+        return ReplannedExecution(
+            observation.prediction_id, observation.final_state,
+            observation.observed_actions, result,
+            assessment.prediction.context_ref,
         )
 
     def propose_revision_from_observation(
