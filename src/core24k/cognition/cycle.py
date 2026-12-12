@@ -594,6 +594,12 @@ class CognitiveCycle:
             action_forecast_costs=forecast_costs,
         )
 
+    def diagnose_action_forecast(self, action_id: str, *, minimum_samples: int = 3):
+        """Return evidence-backed diagnosis for one action's persistent forecast errors."""
+        return self.forecast_calibrator.diagnose(
+            action_id, minimum_samples=minimum_samples,
+        )
+
     def induce_relations(self, observations: Iterable[InductionObservation]) -> tuple[RelationProposal, ...]:
         return self.induction_engine.induce(observations)
 
