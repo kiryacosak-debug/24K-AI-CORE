@@ -1,4 +1,5 @@
 import pytest
+import torch
 
 from core24k.data.cognitive_experiences import (
     ActionOntology, CognitiveExperienceCorpus, CognitiveTrainingExample,
@@ -72,7 +73,6 @@ def test_multitask_dataloader_emits_native_training_targets():
     splits = corpus.split(seed="fixed")
     tokenizer = corpus.train_tokenizer(splits, vocab_size=280)
     ontology = ActionOntology("24k-actions-v1", ("search", "plan", "answer"))
-    # Use one valid ontology label for every supplied row.
     train_rows = tuple(
         CognitiveTrainingExample(
             item.example_id, item.group_id, item.text, "search",
@@ -84,7 +84,7 @@ def test_multitask_dataloader_emits_native_training_targets():
     )
     batch = next(iter(loader))
     assert batch["input_ids"].ndim == 2
-    assert batch["attention_mask"].dtype.name == "bool"
+    assert batch["attention_mask"].dtype is torch.bool
     assert batch["action_targets"].tolist() == [0] * len(batch["action_targets"])
     assert batch["value_targets"].ndim == 1
 
