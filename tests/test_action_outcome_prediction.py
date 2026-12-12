@@ -177,3 +177,19 @@ def test_unobserved_outcomes_do_not_train_uncertainty_estimator():
     }
     metrics = cognitive_training_loss(model, batch, action_outcome_uncertainty_weight=0.8)
     assert metrics["action_outcome_uncertainty_loss"].item() == 0.0
+
+
+def test_observed_policy_feedback_adapts_uncertainty_risk_aversion():
+    model = _model()
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 7, 2], [1, 3, 5, 2]]),
+        "action_targets": torch.tensor([1, 3]),
+        "action_outcome_value_targets": torch.tensor([0.95, -0.85]),
+        "action_outcome_value_mask": torch.tensor([True, True]),
+    }
+    metrics = cognitive_training_loss(model, batch, action_outcome_policy_weight=0.9)
+    metrics["loss"].backward()
+    gradient = model.action_outcome_risk_aversion.grad
+    assert gradient is not None
+    assert torch.isfinite(gradient)
+    assert gradient.abs().item() > 0

@@ -179,6 +179,7 @@ class NativeCognitiveCore(nn.Module):
         self.action_outcome_uncertainty_head = nn.Sequential(
             nn.Linear(width, width // 2 or 1), nn.GELU(), nn.Linear(width // 2 or 1, 1),
         )
+        self.action_outcome_risk_aversion = nn.Parameter(torch.tensor(-2.2))
         self.action_outcome_policy_gate = nn.Parameter(torch.tensor(-2.0))
         self.visual_alignment_head = nn.Linear(width, width, bias=False)
         self.text_alignment_head = nn.Linear(width, width, bias=False)
@@ -485,7 +486,8 @@ class NativeCognitiveCore(nn.Module):
         predicted_action_uncertainties = F.softplus(
             self.action_outcome_uncertainty_head(predicted_action_outcomes).squeeze(-1)
         ).clamp(min=1e-3, max=2.0)
-        conservative_action_values = predicted_action_values - 0.1 * predicted_action_uncertainties
+        risk_aversion = 0.5 * torch.sigmoid(self.action_outcome_risk_aversion)
+        conservative_action_values = predicted_action_values - risk_aversion * predicted_action_uncertainties
         action_logits = self.action_head(pooled) + torch.sigmoid(self.action_outcome_policy_gate) * conservative_action_values
         return CognitiveOutput(
             token_logits, self.value_head(pooled).squeeze(-1),
