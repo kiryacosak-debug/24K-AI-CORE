@@ -47,7 +47,7 @@ def test_finger_pose_change_is_detected():
 
 def test_low_visibility_fails_closed():
     candidate = with_confidence(hand())
-    for index in range(8, 21):
+    for index in (8, *range(10, 21)):
         candidate[index] = (*candidate[index][:2], .1)
     report = evaluate_hand_pose(with_confidence(hand()), candidate)
     assert not report.accepted
