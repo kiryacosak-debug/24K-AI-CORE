@@ -66,6 +66,8 @@ def test_agent_abstains_from_symbolic_actions_when_neural_confidence_is_low():
 
 def test_cognitive_cycle_fuses_neural_policy_with_verified_action_outcomes():
  c=CognitiveCycle(min_verified_action_examples=3)
+ ready=Proposition('task','state','ready')
+ c.beliefs.add(Evidence('verified-ready',ready,'verified',.99,NOW,True,'signed'))
  for index in range(4):
   for action, observed in (("unreliable", "failure"), ("reliable", "success")):
    c.record_action_feedback(
@@ -73,8 +75,8 @@ def test_cognitive_cycle_fuses_neural_policy_with_verified_action_outcomes():
     expected_outcome="success", observed_outcome=observed,
     created_at=NOW, observed_at=NOW+timedelta(minutes=1),
     source="verified-evaluation", verified=True, provenance=f"signed-{action}-{index}",
+    observed_value=(-0.8 if observed == "failure" else 0.8),
    )
- ready=Proposition('task','state','ready')
  bad=Proposition('task','state','bad-route')
  good=Proposition('task','state','good-route')
  done=Proposition('task','state','done')

@@ -119,3 +119,49 @@ def test_symbolic_guidance_penalizes_high_variance_observed_rewards():
     priorities, _ = LearningGuidedPlanner(ledger).action_priorities(actions_with_rewards)
     assert priorities["stable"] > priorities["volatile"]
     assert ledger.performance("volatile").observed_value_stddev > ledger.performance("stable").observed_value_stddev
+
+
+def test_policy_fusion_strength_grows_with_sample_count():
+    ledger = LearningLedger()
+    for index in range(12):
+        pid = f"many-{index}"
+        ledger.record_prediction(Prediction(pid, "z_reliable", "success", NOW + timedelta(seconds=index)))
+        ledger.record_outcome(PredictionOutcome(
+            f"{pid}-outcome", pid, "success", NOW + timedelta(minutes=1, seconds=index),
+            "verified-reward", True, f"signed:{pid}", observed_value=0.8,
+        ))
+    guided = LearningGuidedPlanner(ledger)
+    actions_list = actions()
+    small_ledger = LearningLedger()
+    add_history(small_ledger, "z_reliable", "few", "success", "success")
+    few, _ = LearningGuidedPlanner(small_ledger).fuse_action_priorities(
+        actions_list, {"z_reliable": 0.0},
+    )
+    many, _ = guided.fuse_action_priorities(actions_list, {"z_reliable": 0.0})
+    assert many["z_reliable"] > few["z_reliable"]
+
+
+def test_policy_fusion_trusts_stable_rewards_more_than_volatile_rewards():
+    ledger = LearningLedger()
+    for index, reward in enumerate((0.8, 0.8, 0.8, 0.8)):
+        pid = f"stable-fusion-{index}"
+        ledger.record_prediction(Prediction(pid, "stable", "success", NOW + timedelta(seconds=index)))
+        ledger.record_outcome(PredictionOutcome(
+            f"{pid}-outcome", pid, "success", NOW + timedelta(minutes=1, seconds=index),
+            "verified-reward", True, f"signed:{pid}", observed_value=reward,
+        ))
+    for index, reward in enumerate((0.9, -0.9, 0.9, -0.9)):
+        pid = f"volatile-fusion-{index}"
+        ledger.record_prediction(Prediction(pid, "volatile", "success", NOW + timedelta(seconds=index)))
+        ledger.record_outcome(PredictionOutcome(
+            f"{pid}-outcome", pid, "success", NOW + timedelta(minutes=1, seconds=index),
+            "verified-reward", True, f"signed:{pid}", observed_value=reward,
+        ))
+    ops = [
+        ActionOperator("stable", frozenset({"start"}), frozenset({"stable"})),
+        ActionOperator("volatile", frozenset({"start"}), frozenset({"volatile"})),
+    ]
+    fused, _ = LearningGuidedPlanner(ledger).fuse_action_priorities(
+        ops, {"stable": 0.0, "volatile": 0.0},
+    )
+    assert fused["stable"] > fused["volatile"]

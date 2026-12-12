@@ -92,11 +92,23 @@ class LearningGuidedPlanner:
             score = float(raw)
             if not math.isfinite(score) or score < 0:
                 raise ValueError("policy priorities must be finite non-negative numbers")
-            fused[action_id] = (
-                0.5 * score + 0.5 * learned[action_id]
-                if counts[action_id] >= self.min_verified_examples
-                else score
-            )
+            if counts[action_id] >= self.min_verified_examples:
+                performance = self.ledger.performance(action_id, context_ref=context_ref)
+                sample_strength = counts[action_id] / (
+                    counts[action_id] + self.min_verified_examples
+                )
+                reward_dispersion = (
+                    min(1.0, max(0.0, (performance.observed_value_stddev or 0.0) / 2.0))
+                    if performance.numeric_count >= self.min_verified_examples
+                    else 0.0
+                )
+                evidence_weight = sample_strength * (1.0 - reward_dispersion)
+                fused[action_id] = (
+                    (1.0 - evidence_weight) * score
+                    + evidence_weight * learned[action_id]
+                )
+            else:
+                fused[action_id] = score
         return fused, counts
 
     def plan(
