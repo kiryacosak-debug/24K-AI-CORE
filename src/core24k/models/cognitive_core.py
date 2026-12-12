@@ -6,6 +6,7 @@ import torch
 from torch import Tensor, nn
 import torch.nn.functional as F
 from core24k.conditioning.tokenizers import VisualConditionTokenizer
+from core24k.models.vision_encoder import NativeVisionEncoder
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,10 @@ class NativeCognitiveCore(nn.Module):
             "alignment_temperature": float(alignment_temperature),
         }
         self.alignment_temperature = float(alignment_temperature)
+        self.vision_encoder = NativeVisionEncoder(
+            width=width, depth=4, heads=heads, patch_size=16,
+            max_patches=max_sequence_length, projection_dim=width,
+        )
         self.visual_tokenizer = (
             VisualConditionTokenizer(
                 self.visual_input_dims, {name: width for name in self.visual_input_dims},
@@ -134,6 +139,7 @@ class NativeCognitiveCore(nn.Module):
     def encode_memory_experience(
         self, input_ids: Tensor, attention_mask: Tensor | None = None,
         visual_inputs: Mapping[str, Tensor] | None = None,
+        images: Tensor | None = None,
     ) -> tuple[Tensor, Tensor]:
         """Encode one or more accepted experiences into native memory key/value vectors.
 
@@ -154,6 +160,14 @@ class NativeCognitiveCore(nn.Module):
             raise ValueError("each experience must contain at least one valid token")
         visual_tokens: list[Tensor] = []
         visual_masks: list[Tensor] = []
+        if images is not None:
+            if images.shape[0] != batch_size:
+                raise ValueError("image batch size must match input_ids")
+            image_output = self.vision_encoder(images)
+            visual_tokens.append(image_output.tokens)
+            visual_masks.append(torch.ones(
+                image_output.tokens.shape[:2], device=input_ids.device, dtype=torch.bool,
+            ))
         if visual_inputs:
             if self.visual_tokenizer is None:
                 raise ValueError("visual inputs supplied but no visual branches are configured")
@@ -192,6 +206,7 @@ class NativeCognitiveCore(nn.Module):
     def forward(
         self, input_ids: Tensor, attention_mask: Tensor | None = None,
         visual_inputs: Mapping[str, Tensor] | None = None,
+        images: Tensor | None = None,
         memory_keys: Tensor | None = None, memory_values: Tensor | None = None,
         memory_mask: Tensor | None = None,
     ) -> CognitiveOutput:
@@ -209,6 +224,14 @@ class NativeCognitiveCore(nn.Module):
             raise ValueError("each sequence must contain at least one valid token")
         visual_tokens: list[Tensor] = []
         visual_masks: list[Tensor] = []
+        if images is not None:
+            if images.shape[0] != batch_size:
+                raise ValueError("image batch size must match input_ids")
+            image_output = self.vision_encoder(images)
+            visual_tokens.append(image_output.tokens)
+            visual_masks.append(torch.ones(
+                image_output.tokens.shape[:2], device=input_ids.device, dtype=torch.bool,
+            ))
         if visual_inputs:
             if self.visual_tokenizer is None:
                 raise ValueError("visual inputs supplied but no visual branches are configured")
