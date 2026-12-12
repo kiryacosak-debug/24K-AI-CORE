@@ -1,0 +1,109 @@
+"""End-to-end rights-aware dataset -> candidate training -> gated promotion."""
+from __future__ import annotations
+
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+import torch
+
+from core24k.data.cognitive_experiences import (
+    ActionOntology, CognitiveExperienceCorpus, build_cognitive_dataloader,
+)
+from core24k.models.cognitive_core import NativeCognitiveCore
+from .cognitive_loop import CognitiveTrainingConfig, fit_cognitive_core
+from .promotion import PromotionPolicy, PromotionResult, promote_cognitive_candidate
+
+
+@dataclass(frozen=True)
+class ControlledLearningConfig:
+    vocab_size: int = 1024
+    max_length: int = 512
+    batch_size: int = 8
+    learning_rate: float = 1e-4
+    weight_decay: float = 0.01
+    split_seed: str = "24k-controlled-learning-v1"
+    loader_seed: int = 24
+    training: CognitiveTrainingConfig = CognitiveTrainingConfig(
+        value_weight=1.0, action_weight=1.0,
+    )
+
+    def __post_init__(self) -> None:
+        if type(self.vocab_size) is not int or self.vocab_size < 259:
+            raise ValueError("vocab_size must be an integer >= 259")
+        if type(self.max_length) is not int or self.max_length < 2:
+            raise ValueError("max_length must be an integer >= 2")
+        if type(self.batch_size) is not int or self.batch_size < 1:
+            raise ValueError("batch_size must be a positive integer")
+        if self.learning_rate <= 0 or self.weight_decay < 0:
+            raise ValueError("invalid optimizer configuration")
+        if not isinstance(self.split_seed, str) or not self.split_seed:
+            raise ValueError("split_seed must be non-empty")
+
+
+@dataclass(frozen=True)
+class ControlledLearningResult:
+    splits: dict[str, int]
+    tokenizer_vocab_size: int
+    training_history: tuple[dict[str, float], ...]
+    promotion: PromotionResult
+
+
+def learn_and_promote(
+    active_model: NativeCognitiveCore,
+    corpus: CognitiveExperienceCorpus,
+    *,
+    ontology: ActionOntology,
+    device: torch.device,
+    config: ControlledLearningConfig = ControlledLearningConfig(),
+    promotion_policy: PromotionPolicy = PromotionPolicy(),
+) -> ControlledLearningResult:
+    """Train a private candidate from verified corpus splits and gate on test data."""
+    if not isinstance(corpus, CognitiveExperienceCorpus):
+        raise TypeError("corpus must be a CognitiveExperienceCorpus")
+    splits = corpus.split(seed=config.split_seed)
+    counts = {name: len(rows) for name, rows in splits.items()}
+    if any(counts[name] == 0 for name in ("train", "validation", "test")):
+        raise ValueError("train, validation, and test splits must all be non-empty")
+    tokenizer = corpus.train_tokenizer(splits, vocab_size=config.vocab_size)
+    if active_model.vocab_size < tokenizer.vocab_size:
+        raise ValueError(
+            "active model vocabulary is smaller than the train-only tokenizer; "
+            "initialize a compatible native architecture before training"
+        )
+    train_loader = build_cognitive_dataloader(
+        splits["train"], tokenizer, ontology, max_length=config.max_length,
+        batch_size=config.batch_size, seed=config.loader_seed, shuffle=True,
+    )
+    validation_loader = build_cognitive_dataloader(
+        splits["validation"], tokenizer, ontology, max_length=config.max_length,
+        batch_size=config.batch_size, seed=config.loader_seed, shuffle=False,
+    )
+    test_loader = build_cognitive_dataloader(
+        splits["test"], tokenizer, ontology, max_length=config.max_length,
+        batch_size=config.batch_size, seed=config.loader_seed, shuffle=False,
+    )
+    history: list[dict[str, float]] = []
+
+    def train_candidate(candidate: NativeCognitiveCore) -> None:
+        optimizer = torch.optim.AdamW(
+            candidate.parameters(), lr=config.learning_rate,
+            weight_decay=config.weight_decay,
+        )
+        with tempfile.TemporaryDirectory(prefix="24k-candidate-") as directory:
+            history.extend(fit_cognitive_core(
+                candidate, train_loader, validation_loader, optimizer,
+                device=device, config=config.training,
+                checkpoint_path=Path(directory) / "best-candidate.pt",
+            ))
+
+    promotion = promote_cognitive_candidate(
+        active_model, train_candidate=train_candidate,
+        test_batches_factory=lambda: iter(test_loader),
+        ontology=ontology, device=device, policy=promotion_policy,
+    )
+    return ControlledLearningResult(
+        splits=counts, tokenizer_vocab_size=tokenizer.vocab_size,
+        training_history=tuple(history), promotion=promotion,
+    )
