@@ -1,15 +1,13 @@
-"""Auditable outcome-feedback primitives for native learning workflows."""
+"""Auditable outcome-feedback and bounded induction primitives."""
 
 from .feedback import (
-    FeedbackAssessment,
-    FeedbackStatus,
-    LearningLedger,
-    Prediction,
-    PredictionOutcome,
-    StrategyPerformance,
+    FeedbackAssessment, FeedbackStatus, LearningLedger, Prediction,
+    PredictionOutcome, StrategyPerformance,
 )
+from .induction import ConceptInductionEngine, InductionObservation, RelationProposal
 
 __all__ = [
-    "FeedbackAssessment", "FeedbackStatus", "LearningLedger",
-    "Prediction", "PredictionOutcome", "StrategyPerformance",
+    "ConceptInductionEngine", "FeedbackAssessment", "FeedbackStatus",
+    "InductionObservation", "LearningLedger", "Prediction", "PredictionOutcome",
+    "RelationProposal", "StrategyPerformance",
 ]
