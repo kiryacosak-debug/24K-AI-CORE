@@ -20,8 +20,9 @@ def ingest_verified_plan_experience(
     context: PrincipalContext, input_ids: Tensor, example: CognitiveTrainingExample,
     occurred_at: datetime, experience_store: CognitiveExperienceStore | None = None,
     attention_mask: Tensor | None = None, visual_inputs: Any = None,
-    images: Tensor | None = None,
+    images: Tensor | None = None, video_clips: Tensor | None = None,
     visual_asset_refs: dict[str, str] | None = None,
+    video_asset_refs: dict[str, str] | None = None,
     salience: float = 0.8, confidence: float = 1.0, support_count: int = 1,
 ):
     """Persist verified successes and failures with non-ambiguous value labels."""
@@ -88,10 +89,22 @@ def ingest_verified_plan_experience(
                 or any(not isinstance(value, str) or not value.strip() for value in visual_asset_refs.values())
             ):
                 raise ValueError("visual_asset_refs must contain private face/pose asset IDs")
+        if video_asset_refs is not None:
+            if (
+                not isinstance(video_asset_refs, dict)
+                or not video_asset_refs
+                or any(key not in {"clip_reference_id"} for key in video_asset_refs)
+                or any(not isinstance(value, str) or not value.strip() for value in video_asset_refs.values())
+            ):
+                raise ValueError("video_asset_refs must contain a private clip_reference_id")
         if (visual_inputs is not None or images is not None) and visual_asset_refs is None:
             raise ValueError(
                 "multimodal recovery requires private visual_asset_refs; raw tensors are not persisted"
             )
+        if video_clips is not None and video_asset_refs is None:
+            raise ValueError("video recovery requires a private video_asset_refs identifier; raw clips are not persisted")
+        if video_asset_refs is not None and video_clips is None:
+            raise ValueError("initial video consolidation requires resolved video_clips alongside durable asset IDs")
         if visual_asset_refs is not None and visual_inputs is None and images is None:
             raise ValueError(
                 "initial multimodal consolidation requires resolved visual_inputs alongside durable asset IDs"
@@ -111,6 +124,7 @@ def ingest_verified_plan_experience(
             "support_count": int(support_count),
             "occurred_at": occurred_at.isoformat(),
             "visual_asset_refs": visual_asset_refs,
+            "video_asset_refs": video_asset_refs,
         }
         lifecycle_store.stage(example, context=context, memory_payload=payload)
 
@@ -120,6 +134,7 @@ def ingest_verified_plan_experience(
         rights_verified=True, salience=salience, confidence=confidence,
         support_count=support_count, occurred_at=occurred_at,
         attention_mask=attention_mask, visual_inputs=visual_inputs, images=images,
+        video_clips=video_clips,
     )
     action = getattr(getattr(memory_result, "action", None), "value",
                      getattr(memory_result, "action", None))

@@ -90,7 +90,7 @@ class PersistentAssociativeMemory:
         salience: float, confidence: float, support_count: int,
         occurred_at: datetime, attention_mask: Tensor | None = None,
         visual_inputs: Any = None, images: Tensor | None = None,
-        protected: bool = False,
+        video_clips: Tensor | None = None, protected: bool = False,
     ) -> ConsolidationResult:
         """Encode an accepted experience with native 24K weights and consolidate it."""
         if rights_verified is not True:
@@ -107,6 +107,7 @@ class PersistentAssociativeMemory:
             model.eval()
             keys, values = encoder(
                 input_ids, attention_mask, visual_inputs, images=images,
+                video_clips=video_clips,
             )
         finally:
             model.train(was_training)
@@ -123,7 +124,8 @@ class PersistentAssociativeMemory:
     def retrieve_for_experience(
         self, model: Any, input_ids: Tensor, *, context: PrincipalContext,
         attention_mask: Tensor | None = None, visual_inputs: Any = None,
-        images: Tensor | None = None, limit: int = 8,
+        images: Tensor | None = None, video_clips: Tensor | None = None,
+        limit: int = 8,
     ) -> NeuralMemoryBatch:
         """Encode current text/visual context and retrieve matching durable memories."""
         encoder = getattr(model, "encode_memory_experience", None)
@@ -134,6 +136,7 @@ class PersistentAssociativeMemory:
             model.eval()
             keys, _ = encoder(
                 input_ids, attention_mask, visual_inputs, images=images,
+                video_clips=video_clips,
             )
         finally:
             model.train(was_training)
