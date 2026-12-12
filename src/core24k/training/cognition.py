@@ -181,7 +181,8 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
         "action_loss": action_loss, "alignment_loss": alignment_loss,
-        "cross_modal_alignment_loss": cross_modal_alignment_loss,\n        "memory_retrieval_loss": memory_retrieval_loss,
+        "cross_modal_alignment_loss": cross_modal_alignment_loss,
+        "memory_retrieval_loss": memory_retrieval_loss,
         "temporal_order_loss": temporal_order_loss,
         "next_state_prediction_loss": next_state_loss,
         "video_difficulty_weight_mean": video_difficulty_weight_mean,
@@ -195,7 +196,8 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
                          action_weight: float = 1.0, alignment_weight: float = 0.0,
                          temporal_order_weight: float = 0.25,
                          next_state_prediction_weight: float = 0.25,
-                         cross_modal_alignment_weight: float = 0.1,\n                         memory_retrieval_weight: float = 0.1) -> dict[str, float]:
+                         cross_modal_alignment_weight: float = 0.1,
+                         memory_retrieval_weight: float = 0.1) -> dict[str, float]:
     if max_grad_norm <= 0:
         raise ValueError("max_grad_norm must be positive")
     model.train()
