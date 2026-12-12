@@ -128,6 +128,32 @@ class CognitiveCycle:
             prediction_id=prediction_id, example=example,
         )
 
+    def ingest_verified_plan_feedback(self, observation: PlanObservation, corpus: Any, example: Any):
+        """Bridge a canonical observed plan result into rights-checked training data.
+
+        The action/value labels and training text remain caller-supplied; this
+        method only admits them after the observer reconciles the exact trace
+        with its recorded plan and the shared ledger verifies its provenance.
+        """
+        from core24k.data.cognitive_experiences import (
+            CognitiveExperienceCorpus, CognitiveTrainingExample,
+        )
+        from core24k.training.feedback_ingestion import ingest_verified_feedback
+
+        if not isinstance(corpus, CognitiveExperienceCorpus):
+            raise TypeError("corpus must be a CognitiveExperienceCorpus")
+        if not isinstance(example, CognitiveTrainingExample):
+            raise TypeError("example must be a CognitiveTrainingExample")
+        assessment = self.observer.validate_observation(observation)
+        if assessment.prediction.prediction_id != observation.prediction_id:
+            raise PermissionError("observation does not resolve to its canonical prediction")
+        if assessment.outcome is None or assessment.outcome.outcome_id != observation.outcome_id:
+            raise PermissionError("observation does not resolve to its canonical outcome")
+        return ingest_verified_feedback(
+            self.learning_ledger, corpus,
+            prediction_id=observation.prediction_id, example=example,
+        )
+
     def analyze_causal_history(
         self, *, context: Any, model_id: str, benchmark_sha256: str,
     ):
