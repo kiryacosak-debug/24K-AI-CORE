@@ -11,6 +11,7 @@ from core24k.models.cognitive_core import NativeCognitiveCore
 from core24k.profiles.access import ProfilePrincipal
 from core24k.training.controlled_learning import ControlledLearningResult
 from core24k.training.learning_history import InMemoryLearningCycleLedger
+from core24k.training.causal_memory import InMemoryCausalLearningMemory
 
 
 def make_context():
@@ -211,3 +212,33 @@ def test_persistent_cycle_trains_new_examples_with_bounded_deterministic_replay(
     assert second.longitudinal_comparison is not None
     assert second.longitudinal_comparison.comparable is True
     assert second.longitudinal_comparison.status == "stable"
+
+
+
+def test_persistent_cycle_records_intervention_and_returns_prior_precedents(tmp_path, monkeypatch):
+    store = SQLiteCognitiveExperienceStore(tmp_path / "causal.sqlite3")
+    add_experience(store)
+    learning = ControlledLearningResult(
+        splits={"train": 1, "validation": 1, "test": 1},
+        tokenizer_vocab_size=259, training_history=(),
+        promotion=make_promotion(False),
+    )
+    monkeypatch.setattr(persistent_cycle, "learn_and_promote",
+                        lambda *args, **kwargs: learning)
+    memory = InMemoryCausalLearningMemory()
+    result = persistent_cycle.run_persistent_learning_cycle(
+        make_model(), store, context=make_context(),
+        ontology=ActionOntology("actions", ("observe",)),
+        device=torch.device("cpu"), model_id="core", version="causal-v1",
+        checkpoint_store=object(), version_registry=object(),
+        cycle_ledger=InMemoryLearningCycleLedger(), causal_memory=memory,
+    )
+    assert result.prior_intervention_precedent.matching_cycles == 0
+    matches = memory.similar(
+        context=make_context(), model_id="core",
+        benchmark_sha256=result.cycle_record.benchmark_sha256,
+        intervention_sha256=next(iter(memory._records.values())).intervention_sha256,
+    )
+    assert len(matches) == 1
+    assert matches[0].cycle_id == result.cycle_record.cycle_id
+    assert matches[0].outcome == "uncompared"

@@ -5,7 +5,7 @@ Activation remains a separate compare-and-swap operation after review.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import hashlib
 from typing import Any
 
@@ -33,6 +33,10 @@ from .longitudinal import LongitudinalComparison, compare_benchmark_metrics
 from .regression_diagnostics import (
     RegressionDiagnosis, RegressionDiagnosticInput, diagnose_regression,
 )
+from .causal_memory import (
+    CausalLearningMemory, InterventionPrecedent, intervention_fingerprint,
+    make_intervention_record, summarize_precedents,
+)
 
 
 @dataclass(frozen=True)
@@ -46,6 +50,7 @@ class PersistentLearningCycleResult:
     replay_examples: int = 0
     longitudinal_comparison: LongitudinalComparison | None = None
     regression_diagnosis: RegressionDiagnosis | None = None
+    prior_intervention_precedent: InterventionPrecedent | None = None
 
 
 def run_persistent_learning_cycle(
@@ -62,6 +67,7 @@ def run_persistent_learning_cycle(
     cycle_ledger: LearningCycleLedger,
     config: ControlledLearningConfig = ControlledLearningConfig(),
     promotion_policy: PromotionPolicy = PromotionPolicy(),
+    causal_memory: CausalLearningMemory | None = None,
 ) -> PersistentLearningCycleResult:
     """Train only from ready tenant experiences and register only gated candidates.
 
@@ -80,6 +86,11 @@ def run_persistent_learning_cycle(
         raise ValueError("ontology must match the native model action space")
     if not callable(getattr(cycle_ledger, "append", None)) or not callable(getattr(cycle_ledger, "list", None)):
         raise TypeError("cycle_ledger must expose append(record, context=...) and list(context=...)")
+    if causal_memory is not None and (
+        not callable(getattr(causal_memory, "append", None))
+        or not callable(getattr(causal_memory, "similar", None))
+    ):
+        raise TypeError("causal_memory must expose append(record, context=...) and similar(...)")
 
     corpus = experience_store.load(context=context)
     corpus_examples = len(corpus.examples())
@@ -90,6 +101,15 @@ def run_persistent_learning_cycle(
     split = corpus.split(seed=config.split_seed)
     benchmark_sha256 = examples_fingerprint(split["test"])
     history = cycle_ledger.list(context=context, model_id=model_id)
+    intervention_parameters = asdict(config)
+    intervention_sha256 = intervention_fingerprint(intervention_parameters)
+    prior_intervention_precedent = None
+    if causal_memory is not None:
+        prior_records = causal_memory.similar(
+            context=context, model_id=model_id, benchmark_sha256=benchmark_sha256,
+            intervention_sha256=intervention_sha256,
+        )
+        prior_intervention_precedent = summarize_precedents(prior_records)
     if history and history[-1].dataset_sha256 == dataset_sha256:
         return PersistentLearningCycleResult(
             corpus_examples=corpus_examples,
@@ -190,6 +210,24 @@ def run_persistent_learning_cycle(
                     replay_examples_by_action=replay_examples_by_action,
                     **loss_deltas,
                 ))
+    if causal_memory is not None:
+        outcome = (
+            "uncompared" if comparison is None else
+            comparison.status if comparison.comparable else "incomparable"
+        )
+        causal_memory.append(make_intervention_record(
+            context=context, model_id=model_id, cycle_id=record.cycle_id,
+            benchmark_sha256=benchmark_sha256,
+            intervention_parameters=intervention_parameters,
+            baseline_sha256=learning.promotion.baseline_sha256,
+            candidate_sha256=learning.promotion.candidate_sha256,
+            outcome=outcome,
+            action_accuracy_delta=(comparison.action_accuracy_delta if comparison and comparison.comparable else None),
+            value_mae_delta=(comparison.value_mae_delta if comparison and comparison.comparable else None),
+            value_rmse_delta=(comparison.value_rmse_delta if comparison and comparison.comparable else None),
+            action_deltas=(dict(comparison.per_action_accuracy_deltas) if comparison and comparison.comparable else {}),
+            new_examples=incremental_new_examples, replay_examples=replay_examples,
+        ), context=context)
     return PersistentLearningCycleResult(
         corpus_examples=corpus_examples,
         learning=learning,
@@ -199,4 +237,5 @@ def run_persistent_learning_cycle(
         replay_examples=replay_examples,
         longitudinal_comparison=comparison,
         regression_diagnosis=diagnosis,
+        prior_intervention_precedent=prior_intervention_precedent,
     )
