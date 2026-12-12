@@ -4,67 +4,15 @@ Broker messages are signed wake-up signals, never trusted job payloads. The
 signature binds the message ID, tenant, event type and aggregate ID.
 """
 from __future__ import annotations
-import hashlib
-import hmac
-import json
 import re
 from dataclasses import dataclass
 from typing import Callable, Protocol
 from core24k.auth.session import PrincipalContext
 from core24k.jobs.worker import GenerationWorker, WorkerOutcome
-
-
-class MessageDeduplicator(Protocol):
-    def seen_or_record(self, message_id: str, *, now: float) -> bool:
-        """Atomically return True if already recorded, otherwise record and return False."""
-        ...
-
-
-class DispatchMessageVerifier(Protocol):
-    def verify(
-        self, *, message_id: str, tenant_id: str, event_type: str,
-        aggregate_id: str, signature: str,
-    ) -> bool:
-        """Verify an authenticated broker envelope."""
-        ...
-
-
-class HMACDispatchMessageVerifier:
-    """HMAC-SHA256 envelope signer/verifier using a deployment-held secret."""
-
-    def __init__(self, secret: bytes) -> None:
-        if not isinstance(secret, bytes) or len(secret) < 32:
-            raise ValueError("dispatch signing secret must contain at least 32 bytes")
-        self._secret = secret
-
-    @staticmethod
-    def _payload(*, message_id: str, tenant_id: str, event_type: str, aggregate_id: str) -> bytes:
-        return json.dumps(
-            [message_id, tenant_id, event_type, aggregate_id],
-            ensure_ascii=False, separators=(",", ":"),
-        ).encode("utf-8")
-
-    def sign(self, *, message_id: str, tenant_id: str, event_type: str, aggregate_id: str) -> str:
-        return hmac.new(
-            self._secret,
-            self._payload(
-                message_id=message_id, tenant_id=tenant_id,
-                event_type=event_type, aggregate_id=aggregate_id,
-            ),
-            hashlib.sha256,
-        ).hexdigest()
-
-    def verify(
-        self, *, message_id: str, tenant_id: str, event_type: str,
-        aggregate_id: str, signature: str,
-    ) -> bool:
-        if not isinstance(signature, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", signature):
-            return False
-        expected = self.sign(
-            message_id=message_id, tenant_id=tenant_id,
-            event_type=event_type, aggregate_id=aggregate_id,
-        )
-        return hmac.compare_digest(expected, signature.lower())
+from core24k.dispatch.signing import (
+    DispatchMessageVerifier,
+    HMACDispatchMessageSigner as HMACDispatchMessageVerifier,
+)
 
 
 @dataclass(frozen=True)

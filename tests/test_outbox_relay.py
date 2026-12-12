@@ -2,6 +2,7 @@ import pytest
 from core24k.auth.session import PrincipalContext, TenantScope
 from core24k.profiles.access import ProfilePrincipal
 from core24k.outbox.relay import InMemoryOutboxRepository, OutboxEvent, OutboxRelay, retry_delay_seconds
+from core24k.dispatch.signing import HMACDispatchMessageSigner
 
 def ctx(subject="tenant-a"):
     return PrincipalContext(ProfilePrincipal(subject), TenantScope(subject), "issuer", "audience", 2_000_000_000)
@@ -23,16 +24,24 @@ def test_relay_publishes_and_marks_event():
     repo = InMemoryOutboxRepository()
     repo.add(event())
     publisher = Publisher()
-    relay = OutboxRelay(repo, publisher)
+    signer = HMACDispatchMessageSigner(b"x" * 32)
+    relay = OutboxRelay(repo, publisher, signer)
     assert relay.run_once(ctx(), "relay-1", now=2) == "published"
     assert len(publisher.messages) == 1
     assert publisher.messages[0].message_id == "event-1"
+    assert signer.verify(
+        message_id=publisher.messages[0].message_id,
+        tenant_id=publisher.messages[0].tenant_id,
+        event_type=publisher.messages[0].event_type,
+        aggregate_id=publisher.messages[0].aggregate_id,
+        signature=publisher.messages[0].signature,
+    )
     assert relay.run_once(ctx(), "relay-1", now=3) is None
 
 def test_publish_failure_schedules_retry_without_leaking_error():
     repo = InMemoryOutboxRepository()
     repo.add(event())
-    relay = OutboxRelay(repo, Publisher(fail=True))
+    relay = OutboxRelay(repo, Publisher(fail=True), HMACDispatchMessageSigner(b"x" * 32))
     assert relay.run_once(ctx(), "relay-1", now=2) == "retry_scheduled"
     claimed = repo.claim_next(ctx(), "relay-2", now=2.5, lease_seconds=20)
     assert claimed is None

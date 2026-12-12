@@ -6,6 +6,7 @@ from threading import RLock
 from typing import Any, Mapping, Protocol
 from uuid import uuid4
 from core24k.auth.session import PrincipalContext
+from core24k.dispatch.signing import DispatchMessageSigner
 @dataclass(frozen=True)
 class OutboxEvent:
     outbox_id:str; tenant_id:str; aggregate_type:str; aggregate_id:str; event_type:str
@@ -14,7 +15,8 @@ class OutboxEvent:
     lease_expires_at:float|None=None; last_error_code:str|None=None
 @dataclass(frozen=True)
 class PublishedMessage:
-    message_id:str; tenant_id:str; event_type:str; aggregate_id:str; payload:Mapping[str,Any]
+    message_id:str; tenant_id:str; event_type:str; aggregate_id:str
+    payload:Mapping[str,Any]; signature:str
 class OutboxRepository(Protocol):
     def claim_next(self,context:PrincipalContext,worker_id:str,now:float,lease_seconds:int)->OutboxEvent|None: ...
     def mark_published(self,event_id:str,lease_token:str,context:PrincipalContext,now:float)->OutboxEvent: ...
@@ -61,13 +63,25 @@ class InMemoryOutboxRepository:
         with self._lock:
             e=self._leased(event_id,lease_token,context,now); v=replace(e,available_at=now+delay,lease_owner=None,lease_token=None,lease_expires_at=None,last_error_code=error_code); self._events[event_id]=v; return v
 class OutboxRelay:
-    def __init__(self,repository:OutboxRepository,publisher:MessagePublisher,*,lease_seconds:int=30)->None:
+    def __init__(
+        self, repository:OutboxRepository, publisher:MessagePublisher,
+        message_signer:DispatchMessageSigner, *, lease_seconds:int=30,
+    )->None:
         if not 1<=lease_seconds<=3600: raise ValueError("invalid lease")
-        self.repository,self.publisher,self.lease_seconds=repository,publisher,lease_seconds
+        if not callable(getattr(message_signer,"sign",None)):
+            raise TypeError("outbox relay requires a dispatch message signer")
+        self.repository,self.publisher,self.message_signer,self.lease_seconds=repository,publisher,message_signer,lease_seconds
     def run_once(self,context:PrincipalContext,worker_id:str,*,now:float)->str|None:
         e=self.repository.claim_next(context,worker_id,now,self.lease_seconds)
         if e is None:return None
-        msg=PublishedMessage(e.outbox_id,e.tenant_id,e.event_type,e.aggregate_id,_safe_payload(e.payload))
+        signature=self.message_signer.sign(
+            message_id=e.outbox_id, tenant_id=e.tenant_id,
+            event_type=e.event_type, aggregate_id=e.aggregate_id,
+        )
+        msg=PublishedMessage(
+            e.outbox_id,e.tenant_id,e.event_type,e.aggregate_id,
+            _safe_payload(e.payload),signature,
+        )
         try:self.publisher.publish(msg)
         except Exception:
             self.repository.retry(e.outbox_id,e.lease_token or "",context,now,retry_delay_seconds(e.attempt_count),"publisher_error"); return "retry_scheduled"
