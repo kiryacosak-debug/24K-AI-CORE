@@ -16,8 +16,7 @@ CREATE TABLE IF NOT EXISTS core_cognitive_model_versions (
     created_by TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     approved BOOLEAN NOT NULL DEFAULT TRUE CHECK (approved = TRUE),
-    PRIMARY KEY (tenant_id, model_id, version),
-    CHECK (tenant_id = created_by)
+    PRIMARY KEY (tenant_id, model_id, version)
 );
 
 CREATE TABLE IF NOT EXISTS core_cognitive_model_active (
@@ -29,8 +28,7 @@ CREATE TABLE IF NOT EXISTS core_cognitive_model_active (
     PRIMARY KEY (tenant_id, model_id),
     FOREIGN KEY (tenant_id, model_id, active_version)
         REFERENCES core_cognitive_model_versions(tenant_id, model_id, version)
-        ON DELETE RESTRICT,
-    CHECK (tenant_id = updated_by)
+        ON DELETE RESTRICT
 );
 
 CREATE TABLE IF NOT EXISTS core_cognitive_model_activation_events (
@@ -45,8 +43,7 @@ CREATE TABLE IF NOT EXISTS core_cognitive_model_activation_events (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     FOREIGN KEY (tenant_id, model_id, active_version)
         REFERENCES core_cognitive_model_versions(tenant_id, model_id, version)
-        ON DELETE RESTRICT,
-    CHECK (tenant_id = actor_subject)
+        ON DELETE RESTRICT
 );
 
 CREATE INDEX IF NOT EXISTS core_cognitive_model_versions_idx
@@ -93,9 +90,6 @@ CREATE POLICY core_cognitive_model_activation_events_select ON core_cognitive_mo
     FOR SELECT USING (tenant_id = current_setting('app.tenant_id', true));
 DROP POLICY IF EXISTS core_cognitive_model_activation_events_insert ON core_cognitive_model_activation_events;
 CREATE POLICY core_cognitive_model_activation_events_insert ON core_cognitive_model_activation_events
-    FOR INSERT WITH CHECK (
-        tenant_id = current_setting('app.tenant_id', true)
-        AND actor_subject = current_setting('app.tenant_id', true)
-    );
+    FOR INSERT WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
 
 COMMIT;
