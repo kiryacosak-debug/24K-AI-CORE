@@ -146,3 +146,34 @@ def test_unobserved_outcomes_do_not_train_state_value_baseline():
     }
     metrics = cognitive_training_loss(model, batch, action_outcome_baseline_weight=0.8)
     assert metrics["action_outcome_baseline_loss"].item() == 0.0
+
+
+def test_action_outcome_uncertainty_is_learned_from_observed_residuals():
+    model = _model()
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 7, 2], [1, 3, 5, 2]]),
+        "action_targets": torch.tensor([1, 3]),
+        "action_outcome_value_targets": torch.tensor([0.95, -0.85]),
+        "action_outcome_value_mask": torch.tensor([True, True]),
+    }
+    output = model(batch["input_ids"])
+    assert output.predicted_action_uncertainties is not None
+    assert output.predicted_action_uncertainties.shape == (2, 5)
+    assert torch.all(output.predicted_action_uncertainties > 0)
+    metrics = cognitive_training_loss(model, batch, action_outcome_uncertainty_weight=0.8)
+    assert torch.isfinite(metrics["action_outcome_uncertainty_loss"])
+    metrics["loss"].backward()
+    gradients = [p.grad for p in model.action_outcome_uncertainty_head.parameters() if p.grad is not None]
+    assert gradients and any(torch.count_nonzero(g).item() for g in gradients)
+
+
+def test_unobserved_outcomes_do_not_train_uncertainty_estimator():
+    model = _model()
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 7, 2], [1, 3, 5, 2]]),
+        "action_targets": torch.tensor([1, 3]),
+        "action_outcome_value_targets": torch.tensor([0.95, -0.85]),
+        "action_outcome_value_mask": torch.tensor([False, False]),
+    }
+    metrics = cognitive_training_loss(model, batch, action_outcome_uncertainty_weight=0.8)
+    assert metrics["action_outcome_uncertainty_loss"].item() == 0.0

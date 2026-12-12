@@ -30,6 +30,7 @@ class CognitiveTrainingConfig:
     action_outcome_value_weight: float = 0.1
     action_outcome_policy_weight: float = 0.1
     action_outcome_baseline_weight: float = 0.1
+    action_outcome_uncertainty_weight: float = 0.1
     seed: int = 24
 
     def validate(self) -> None:
@@ -44,7 +45,7 @@ class CognitiveTrainingConfig:
             self.semantic_relation_weight, self.semantic_event_transition_weight,
             self.semantic_memory_retrieval_weight, self.action_outcome_prediction_weight,
             self.action_outcome_value_weight, self.action_outcome_policy_weight,
-            self.action_outcome_baseline_weight,
+            self.action_outcome_baseline_weight, self.action_outcome_uncertainty_weight,
         ) < 0:
             raise ValueError("auxiliary loss weights must be non-negative")
         if self.next_state_prediction_weight > 2.0:
@@ -95,25 +96,26 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
               "action_outcome_value_loss": 0.0,
               "action_outcome_policy_loss": 0.0,
               "action_outcome_baseline_loss": 0.0,
+              "action_outcome_uncertainty_loss": 0.0,
               "action_outcome_advantage_mean": 0.0}
     count = 0
     for batch in batches:
         metrics = train_cognitive_step(
             model, _move_batch(batch, device), optimizer,
             max_grad_norm=config.max_grad_norm, language_weight=config.language_weight,
-            value_weight=config.value_weight,
-            action_weight=config.action_weight, alignment_weight=config.alignment_weight,
+            value_weight=config.value_weight, action_weight=config.action_weight,
+            alignment_weight=config.alignment_weight,
             next_state_prediction_weight=config.next_state_prediction_weight,
             cross_modal_alignment_weight=config.cross_modal_alignment_weight,
             memory_retrieval_weight=config.memory_retrieval_weight,
             semantic_relation_weight=config.semantic_relation_weight,
             semantic_event_transition_weight=config.semantic_event_transition_weight,
-                semantic_memory_retrieval_weight=config.semantic_memory_retrieval_weight,
-                action_outcome_prediction_weight=config.action_outcome_prediction_weight,
-                action_outcome_value_weight=config.action_outcome_value_weight,
-                action_outcome_policy_weight=config.action_outcome_policy_weight,
+            semantic_memory_retrieval_weight=config.semantic_memory_retrieval_weight,
+            action_outcome_prediction_weight=config.action_outcome_prediction_weight,
+            action_outcome_value_weight=config.action_outcome_value_weight,
+            action_outcome_policy_weight=config.action_outcome_policy_weight,
             action_outcome_baseline_weight=config.action_outcome_baseline_weight,
-                action_outcome_baseline_weight=config.action_outcome_baseline_weight,
+            action_outcome_uncertainty_weight=config.action_outcome_uncertainty_weight,
         )
         for name in totals:
             totals[name] += metrics[name]
@@ -142,7 +144,8 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
               "action_outcome_prediction_loss": 0.0,
               "action_outcome_value_loss": 0.0,
               "action_outcome_policy_loss": 0.0,
-              "action_outcome_baseline_loss": 0.0}
+              "action_outcome_baseline_loss": 0.0,
+              "action_outcome_uncertainty_loss": 0.0}
     count = 0
     try:
         for batch in batches:
@@ -160,6 +163,8 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
                 action_outcome_prediction_weight=config.action_outcome_prediction_weight,
                 action_outcome_value_weight=config.action_outcome_value_weight,
                 action_outcome_policy_weight=config.action_outcome_policy_weight,
+                action_outcome_baseline_weight=config.action_outcome_baseline_weight,
+                action_outcome_uncertainty_weight=config.action_outcome_uncertainty_weight,
             )
             for name in totals:
                 totals[name] += float(metrics[name])

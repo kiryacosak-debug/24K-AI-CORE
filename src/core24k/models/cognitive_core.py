@@ -26,6 +26,7 @@ class CognitiveOutput:
     decision_context_attention: Tensor | None = None
     predicted_action_outcomes: Tensor | None = None
     predicted_action_values: Tensor | None = None
+    predicted_action_uncertainties: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -81,7 +82,7 @@ class NeuralAssociativeReader(nn.Module):
 class NativeCognitiveCore(nn.Module):
     """Causal sequence model with language, value, action, visual and memory paths."""
     architecture_id = "24k-native-cognitive-transformer"
-    architecture_revision = "9"
+    architecture_revision = "10"
 
     def __init__(
         self, *, vocab_size: int, width: int = 256, depth: int = 6,
@@ -173,6 +174,9 @@ class NativeCognitiveCore(nn.Module):
         )
         # Estimate the utility of each imagined next state and feed it back into policy logits.
         self.action_outcome_value_head = nn.Sequential(
+            nn.Linear(width, width // 2 or 1), nn.GELU(), nn.Linear(width // 2 or 1, 1),
+        )
+        self.action_outcome_uncertainty_head = nn.Sequential(
             nn.Linear(width, width // 2 or 1), nn.GELU(), nn.Linear(width // 2 or 1, 1),
         )
         self.action_outcome_policy_gate = nn.Parameter(torch.tensor(-2.0))
@@ -478,12 +482,16 @@ class NativeCognitiveCore(nn.Module):
             torch.cat((repeated_state, action_tokens), dim=-1)
         )
         predicted_action_values = self.action_outcome_value_head(predicted_action_outcomes).squeeze(-1)
-        action_logits = self.action_head(pooled) + torch.sigmoid(self.action_outcome_policy_gate) * predicted_action_values
+        predicted_action_uncertainties = F.softplus(
+            self.action_outcome_uncertainty_head(predicted_action_outcomes).squeeze(-1)
+        ).clamp(min=1e-3, max=2.0)
+        conservative_action_values = predicted_action_values - 0.1 * predicted_action_uncertainties
+        action_logits = self.action_head(pooled) + torch.sigmoid(self.action_outcome_policy_gate) * conservative_action_values
         return CognitiveOutput(
             token_logits, self.value_head(pooled).squeeze(-1),
             action_logits, alignment_logits, memory_attention,
             video_frame_embeddings, predicted_video_next_states,
             image_video_alignment_logits, graph_output.node_embeddings if graph_output is not None else None,
             semantic_memory_attention, decision_context_attention,
-            predicted_action_outcomes, predicted_action_values,
+            predicted_action_outcomes, predicted_action_values, predicted_action_uncertainties,
         )
