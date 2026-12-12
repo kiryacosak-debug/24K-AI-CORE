@@ -182,6 +182,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         + temporal_order_weight * temporal_order_loss
         + next_state_prediction_weight * next_state_loss
         + cross_modal_alignment_weight * cross_modal_alignment_loss
+        + memory_retrieval_weight * memory_retrieval_loss
     )
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
