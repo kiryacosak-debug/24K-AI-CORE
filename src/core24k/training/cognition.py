@@ -130,9 +130,11 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
                             semantic_event_transition_weight: float = 0.2,
                             semantic_memory_retrieval_weight: float = 0.1,
                             action_outcome_prediction_weight: float = 0.1,
-                            action_outcome_value_weight: float = 0.1) -> dict[str, Tensor]:
+                            action_outcome_value_weight: float = 0.1,
+                            action_outcome_policy_weight: float = 0.1) -> dict[str, Tensor]:
     if min(language_weight, value_weight, action_weight, alignment_weight, temporal_order_weight, next_state_prediction_weight, cross_modal_alignment_weight, memory_retrieval_weight, semantic_relation_weight, semantic_event_transition_weight, semantic_memory_retrieval_weight,
-            action_outcome_prediction_weight, action_outcome_value_weight) < 0:
+            action_outcome_prediction_weight, action_outcome_value_weight,
+            action_outcome_policy_weight) < 0:
         raise ValueError("loss weights must be non-negative")
     input_ids = batch["input_ids"]
     attention_mask = batch.get("attention_mask")
@@ -223,6 +225,20 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
             action_outcome_value_loss = F.smooth_l1_loss(
                 selected_values[outcome_mask], observed_value_targets[outcome_mask].detach(),
             )
+    action_outcome_policy_loss = language_loss.new_zeros(())
+    if observed_value_targets is not None and action_targets is not None and bool(outcome_mask.any()):
+        if action_targets.shape != (input_ids.shape[0],):
+            raise ValueError("action_targets must have shape [batch]")
+        if bool(((action_targets < 0) | (action_targets >= output.action_logits.shape[1])).any()):
+            raise ValueError("action_targets contain an unknown action")
+        selected_log_probs = F.log_softmax(output.action_logits, dim=-1).gather(
+            1, action_targets.unsqueeze(1),
+        ).squeeze(1)
+        # Positive outcomes reinforce the selected action; negative outcomes suppress it.
+        action_outcome_policy_loss = -(
+            observed_value_targets.detach()[outcome_mask]
+            * selected_log_probs[outcome_mask]
+        ).mean()
     if output.alignment_logits is None:
         if alignment_weight > 0:
             raise ValueError("alignment loss requires paired visual inputs")
@@ -364,6 +380,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         + semantic_memory_retrieval_weight * semantic_memory_retrieval_loss
         + action_outcome_prediction_weight * action_outcome_loss
         + action_outcome_value_weight * action_outcome_value_loss
+        + action_outcome_policy_weight * action_outcome_policy_loss
     )
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
@@ -375,6 +392,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         "semantic_memory_retrieval_loss": semantic_memory_retrieval_loss,
         "action_outcome_prediction_loss": action_outcome_loss,
         "action_outcome_value_loss": action_outcome_value_loss,
+        "action_outcome_policy_loss": action_outcome_policy_loss,
         "temporal_order_loss": temporal_order_loss,
         "next_state_prediction_loss": next_state_loss,
         "video_difficulty_weight_mean": video_difficulty_weight_mean,
@@ -394,7 +412,8 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
                          semantic_event_transition_weight: float = 0.2,
                          semantic_memory_retrieval_weight: float = 0.1,
                          action_outcome_prediction_weight: float = 0.1,
-                         action_outcome_value_weight: float = 0.1) -> dict[str, float]:
+                         action_outcome_value_weight: float = 0.1,
+                            action_outcome_policy_weight: float = 0.1) -> dict[str, float]:
     if max_grad_norm <= 0:
         raise ValueError("max_grad_norm must be positive")
     model.train()
@@ -412,6 +431,7 @@ def train_cognitive_step(model: NativeCognitiveCore, batch: Mapping[str, Tensor]
         semantic_memory_retrieval_weight=semantic_memory_retrieval_weight,
         action_outcome_prediction_weight=action_outcome_prediction_weight,
         action_outcome_value_weight=action_outcome_value_weight,
+        action_outcome_policy_weight=action_outcome_policy_weight,
     )
     metrics["loss"].backward()
     nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
