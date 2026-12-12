@@ -51,7 +51,7 @@ class PrivateImageVisualReferenceResolver:
             raise ValueError("pose keypoints must have shape [1,K,3]")
 
     def resolve_visual_inputs(self, request: Any) -> dict[str, Any]:
-        if request.reference_ids:
+        if request.reference_ids and not (request.face_reference_id or request.pose_reference_id):
             raise ValueError("generic reference_ids are not identity or pose conditioning")
         visual_inputs: dict[str, Any] = {}
         if request.face_reference_id:

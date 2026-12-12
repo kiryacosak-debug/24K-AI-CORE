@@ -68,7 +68,7 @@ class FlowDiTImageEngine:
         if request.negative_prompt.strip():
             raise ValueError("native FlowDiT pipeline does not implement negative-prompt conditioning")
         kwargs: dict[str, Any] = {}
-        has_visual_refs = bool(request.reference_ids or request.pose_reference_id or request.face_reference_id)
+        has_typed_visual_refs = bool(request.pose_reference_id or request.face_reference_id)
         if request.task is TaskType.IMAGE_EDIT:
             if not request.reference_ids:
                 raise ValueError("image-edit requires at least one authorized source reference")
@@ -80,7 +80,14 @@ class FlowDiTImageEngine:
             if "source_images" not in resolved or "edit_mask" not in resolved:
                 raise ValueError("edit resolver must provide source_images and edit_mask")
             kwargs.update(resolved)
-        elif has_visual_refs:
+            if has_typed_visual_refs:
+                if self.visual_reference_resolver is None:
+                    raise ValueError("image references require an authorized visual reference resolver")
+                visual = dict(self.visual_reference_resolver.resolve_visual_inputs(request))
+                if not visual or set(visual) - self._ALLOWED_VISUAL_INPUTS:
+                    raise ValueError("visual reference resolver returned invalid inputs")
+                kwargs.update(visual)
+        elif request.reference_ids or has_typed_visual_refs:
             if self.visual_reference_resolver is None:
                 raise ValueError("image references require an authorized visual reference resolver")
             visual = dict(self.visual_reference_resolver.resolve_visual_inputs(request))

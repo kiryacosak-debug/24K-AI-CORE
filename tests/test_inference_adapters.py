@@ -206,3 +206,23 @@ def test_generic_image_reference_fails_closed_without_resolver():
     request=GenerationRequest(TaskType.TEXT_TO_IMAGE,"portrait",reference_ids=("asset_ref123",))
     with pytest.raises(ValueError,match="visual reference resolver"):
         engine.generate(request)
+
+
+def test_image_edit_combines_private_source_mask_with_face_and_pose_conditioning():
+    pipeline = Pipeline()
+    visual = VisualResolver()
+    engine = FlowDiTImageEngine(
+        info((TaskType.IMAGE_EDIT,)), pipeline, Sink(),
+        edit_resolver=Resolver(), visual_reference_resolver=visual,
+    )
+    request = GenerationRequest(
+        TaskType.IMAGE_EDIT, "change background",
+        reference_ids=("source_asset123", "mask_asset123"),
+        face_reference_id="face_ref123", pose_reference_id="pose_ref123",
+    )
+    engine.generate(request)
+    kwargs = pipeline.calls[0][1]
+    assert kwargs["source_images"] == "source"
+    assert kwargs["edit_mask"] == "mask"
+    assert kwargs["visual_inputs"] == {"pose": "pose_tensor", "identity": "face_tensor"}
+    assert visual.requests == [request]
