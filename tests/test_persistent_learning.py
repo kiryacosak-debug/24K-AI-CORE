@@ -159,7 +159,7 @@ def test_verified_feedback_orchestrator_persists_then_trains_incremental_candida
     specs = tuple(
         FeedbackTrainingSpec(
             prediction_id=f"orch-p{index}", example_id=f"orch-e{index}",
-            group_id=f"orch-g{index}", experience_text=f"Unique orchestrated experience {index}.",
+            group_id=f"feedback-g{index}", experience_text=f"Unique orchestrated experience {index}.",
             license_id="license:owned", rights_verified=True,
         ) for index in range(10)
     )

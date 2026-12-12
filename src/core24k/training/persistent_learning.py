@@ -448,9 +448,6 @@ def train_from_verified_feedback(*, ledger, feedback_records, **training_argumen
         raise ValueError("the feedback batch contains no newly admitted train-split examples")
 
     # append_corpus is transactional for both SQLite and PostgreSQL stores.
-    new_corpus = CognitiveExperienceCorpus()
-    for item in new_examples:
-        new_corpus.add(item)
-    store.append_corpus(new_corpus, context=context)
+    persist_verified_feedback_examples(ledger, store, context, specs)
     training_arguments["training_example_ids"] = new_train_ids
     return train_from_persistent_experiences(**training_arguments)
