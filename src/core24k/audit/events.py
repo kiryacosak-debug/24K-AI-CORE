@@ -29,7 +29,7 @@ _ALLOWED_METADATA = frozenset({
     "status",
     "reason_code",
     "model_id",
-    "parent_event_id",
+    "parent_event_id",\n    "asset_id",
 })
 
 

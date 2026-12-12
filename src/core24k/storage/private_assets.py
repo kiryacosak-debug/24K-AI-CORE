@@ -13,7 +13,7 @@ from threading import RLock
 from typing import Protocol
 from uuid import uuid4
 
-from core24k.auth.session import PrincipalContext, require_same_tenant
+from core24k.audit.events import AuditEventDraft, AuditRepository\nfrom core24k.auth.session import PrincipalContext, require_same_tenant
 from core24k.profiles.access import ProfileAccessError, can_update_profile
 from core24k.profiles.store import ProfileRepository
 from core24k.storage.image_validation import ImageSanitizer, ImageValidationError
@@ -130,7 +130,7 @@ class PrivateAssetService:
         self._profiles = profiles
         self._objects = objects
         self._metadata = metadata
-        self._image_sanitizer = image_sanitizer or ImageSanitizer(max_bytes=self.MAX_BYTES)
+        self._image_sanitizer = image_sanitizer or ImageSanitizer(max_bytes=self.MAX_BYTES)\n        self._audit = audit_repository
 
     def upload(
         self,

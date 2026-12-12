@@ -3,7 +3,7 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from core24k.auth.session import PrincipalContext, TenantScope
+from core24k.audit.events import InMemoryAuditRepository\nfrom core24k.auth.session import PrincipalContext, TenantScope
 from core24k.profiles.access import ProfilePrincipal, ProfileRecord, ProfileVisibility
 from core24k.profiles.store import InMemoryProfileRepository
 from core24k.storage.private_assets import (
@@ -179,3 +179,46 @@ def test_upload_compensates_if_metadata_write_fails():
     with pytest.raises(RuntimeError):
         svc.upload(profile_id="profile", asset_kind=AssetKind.OTHER, content=PNG, context=owner)
     assert objects.objects == {}
+
+
+
+def test_upload_and_delete_write_profile_asset_audit_history():
+    audit = InMemoryAuditRepository()
+    svc, profiles, _, _ = service(audit)
+    owner = context("owner")
+    profiles.create(ProfileRecord("profile", "owner", ProfileVisibility.PRIVATE), owner)
+    record = svc.upload(
+        profile_id="profile",
+        asset_kind=AssetKind.FACE_REFERENCE,
+        content=PNG,
+        context=owner,
+    )
+    svc.delete(record.asset_id, owner)
+    events = audit.list_for_resource("profile_assets", "profile", owner)
+    assert [event.action for event in events] == [
+        "asset.uploaded",
+        "asset.delete_requested",
+        "asset.deleted",
+    ]
+    assert [event.resource_version for event in events] == [1, 2, 3]
+    assert audit.verify_chain(owner)
+
+
+def test_upload_is_compensated_when_audit_persistence_fails():
+    class BrokenAudit:
+        def append(self, draft, context):
+            raise RuntimeError("audit database unavailable")
+
+    svc, profiles, objects, metadata = service(BrokenAudit())
+    owner = context("owner")
+    profiles.create(ProfileRecord("profile", "owner", ProfileVisibility.PRIVATE), owner)
+    with pytest.raises(RuntimeError):
+        svc.upload(
+            profile_id="profile",
+            asset_kind=AssetKind.FACE_REFERENCE,
+            content=PNG,
+            context=owner,
+        )
+    assert objects.objects == {}
+    with pytest.raises(KeyError):
+        metadata.get("missing", owner)
