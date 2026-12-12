@@ -53,6 +53,29 @@ def add_experience(store):
     ), context=make_context())
 
 
+def test_component_aware_replay_priorities_normalize_task_scales_and_bound_scores():
+    priorities = persistent_cycle._component_aware_replay_priorities(
+        {"easy": 0.5, "hard-language": 1.0, "hard-video": 1.0},
+        {
+            "easy": {"language": 1.0, "video_transition": 0.01},
+            "hard-language": {"language": 4.0, "video_transition": 0.01},
+            "hard-video": {"language": 1.0, "video_transition": 0.08},
+        },
+        task_emphasis={"language": 1.2, "video_transition": 1.0},
+    )
+    assert priorities["hard-language"] > priorities["easy"]
+    assert priorities["hard-video"] > priorities["easy"]
+    assert all(0.25 <= score <= 4.0 for score in priorities.values())
+
+
+def test_component_aware_replay_priorities_reject_invalid_task_emphasis():
+    with pytest.raises(ValueError, match="unknown replay task"):
+        persistent_cycle._component_aware_replay_priorities(
+            {"example": 1.0}, {"example": {"language": 1.0}},
+            task_emphasis={"unknown": 1.0},
+        )
+
+
 def test_persistent_cycle_fails_closed_without_ready_experiences(tmp_path, monkeypatch):
     store = SQLiteCognitiveExperienceStore(tmp_path / "empty.sqlite3")
     called = []

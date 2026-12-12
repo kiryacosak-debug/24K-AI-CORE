@@ -42,6 +42,67 @@ class PersistentLearningCycleResult:
     decision_guidance: LearningDecisionGuidance | None = None
 
 
+def _component_aware_replay_priorities(
+    difficulty: Mapping[str, float],
+    components: Mapping[str, Mapping[str, float]],
+    *,
+    task_emphasis: Mapping[str, float] | None = None,
+) -> dict[str, float]:
+    """Blend overall difficulty with robustly normalized task-specific errors.
+
+    Component errors are normalized by their cross-example median so language,
+    action, value and video losses do not compete merely because their units
+    differ. The result is bounded and is consumed only by train-split replay.
+    """
+    if not isinstance(difficulty, Mapping) or not isinstance(components, Mapping):
+        raise TypeError("difficulty and components must be mappings")
+    emphasis = dict(task_emphasis or {})
+    allowed = {"language", "action", "value", "video_transition"}
+    if any(key not in allowed for key in emphasis):
+        raise ValueError("unknown replay task emphasis")
+    clean: dict[str, dict[str, float]] = {}
+    for example_id, values in components.items():
+        if not isinstance(example_id, str) or not example_id or not isinstance(values, Mapping):
+            continue
+        row = {}
+        for task, raw in values.items():
+            if task in allowed and isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                value = float(raw)
+                if torch.isfinite(torch.tensor(value)) and value >= 0:
+                    row[task] = value
+        if row:
+            clean[example_id] = row
+    medians: dict[str, float] = {}
+    for task in allowed:
+        values = sorted(row[task] for row in clean.values() if task in row and row[task] > 0)
+        if values:
+            middle = len(values) // 2
+            medians[task] = values[middle] if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
+    result = {}
+    for example_id, raw_base in difficulty.items():
+        if not isinstance(example_id, str) or not isinstance(raw_base, (int, float)) or isinstance(raw_base, bool):
+            continue
+        base = float(raw_base)
+        if not torch.isfinite(torch.tensor(base)) or base <= 0:
+            continue
+        row = clean.get(example_id, {})
+        task_scores = []
+        for task, value in row.items():
+            scale = medians.get(task, 0.0)
+            if scale <= 1e-12:
+                continue
+            weight = float(emphasis.get(task, 1.0))
+            if not torch.isfinite(torch.tensor(weight)) or weight <= 0:
+                raise ValueError("task emphasis must be finite and positive")
+            task_scores.append((min(4.0, max(0.25, value / scale)), min(2.0, max(0.5, weight))))
+        if task_scores:
+            total_weight = sum(weight for _, weight in task_scores)
+            targeted = sum(score * weight for score, weight in task_scores) / total_weight
+            base = 0.5 * min(4.0, max(0.25, base)) + 0.5 * targeted
+        result[example_id] = min(4.0, max(0.25, base))
+    return result
+
+
 def train_from_persistent_experiences(
     *,
     store: CognitiveExperienceStore,
@@ -136,6 +197,7 @@ def train_from_persistent_experiences(
                 and 0.0 <= float(row["accuracy"]) <= 1.0
             }
             raw_difficulty = latest_metrics.get("per_example_difficulty", {}) if isinstance(latest_metrics, Mapping) else {}
+            raw_components = latest_metrics.get("per_example_error_components", {}) if isinstance(latest_metrics, Mapping) else {}
             if isinstance(raw_difficulty, Mapping):
                 replay_example_priority = {
                     str(example_id): float(score)
@@ -144,6 +206,10 @@ def train_from_persistent_experiences(
                     and not isinstance(score, bool) and torch.isfinite(torch.tensor(float(score)))
                     and float(score) > 0
                 }
+            if isinstance(raw_difficulty, Mapping) and isinstance(raw_components, Mapping):
+                replay_example_priority = _component_aware_replay_priorities(
+                    replay_example_priority or raw_difficulty, raw_components,
+                )
         component_history: list[dict[str, float]] = []
         for record in matching_history:
             metrics = record.candidate_metrics
