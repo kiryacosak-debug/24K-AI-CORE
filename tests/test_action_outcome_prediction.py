@@ -277,3 +277,15 @@ def test_action_utility_alignment_uses_detached_forecast_teacher():
     metrics["action_utility_alignment_loss"].backward()
     assert model.action_head.weight.grad is not None
     assert model.action_outcome_value_head[-1].weight.grad is None
+
+
+def test_core_exposes_uncertainty_aware_decision_abstention():
+    model = _model()
+    output = model(torch.tensor([[1, 4, 7, 2], [1, 3, 5, 2]]))
+    assert output.decision_confidence is not None
+    assert output.decision_defer is not None
+    assert output.decision_confidence.shape == (2,)
+    assert output.decision_defer.shape == (2,)
+    assert torch.all(output.decision_confidence >= 0)
+    assert torch.all(output.decision_confidence <= 1)
+    assert torch.equal(output.decision_defer, output.decision_confidence < 0.2)

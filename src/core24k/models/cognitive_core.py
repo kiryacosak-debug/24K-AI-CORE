@@ -30,6 +30,8 @@ class CognitiveOutput:
     action_risk_aversion: Tensor | None = None
     predicted_action_utilities: Tensor | None = None
     predicted_action_confidences: Tensor | None = None
+    decision_confidence: Tensor | None = None
+    decision_defer: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -500,6 +502,25 @@ class NativeCognitiveCore(nn.Module):
         )
         conservative_action_values = predicted_action_values - risk_aversion.unsqueeze(-1) * predicted_action_uncertainties
         predicted_action_confidences = torch.exp(-predicted_action_uncertainties)
+        # A decision is trusted only when its leading forecast is separated
+        # from alternatives and the forecast itself carries adequate confidence.
+        top_utilities, top_indices = conservative_action_values.topk(
+            k=min(2, conservative_action_values.shape[-1]), dim=-1,
+        )
+        if top_utilities.shape[-1] > 1:
+            selected_uncertainty = predicted_action_uncertainties.gather(
+                1, top_indices,
+            ).sum(dim=-1).clamp_min(1e-3)
+            separation = torch.sigmoid(
+                (top_utilities[:, 0] - top_utilities[:, 1]) / selected_uncertainty
+            )
+        else:
+            separation = torch.ones_like(top_utilities[:, 0])
+        leading_confidence = predicted_action_confidences.gather(
+            1, top_indices[:, :1],
+        ).squeeze(1)
+        decision_confidence = (separation * leading_confidence).clamp(0.0, 1.0)
+        decision_defer = decision_confidence < 0.2
         action_logits = self.action_head(pooled) + torch.sigmoid(self.action_outcome_policy_gate) * conservative_action_values
         return CognitiveOutput(
             token_logits, self.value_head(pooled).squeeze(-1),
@@ -509,4 +530,5 @@ class NativeCognitiveCore(nn.Module):
             semantic_memory_attention, decision_context_attention,
             predicted_action_outcomes, predicted_action_values, predicted_action_uncertainties,
             risk_aversion, conservative_action_values, predicted_action_confidences,
+            decision_confidence, decision_defer,
         )
