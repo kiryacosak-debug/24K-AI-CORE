@@ -95,6 +95,11 @@ def _validate_draft(draft: AuditEventDraft, context: PrincipalContext) -> None:
         or any(ch not in "0123456789abcdef" for ch in digest.lower())
     ):
         raise ValueError("content_sha256 must be a 64-character hexadecimal digest")
+    for key, value in draft.metadata.items():
+        if value is not None and not isinstance(value, (str, int, bool)):
+            raise ValueError(f"audit metadata field {key!r} must be a scalar")
+        if isinstance(value, str) and len(value) > 256:
+            raise ValueError(f"audit metadata field {key!r} is too long")
     size = draft.metadata.get("byte_size")
     if size is not None and (not isinstance(size, int) or size < 0):
         raise ValueError("byte_size must be a non-negative integer")

@@ -12,7 +12,7 @@ from core24k.audit.events import (
     _seal,
     _validate_draft,
 )
-from core24k.auth.session import PrincipalContext, require_same_tenant
+from core24k.auth.session import PrincipalContext
 
 ConnectionFactory = Callable[[], ContextManager[Any]]
 
@@ -66,22 +66,27 @@ class PostgresAuditRepository:
                         VALUES (%s, %s, %s, 1, gen_random_uuid(), NULL)
                         ON CONFLICT (tenant_id, resource_type, resource_id)
                         DO NOTHING
+                        RETURNING version
                         """,
                         (draft.tenant_id, draft.resource_type, draft.resource_id),
                     )
-                    cursor.execute(
-                        """
-                        SELECT version
-                        FROM core_resource_versions
-                        WHERE tenant_id = %s AND resource_type = %s AND resource_id = %s
-                        FOR UPDATE
-                        """,
-                        (draft.tenant_id, draft.resource_type, draft.resource_id),
-                    )
-                    version_row = cursor.fetchone()
-                    if version_row is None:
-                        raise AuditLogError("resource version row is unavailable")
-                    version = int(version_row[0]) + 1
+                    inserted_version = cursor.fetchone()
+                    if inserted_version is not None:
+                        version = int(inserted_version[0])
+                    else:
+                        cursor.execute(
+                            """
+                            SELECT version
+                            FROM core_resource_versions
+                            WHERE tenant_id = %s AND resource_type = %s AND resource_id = %s
+                            FOR UPDATE
+                            """,
+                            (draft.tenant_id, draft.resource_type, draft.resource_id),
+                        )
+                        version_row = cursor.fetchone()
+                        if version_row is None:
+                            raise AuditLogError("resource version row is unavailable")
+                        version = int(version_row[0]) + 1
                     event = _seal(
                         draft, version=version, sequence=sequence + 1,
                         previous_hash=previous_hash,

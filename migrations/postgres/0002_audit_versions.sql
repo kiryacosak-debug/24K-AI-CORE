@@ -61,6 +61,7 @@ DROP POLICY IF EXISTS core_audit_events_tenant ON core_audit_events;
 CREATE POLICY core_audit_events_tenant ON core_audit_events
     FOR SELECT
     USING (tenant_id = current_setting('app.tenant_id', true));
+DROP POLICY IF EXISTS core_audit_events_insert_tenant ON core_audit_events;
 CREATE POLICY core_audit_events_insert_tenant ON core_audit_events
     FOR INSERT
     WITH CHECK (
