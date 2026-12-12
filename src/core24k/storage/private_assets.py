@@ -119,13 +119,6 @@ class PrivateAssetService:
 
     MAX_BYTES = 20 * 1024 * 1024
     MAX_SIGNED_URL_SECONDS = 300
-    _SIGNATURES = (
-        (b"\x89PNG\r
-\x1a
-", "image/png"),
-        (b"\xff\xd8\xff", "image/jpeg"),
-    )
-
     def __init__(
         self,
         *,
