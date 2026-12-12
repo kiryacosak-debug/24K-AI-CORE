@@ -88,6 +88,14 @@ class CognitiveCycle:
         self.hypothesis_evaluator = hypothesis_evaluator if hypothesis_evaluator is not None else HypothesisEvaluator()
         self.revisions = revisions if revisions is not None else ReasoningRevisionLedger()
 
+    @classmethod
+    def from_persistent_feedback(cls, store, context, **kwargs):
+        """Restore durable feedback history before constructing the decision planner."""
+        if "learning_ledger" in kwargs:
+            raise ValueError("learning_ledger is loaded from the persistent feedback store")
+        if not callable(getattr(store, "load", None)):
+            raise TypeError("feedback store must provide load(context=...)")
+        return cls(learning_ledger=store.load(context=context), **kwargs)
 
     def assess_learning_history(
         self, ledger: Any, *, context: Any, model_id: str,
@@ -492,13 +500,19 @@ class CognitiveCycle:
         expected_outcome: str, observed_outcome: str, created_at: datetime,
         observed_at: datetime, source: str, verified: bool = False,
         provenance: str | None = None, context_ref: str | None = None,
-        observed_value: float | None = None,
+        observed_value: float | None = None, feedback_store=None, context=None,
     ) -> tuple[Prediction, PredictionOutcome]:
         prediction = Prediction(prediction_id, action_id, expected_outcome, created_at, context_ref)
         outcome = PredictionOutcome(
             outcome_id, prediction_id, observed_outcome, observed_at,
             source, verified, provenance, observed_value,
         )
+        if (feedback_store is None) != (context is None):
+            raise ValueError("feedback_store and authenticated context must be supplied together")
+        if feedback_store is not None:
+            if not callable(getattr(feedback_store, "append_feedback", None)):
+                raise TypeError("feedback_store must provide append_feedback(prediction, outcome, context=...)")
+            feedback_store.append_feedback(prediction, outcome, context=context)
         self.learning_ledger.record_prediction(prediction)
         self.learning_ledger.record_outcome(outcome)
         return prediction, outcome
