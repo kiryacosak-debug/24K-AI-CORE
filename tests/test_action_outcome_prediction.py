@@ -22,11 +22,7 @@ def test_core_predicts_a_distinct_latent_outcome_for_each_candidate_action():
     assert not torch.allclose(output.predicted_action_outcomes[:, 0], output.predicted_action_outcomes[:, 1])
     assert output.predicted_action_values is not None
     assert output.predicted_action_values.shape == (2, 5)
-    expected = model.action_head(model.final_norm(model.layers(
-        model.input_dropout(model.token_embedding(tokens) + model.position_embedding(torch.arange(tokens.shape[1]))[None]),
-        mask=torch.triu(torch.ones(tokens.shape[1], tokens.shape[1], dtype=torch.bool), diagonal=1),
-    )).mean(dim=1)) + torch.sigmoid(model.action_outcome_policy_gate) * output.predicted_action_values
-    assert output.action_logits.shape == expected.shape
+    assert output.action_logits.shape == (2, 5)
 
 
 def test_action_outcome_objective_trains_the_selected_candidate():
@@ -42,3 +38,7 @@ def test_action_outcome_objective_trains_the_selected_candidate():
     gradients = [p.grad for p in model.action_outcome_predictor.parameters() if p.grad is not None]
     assert gradients and all(torch.isfinite(g).all() for g in gradients)
     assert any(torch.count_nonzero(g).item() for g in gradients)
+    assert model.action_outcome_policy_gate.grad is not None
+    assert torch.isfinite(model.action_outcome_policy_gate.grad)
+    value_gradients = [p.grad for p in model.action_outcome_value_head.parameters() if p.grad is not None]
+    assert value_gradients and any(torch.count_nonzero(g).item() for g in value_gradients)
