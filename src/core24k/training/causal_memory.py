@@ -298,6 +298,17 @@ class PostgresCausalLearningMemory:
             with connection.transaction():
                 with connection.cursor() as cursor:
                     cursor.execute("SELECT set_config('app.tenant_id', %s, true)", (context.tenant.tenant_id,))
+                    cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (context.tenant.tenant_id,))
+                    cursor.execute(
+                        """SELECT event_sha256 FROM core_learning_intervention_memory
+                        WHERE tenant_id=%s ORDER BY created_at DESC, event_id DESC LIMIT 1""",
+                        (context.tenant.tenant_id,),
+                    )
+                    latest = cursor.fetchone()
+                    previous = str(latest[0]).strip() if latest else "0" * 64
+                    sealed = replace(record, previous_event_sha256=previous)
+                    sealed = replace(sealed, event_sha256=intervention_event_fingerprint(sealed, previous))
+                    record = sealed
                     cursor.execute(
                         """INSERT INTO core_learning_intervention_memory
                         (event_id, tenant_id, model_id, cycle_id, benchmark_sha256,

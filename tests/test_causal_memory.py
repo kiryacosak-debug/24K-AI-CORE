@@ -165,3 +165,23 @@ def test_controlled_proposal_is_deterministic_and_does_not_infer_across_benchmar
         {"epochs": 3, "learning_rate": 0.001}, records,
     )
     assert proposal.proposed_parameters is None
+
+
+def test_memory_seals_events_into_verifiable_hash_chain():
+    from dataclasses import replace
+    from core24k.training.causal_memory import verify_intervention_history
+    memory = InMemoryCausalLearningMemory()
+    first = record()
+    second = make_intervention_record(
+        context=context(), model_id="native-core", cycle_id="cycle-2",
+        benchmark_sha256="a" * 64, intervention_parameters={"epochs": 4},
+        baseline_sha256="b" * 64, candidate_sha256="c" * 64,
+        outcome="stable", action_accuracy_delta=0.0,
+    )
+    memory.append(first, context=context())
+    memory.append(second, context=context())
+    history = memory.for_benchmark(context=context(), model_id="native-core", benchmark_sha256="a" * 64)
+    assert verify_intervention_history(history) is True
+    assert history[1].previous_event_sha256 == history[0].event_sha256
+    tampered = replace(history[0], outcome="regression")
+    assert verify_intervention_history((tampered, history[1])) is False
