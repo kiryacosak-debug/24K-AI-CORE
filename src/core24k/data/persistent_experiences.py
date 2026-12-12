@@ -324,11 +324,12 @@ class PostgresCognitiveExperienceStore:
     def recover_pending_with_memory(
         self, *, context: PrincipalContext, model, durable_memory,
         resolve_visual_inputs: Callable[[Mapping[str, str]], Mapping[str, Any]] | None = None,
+        resolve_video_clips: Callable[[Mapping[str, str]], Mapping[str, Any]] | None = None,
     ) -> tuple[str, ...]:
         """Replay staged text-only events through native 24K weights, then release for training.
 
-        Raw visual tensors are never serialized. Multimodal replay uses private,
-        tenant-authorized asset IDs and an injected identity/pose resolver.
+        Raw image/video tensors are never serialized. Multimodal replay uses private,
+        tenant-authorized asset IDs and injected visual/video asset resolvers.
         """
         import torch
         from datetime import datetime
@@ -374,6 +375,23 @@ class PostgresCognitiveExperienceStore:
                     if not isinstance(resolved, Mapping) or "visual_inputs" not in resolved:
                         raise TypeError("visual resolver must return a visual_inputs mapping")
                     visual_inputs = resolved["visual_inputs"]
+                video_clips = None
+                video_refs = payload.get("video_asset_refs")
+                if video_refs is not None:
+                    if (
+                        not isinstance(video_refs, dict)
+                        or set(video_refs) != {"clip_reference_id"}
+                        or any(not isinstance(value, str) or not value.strip() for value in video_refs.values())
+                    ):
+                        continue
+                    if resolve_video_clips is None:
+                        continue
+                    resolved_video = resolve_video_clips(video_refs)
+                    if not isinstance(resolved_video, Mapping) or "video_clips" not in resolved_video:
+                        raise TypeError("video resolver must return a video_clips tensor mapping")
+                    video_clips = resolved_video["video_clips"]
+                    if not isinstance(video_clips, torch.Tensor) or video_clips.ndim != 5:
+                        raise TypeError("resolved video_clips must be a [batch, frames, channels, height, width] tensor")
                 accept = getattr(durable_memory, "accept_experience", None)
                 if not callable(accept):
                     raise TypeError("durable_memory must expose accept_experience for replayable events")
@@ -391,6 +409,7 @@ class PostgresCognitiveExperienceStore:
                     salience=float(payload["salience"]), confidence=float(payload["confidence"]),
                     support_count=int(payload["support_count"]), occurred_at=occurred_at,
                     attention_mask=attention_mask, visual_inputs=visual_inputs,
+                    video_clips=video_clips,
                 )
                 action = getattr(getattr(result, "action", None), "value",
                                  getattr(result, "action", None))
