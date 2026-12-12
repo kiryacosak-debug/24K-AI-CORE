@@ -45,12 +45,12 @@ class FakeCursor:
         if "set_config" in normalized:
             self.database.tenant = params[0]
         elif normalized.startswith("INSERT INTO core_cognitive_experiences"):
-            tenant, example_id, group_id, text, digest, action, target, source, license_id, rights, *payload = params
+            tenant, example_id, group_id, text, digest, action, target, outcome, source, license_id, rights, *payload = params
             key = (tenant, example_id)
             if key in self.database.records or (tenant, digest) in self.database.digests:
                 raise ValueError("duplicate key violates unique constraint")
             self.database.records[key] = (
-                example_id, group_id, text, action, target, source, license_id, rights,
+                example_id, group_id, text, action, target, outcome, source, license_id, rights,
             )
             self.database.digests.add((tenant, digest))
             self.database.states[key] = (
