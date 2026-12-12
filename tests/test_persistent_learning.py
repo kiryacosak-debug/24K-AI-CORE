@@ -27,7 +27,7 @@ def make_model():
 
 
 def populate(store, context):
-    for index in range(3):
+    for index in range(100):
         store.append(CognitiveTrainingExample(
             example_id=f"e{index}", group_id=f"g{index}",
             text=f"Unique verified training experience number {index}.",
@@ -54,7 +54,7 @@ def test_non_promoted_candidate_is_not_checkpointed_or_registered(tmp_path, monk
         candidate_version="candidate-1", checkpoint_store=object(),
         version_registry=object(),
     )
-    assert result.experience_count == 3
+    assert result.experience_count == 100
     assert result.registered_version is None
 
 
