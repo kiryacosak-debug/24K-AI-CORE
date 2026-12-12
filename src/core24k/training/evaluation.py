@@ -4,7 +4,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 from typing import Iterable, Mapping
-
 import torch
 from torch import Tensor
 
@@ -23,13 +22,9 @@ class CognitiveEvaluationMetrics:
 
 @torch.inference_mode()
 def evaluate_cognitive_capabilities(
-    model: NativeCognitiveCore,
-    batches: Iterable[Mapping[str, Tensor]],
-    *,
-    ontology: ActionOntology,
-    device: torch.device,
+    model: NativeCognitiveCore, batches: Iterable[Mapping[str, Tensor]], *,
+    ontology: ActionOntology, device: torch.device,
 ) -> CognitiveEvaluationMetrics:
-    """Measure action selection and value prediction on held-out labeled examples."""
     if not isinstance(ontology, ActionOntology):
         raise TypeError("ontology must be an ActionOntology")
     if ontology.size != model.num_actions:
@@ -43,12 +38,19 @@ def evaluate_cognitive_capabilities(
     action_correct = [0] * ontology.size
     try:
         for batch in batches:
-            if "input_ids" not in batch or "action_targets" not in batch or "value_targets" not in batch:
+            if not {"input_ids", "action_targets", "value_targets"}.issubset(batch):
                 raise ValueError("evaluation batch requires input_ids, action_targets, and value_targets")
             input_ids = batch["input_ids"].to(device)
             attention_mask = batch.get("attention_mask")
             if attention_mask is not None:
                 attention_mask = attention_mask.to(device)
+            visual_inputs = {
+                target: batch[key].to(device)
+                for key, target in {
+                    "visual_identity": "identity", "visual_pose": "pose",
+                    "visual_depth": "depth", "visual_edit": "edit",
+                }.items() if key in batch
+            } or None
             action_targets = batch["action_targets"].to(device=device, dtype=torch.long)
             value_targets = batch["value_targets"].to(device=device, dtype=torch.float32)
             if action_targets.ndim != 1 or value_targets.ndim != 1:
@@ -59,7 +61,7 @@ def evaluate_cognitive_capabilities(
                 raise ValueError("value targets must be finite")
             if bool(((action_targets < 0) | (action_targets >= ontology.size)).any()):
                 raise ValueError("action target index is outside the ontology")
-            output = model(input_ids, attention_mask=attention_mask)
+            output = model(input_ids, attention_mask=attention_mask, visual_inputs=visual_inputs)
             predictions = output.action_logits.argmax(dim=-1)
             errors = output.value - value_targets
             examples += int(input_ids.shape[0])
@@ -80,9 +82,6 @@ def evaluate_cognitive_capabilities(
         for index in range(ontology.size) if action_counts[index]
     )
     return CognitiveEvaluationMetrics(
-        examples=examples,
-        action_accuracy=correct / examples,
-        value_mae=absolute_error / examples,
-        value_rmse=math.sqrt(squared_error / examples),
-        per_action_accuracy=per_action,
+        examples, correct / examples, absolute_error / examples,
+        math.sqrt(squared_error / examples), per_action,
     )
