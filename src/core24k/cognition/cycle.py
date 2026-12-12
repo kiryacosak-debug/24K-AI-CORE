@@ -64,19 +64,16 @@ class CognitiveCycle:
         self.revisions = revisions if revisions is not None else ReasoningRevisionLedger()
 
     def consolidate_memory(self, candidate: Any, *, context: Any, now: datetime | None = None):
-        """Persist a policy-approved experience through configured durable memory."""
         if self.associative_memory is None:
             raise RuntimeError("durable associative memory is not configured")
         return self.associative_memory.consolidate(candidate, context=context, now=now)
 
     def retrieve_memory(self, query: Any, *, context: Any, limit: int = 8):
-        """Retrieve tenant-scoped durable memories for a caller-supplied native query vector."""
         if self.associative_memory is None:
             raise RuntimeError("durable associative memory is not configured")
         return self.associative_memory.retrieve(query, context=context, limit=limit)
 
     def accept_experience(self, *, model: Any, context: Any, **experience: Any):
-        """Encode and consolidate an accepted text/multimodal experience natively."""
         if self.associative_memory is None:
             raise RuntimeError("durable associative memory is not configured")
         return self.associative_memory.accept_experience(model=model, context=context, **experience)
@@ -84,7 +81,6 @@ class CognitiveCycle:
     def memory_model_inputs_for_context(self, *, model: Any, context: Any, input_ids: Any,
                                         attention_mask: Any = None, visual_inputs: Any = None,
                                         limit: int = 8):
-        """Encode the current context natively, then retrieve matching tenant memories."""
         if self.associative_memory is None:
             raise RuntimeError("durable associative memory is not configured")
         keys, _ = model.encode_memory_experience(input_ids, attention_mask, visual_inputs)
@@ -93,10 +89,25 @@ class CognitiveCycle:
         return self.associative_memory.model_inputs(keys[0], context=context, limit=limit)
 
     def memory_model_inputs(self, query: Any, *, context: Any, limit: int = 8):
-        """Build memory_keys/values/mask for NativeCognitiveCore.forward."""
         if self.associative_memory is None:
             raise RuntimeError("durable associative memory is not configured")
         return self.associative_memory.model_inputs(query, context=context, limit=limit)
+
+    def learn_from_corpus(self, model: Any, corpus: Any, *, ontology: Any, device: Any,
+                          config: Any = None, promotion_policy: Any = None):
+        """Run rights-aware staged learning and return the gated candidate result."""
+        from core24k.training.controlled_learning import (
+            ControlledLearningConfig, learn_and_promote,
+        )
+        from core24k.training.promotion import PromotionPolicy
+        if config is None:
+            config = ControlledLearningConfig()
+        if promotion_policy is None:
+            promotion_policy = PromotionPolicy()
+        return learn_and_promote(
+            model, corpus, ontology=ontology, device=device,
+            config=config, promotion_policy=promotion_policy,
+        )
 
     def decide(self, candidates: Iterable[DecisionCandidate]) -> DecisionResult:
         return self.decision_engine.decide(candidates, beliefs=self.beliefs)

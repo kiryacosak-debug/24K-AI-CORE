@@ -186,4 +186,8 @@ def fit_cognitive_core(model: NativeCognitiveCore, train_batches: Iterable[Mappi
                 checkpoint_path, model=model, optimizer=optimizer, epoch=epoch + 1,
                 global_step=global_step, config=config, validation_loss=best_validation,
             )
+    # Restore the best validation checkpoint, not merely the final epoch.
+    if not history:
+        raise RuntimeError("training completed without a checkpoint candidate")
+    load_cognitive_checkpoint(checkpoint_path, model=model, optimizer=optimizer)
     return history
