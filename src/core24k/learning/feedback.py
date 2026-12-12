@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
+import math
 
 class FeedbackStatus(str, Enum):
     PENDING="pending"
@@ -45,7 +46,7 @@ class PredictionOutcome:
         if self.observed_value is not None:
             if (isinstance(self.observed_value, bool)
                     or not isinstance(self.observed_value, (int, float))
-                    or not __import__("math").isfinite(float(self.observed_value))
+                    or not math.isfinite(float(self.observed_value))
                     or not -1.0 <= float(self.observed_value) <= 1.0):
                 raise ValueError("observed_value must be finite and in [-1, 1]")
             object.__setattr__(self, "observed_value", float(self.observed_value))
