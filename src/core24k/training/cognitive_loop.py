@@ -22,6 +22,9 @@ class CognitiveTrainingConfig:
     alignment_weight: float = 0.0
     cross_modal_alignment_weight: float = 0.1
     next_state_prediction_weight: float = 0.25
+    memory_retrieval_weight: float = 0.1
+    semantic_relation_weight: float = 0.2
+    semantic_event_transition_weight: float = 0.2
     seed: int = 24
 
     def validate(self) -> None:
@@ -29,7 +32,12 @@ class CognitiveTrainingConfig:
             raise ValueError("epochs must be a positive integer")
         if self.max_grad_norm <= 0:
             raise ValueError("max_grad_norm must be positive")
-        if min(self.language_weight, self.value_weight, self.action_weight, self.alignment_weight, self.cross_modal_alignment_weight, self.next_state_prediction_weight) < 0:
+        if min(
+            self.language_weight, self.value_weight, self.action_weight,
+            self.alignment_weight, self.cross_modal_alignment_weight,
+            self.next_state_prediction_weight, self.memory_retrieval_weight,
+            self.semantic_relation_weight, self.semantic_event_transition_weight,
+        ) < 0:
             raise ValueError("auxiliary loss weights must be non-negative")
         if self.next_state_prediction_weight > 2.0:
             raise ValueError("next_state_prediction_weight must be <= 2.0")
@@ -70,7 +78,10 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
     totals = {"loss": 0.0, "language_loss": 0.0, "value_loss": 0.0,
               "action_loss": 0.0, "alignment_loss": 0.0,
               "cross_modal_alignment_loss": 0.0,
-              "next_state_prediction_loss": 0.0}
+              "next_state_prediction_loss": 0.0,
+              "memory_retrieval_loss": 0.0,
+              "semantic_relation_loss": 0.0,
+              "semantic_event_transition_loss": 0.0}
     count = 0
     for batch in batches:
         metrics = train_cognitive_step(
@@ -80,6 +91,9 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
             action_weight=config.action_weight, alignment_weight=config.alignment_weight,
             next_state_prediction_weight=config.next_state_prediction_weight,
             cross_modal_alignment_weight=config.cross_modal_alignment_weight,
+            memory_retrieval_weight=config.memory_retrieval_weight,
+            semantic_relation_weight=config.semantic_relation_weight,
+            semantic_event_transition_weight=config.semantic_event_transition_weight,
         )
         for name in totals:
             totals[name] += metrics[name]
@@ -99,7 +113,11 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
     model.eval()
     totals = {"loss": 0.0, "language_loss": 0.0, "value_loss": 0.0,
               "action_loss": 0.0, "alignment_loss": 0.0,
-              "cross_modal_alignment_loss": 0.0}
+              "cross_modal_alignment_loss": 0.0,
+              "next_state_prediction_loss": 0.0,
+              "memory_retrieval_loss": 0.0,
+              "semantic_relation_loss": 0.0,
+              "semantic_event_transition_loss": 0.0}
     count = 0
     try:
         for batch in batches:
@@ -110,6 +128,9 @@ def evaluate_cognitive(model: NativeCognitiveCore, batches: Iterable[Mapping[str
                 alignment_weight=config.alignment_weight,
                 next_state_prediction_weight=config.next_state_prediction_weight,
                 cross_modal_alignment_weight=config.cross_modal_alignment_weight,
+                memory_retrieval_weight=config.memory_retrieval_weight,
+                semantic_relation_weight=config.semantic_relation_weight,
+                semantic_event_transition_weight=config.semantic_event_transition_weight,
             )
             for name in totals:
                 totals[name] += float(metrics[name])
