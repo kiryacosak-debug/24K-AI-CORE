@@ -73,11 +73,9 @@ def test_registry_rejects_manifest_claim_not_attested_by_engine(tmp_path):
 def test_registry_rejects_engine_without_capability_report(tmp_path):
     checkpoint=tmp_path/"model.bin"
     checkpoint.write_bytes(b"approved weights")
-    engine=Engine()
-    delattr(engine, "capabilities") if hasattr(engine, "capabilities") else None
     class LegacyEngine:
-        info=engine.info
-        def supports(self,task): return engine.supports(task)
-        def generate(self,request): return engine.generate(request)
+        info=Engine().info
+        def supports(self,task): return task is TaskType.TEXT_TO_IMAGE
+        def generate(self,request): return GenerationResult("r","demo","ok")
     with pytest.raises(TypeError, match="EngineCapabilities"):
         VerifiedModelRegistry().register(manifest(checkpoint),checkpoint,LegacyEngine())

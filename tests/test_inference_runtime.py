@@ -1,6 +1,6 @@
 import hashlib
 import pytest
-from core24k.contracts import ComponentLicense, GenerationRequest, GenerationResult, ModelInfo, Modality, TaskType
+from core24k.contracts import ComponentLicense, EngineCapabilities, GenerationRequest, GenerationResult, ModelInfo, Modality, TaskType
 from core24k.factory.manifest import ModelManifest
 from core24k.inference.runtime import EngineJobBackend, InferenceRuntime
 from core24k.jobs.engine import GenerationJob, JobOperation, JobStatus
@@ -15,8 +15,11 @@ class DemoEngine:
     @property
     def info(self):
         return ModelInfo("demo","1",self.tasks,Modality.IMAGE,LICENSE,LICENSE,enabled=True)
+    @property
+    def capabilities(self):
+        return EngineCapabilities("demo-test-engine",Modality.IMAGE,tuple(self.tasks))
     def supports(self,task):
-        return task in self.tasks
+        return task in self.capabilities.tasks
     def generate(self,request):
         self.calls.append(request)
         return GenerationResult("req-1","demo","succeeded",("asset_12345678",))
