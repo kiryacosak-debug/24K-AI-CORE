@@ -23,7 +23,13 @@ class ImageGenerationResult:
 
 
 class ImageGenerationPipeline:
-    def __init__(self, model: Any, autoencoder: LatentAutoencoder, text_encoder: TextEncoder,\n                 compatibility: PipelineCompatibilitySpec) -> None:
+    def __init__(
+        self,
+        model: Any,
+        autoencoder: LatentAutoencoder,
+        text_encoder: TextEncoder,
+        compatibility: PipelineCompatibilitySpec,
+    ) -> None:
         validate_image_stack(model, autoencoder, text_encoder, compatibility)
         self.compatibility = compatibility
         self.model = model
@@ -61,6 +67,14 @@ class ImageGenerationPipeline:
         parameter = next(self.model.parameters())
         device = parameter.device
         encoding = self.text_encoder.encode(prompts)
+        if (
+            encoding.encoder_id != self.compatibility.text_encoder_id
+            or encoding.revision != self.compatibility.text_encoder_revision
+            or encoding.tokenizer_id != self.compatibility.tokenizer_id
+            or encoding.tokenizer_revision != self.compatibility.tokenizer_revision
+            or encoding.context_dim != self.compatibility.context_dim
+        ):
+            raise ValueError("runtime text encoding identity differs from approved compatibility contract")
         context = encoding.hidden_states.to(device=device, dtype=parameter.dtype)
         mask = encoding.attention_mask.to(device=device)
         prepared_visuals = None
