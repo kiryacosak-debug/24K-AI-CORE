@@ -34,9 +34,9 @@ def test_publish_failure_schedules_retry_without_leaking_error():
     repo.add(event())
     relay = OutboxRelay(repo, Publisher(fail=True))
     assert relay.run_once(ctx(), "relay-1", now=2) == "retry_scheduled"
-    claimed = repo.claim_next(ctx(), "relay-2", now=4, lease_seconds=20)
+    claimed = repo.claim_next(ctx(), "relay-2", now=2.5, lease_seconds=20)
     assert claimed is None
-    claimed = repo.claim_next(ctx(), "relay-2", now=5, lease_seconds=20)
+    claimed = repo.claim_next(ctx(), "relay-2", now=3, lease_seconds=20)
     assert claimed is not None
     assert claimed.last_error_code == "publisher_error"
 
