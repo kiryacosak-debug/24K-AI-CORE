@@ -15,7 +15,9 @@ from uuid import uuid4
 
 from core24k.auth.session import PrincipalContext, require_same_tenant
 from core24k.profiles.access import ProfileAccessError, can_update_profile
-from core24k.profiles.store import ProfileRepository\nfrom core24k.storage.image_validation import ImageSanitizer, ImageValidationError
+from core24k.profiles.store import ProfileRepository
+from core24k.storage.image_validation import ImageSanitizer, ImageValidationError
+from core24k.storage.image_validation import ImageSanitizer, ImageValidationError
 
 
 class AssetStorageError(PermissionError):
@@ -119,7 +121,9 @@ class PrivateAssetService:
     MAX_BYTES = 20 * 1024 * 1024
     MAX_SIGNED_URL_SECONDS = 300
     _SIGNATURES = (
-        (b"\x89PNG\r\n\x1a\n", "image/png"),
+        (b"\x89PNG\r
+\x1a
+", "image/png"),
         (b"\xff\xd8\xff", "image/jpeg"),
     )
 
@@ -129,10 +133,13 @@ class PrivateAssetService:
         profiles: ProfileRepository,
         objects: PrivateObjectStore,
         metadata: AssetMetadataRepository,
+        image_sanitizer: ImageSanitizer | None = None,
     ) -> None:
         self._profiles = profiles
         self._objects = objects
-        self._metadata = metadata\n        self._image_sanitizer = image_sanitizer or ImageSanitizer(max_bytes=self.MAX_BYTES)
+        self._metadata = metadata
+        self._image_sanitizer = image_sanitizer or ImageSanitizer(max_bytes=self.MAX_BYTES)
+        self._image_sanitizer = image_sanitizer or ImageSanitizer(max_bytes=self.MAX_BYTES)
 
     @classmethod
     def _detect_media_type(cls, content: bytes) -> str:
@@ -162,7 +169,12 @@ class PrivateAssetService:
         content: bytes,
         context: PrincipalContext,
     ) -> AssetMetadata:
-        media_type = self._validate_content(content)
+        try:
+            sanitized = self._image_sanitizer.sanitize(content)
+        except ImageValidationError as exc:
+            raise AssetStorageError(str(exc)) from exc
+        content = sanitized.content
+        media_type = sanitized.media_type
         profile = self._profiles.get(profile_id, context)
         if not can_update_profile(profile, context.principal):
             raise ProfileAccessError("only the profile owner may add reference assets")
