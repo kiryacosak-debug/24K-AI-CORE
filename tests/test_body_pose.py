@@ -35,7 +35,7 @@ def test_translation_and_uniform_scale_are_normalized_out():
 def test_pose_change_is_detected():
     changed = pose()
     changed[9] = (.12, .72, .99)
-    report = evaluate_body_pose(pose(), changed)
+    report = evaluate_body_pose(pose(), changed, max_mean_joint_error=0.03)
     assert not report.accepted
     assert "pose geometry deviates from reference" in report.hard_failures
 
