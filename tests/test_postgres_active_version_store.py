@@ -12,9 +12,10 @@ class FakeCursor:
         self.current = None
 
     def execute(self, sql, params=()):
-        self.statements.append((" ".join(sql.split()), params))
-        if self.responses:
-            self.current = self.responses.pop(0)
+        normalized = " ".join(sql.split())
+        self.statements.append((normalized, params))
+        if "RETURNING" in normalized or normalized.startswith("SELECT active_version"):
+            self.current = self.responses.pop(0) if self.responses else None
         else:
             self.current = None
 
@@ -47,7 +48,7 @@ def make_store(responses=()):
 
 
 def test_initial_registration_is_tenant_bound_and_conflict_fails():
-    store, cursor = make_store([( "v1", )])
+    store, cursor = make_store([("v1",)])
     store.register_initial("flow-dit", "v1")
     assert cursor.statements[0][1] == ("tenant-a",)
     assert cursor.statements[1][1] == ("tenant-a", "flow-dit", "v1")
