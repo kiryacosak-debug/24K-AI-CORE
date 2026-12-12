@@ -9,7 +9,7 @@ from __future__ import annotations
 from threading import RLock
 from typing import Protocol
 
-from core24k.auth.session import PrincipalContext, require_same_tenant
+from core24k.auth.session import AuthenticationError, PrincipalContext, require_same_tenant
 from core24k.profiles.access import (
     ProfileAccessError,
     ProfileRecord,
@@ -26,6 +26,13 @@ class ProfileRepository(Protocol):
     def create(self, profile: ProfileRecord, context: PrincipalContext) -> ProfileRecord: ...
     def update(self, profile: ProfileRecord, context: PrincipalContext) -> ProfileRecord: ...
     def delete(self, profile_id: str, context: PrincipalContext) -> None: ...
+
+
+def _require_tenant(resource_tenant_id: str, context: PrincipalContext) -> None:
+    try:
+        require_same_tenant(resource_tenant_id, context)
+    except AuthenticationError as exc:
+        raise ProfileAccessError("profile is private or unavailable") from exc
 
 
 class InMemoryProfileRepository:
@@ -56,7 +63,7 @@ class InMemoryProfileRepository:
                 if stored is None:
                     raise KeyError(profile_id)
                 tenant_id, profile = stored
-                require_same_tenant(tenant_id, context) if profile.visibility is ProfileVisibility.PRIVATE else None
+                _require_tenant(tenant_id, context) if profile.visibility is ProfileVisibility.PRIVATE else None
             if not can_read_profile(profile, context.principal):
                 raise ProfileAccessError("profile is private or unavailable")
             return profile
@@ -78,7 +85,7 @@ class InMemoryProfileRepository:
             if stored is None:
                 raise KeyError(profile.profile_id)
             tenant_id, current = stored
-            require_same_tenant(tenant_id, context)
+            _require_tenant(tenant_id, context)
             if not can_update_profile(current, context.principal):
                 raise ProfileAccessError("profile is not writable by this account")
             if profile.owner_id != current.owner_id:
