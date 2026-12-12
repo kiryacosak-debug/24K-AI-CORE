@@ -23,6 +23,7 @@ class CognitiveOutput:
     image_video_alignment_logits: Tensor | None = None
     semantic_node_embeddings: Tensor | None = None
     semantic_memory_attention: Tensor | None = None
+    decision_context_attention: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -140,6 +141,11 @@ class NativeCognitiveCore(nn.Module):
             embed_dim=width, num_heads=heads, dropout=dropout, batch_first=True,
         )
         self.semantic_memory_norm = nn.LayerNorm(width)
+        # Decision/value prediction explicitly attends to retrieved episodes and graph events.
+        self.decision_context_attention = nn.MultiheadAttention(
+            embed_dim=width, num_heads=heads, dropout=dropout, batch_first=True,
+        )
+        self.decision_context_norm = nn.LayerNorm(width)
         self.semantic_graph_encoder = NativeSemanticGraphEncoder(
             width=width, num_relations=semantic_relation_types, depth=2,
         )
@@ -432,10 +438,30 @@ class NativeCognitiveCore(nn.Module):
             )
         elif memory_mask is not None:
             raise ValueError("memory_mask cannot be supplied without memory keys and values")
+        # A separate decision read prevents episodic context from influencing only
+        # token generation: action selection and value estimation consume it directly.
+        decision_context_parts = []
+        decision_context_masks = []
+        if memory_values is not None:
+            decision_context_parts.append(memory_values)
+            decision_context_masks.append(memory_valid)
+        if graph_output is not None:
+            decision_context_parts.append(graph_output.node_embeddings)
+            decision_context_masks.append(graph_output.node_mask)
+        decision_context_attention = None
+        if decision_context_parts:
+            decision_tokens = torch.cat(decision_context_parts, dim=1)
+            decision_valid = torch.cat(decision_context_masks, dim=1)
+            decision_context, decision_context_attention = self.decision_context_attention(
+                pooled.unsqueeze(1), decision_tokens, decision_tokens,
+                key_padding_mask=~decision_valid, need_weights=True,
+                average_attn_weights=True,
+            )
+            pooled = self.decision_context_norm(pooled + decision_context.squeeze(1))
         return CognitiveOutput(
             token_logits, self.value_head(pooled).squeeze(-1),
             self.action_head(pooled), alignment_logits, memory_attention,
             video_frame_embeddings, predicted_video_next_states,
             image_video_alignment_logits, graph_output.node_embeddings if graph_output is not None else None,
-            semantic_memory_attention,
+            semantic_memory_attention, decision_context_attention,
         )
