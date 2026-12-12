@@ -136,3 +136,29 @@ def test_semantic_graph_rejects_edges_to_padding():
             semantic_relation_ids=torch.tensor([[1]]),
             semantic_node_mask=torch.tensor([[1, 1, 0]], dtype=torch.bool),
         )
+
+
+
+def test_retrieved_episodes_condition_semantic_event_nodes():
+    model = make_model().eval()
+    tokens = torch.tensor([[1, 4, 8, 2]])
+    nodes = torch.randn(1, 3, 32)
+    edges = torch.tensor([[[0, 1], [1, 2]]])
+    relations = torch.tensor([[2, 5]])
+    keys = torch.zeros(1, 2, 32)
+    memory_a = torch.zeros(1, 2, 32)
+    memory_b = torch.ones(1, 2, 32)
+    with torch.no_grad():
+        first = model(
+            tokens, semantic_node_features=nodes,
+            semantic_edge_index=edges, semantic_relation_ids=relations,
+            memory_keys=keys, memory_values=memory_a,
+        )
+        second = model(
+            tokens, semantic_node_features=nodes,
+            semantic_edge_index=edges, semantic_relation_ids=relations,
+            memory_keys=keys, memory_values=memory_b,
+        )
+    assert first.semantic_node_embeddings is not None
+    assert second.semantic_node_embeddings is not None
+    assert not torch.allclose(first.semantic_node_embeddings, second.semantic_node_embeddings)

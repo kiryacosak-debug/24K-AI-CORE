@@ -134,6 +134,11 @@ class NativeCognitiveCore(nn.Module):
             embed_dim=width, num_heads=heads, dropout=dropout, batch_first=True,
         )
         self.memory_context_norm = nn.LayerNorm(width)
+        # Episodic recall also conditions graph events, not only language tokens.
+        self.semantic_memory_attention = nn.MultiheadAttention(
+            embed_dim=width, num_heads=heads, dropout=dropout, batch_first=True,
+        )
+        self.semantic_memory_norm = nn.LayerNorm(width)
         self.semantic_graph_encoder = NativeSemanticGraphEncoder(
             width=width, num_relations=semantic_relation_types, depth=2,
         )
@@ -301,6 +306,7 @@ class NativeCognitiveCore(nn.Module):
         # Keep perception tokens separate from graph and memory context for alignment.
         alignment_prefix_length = sum(tokens.shape[1] for tokens in visual_tokens)
         graph_output = None
+        graph_visual_index = None
         graph_inputs = (
             semantic_node_features, semantic_edge_index, semantic_relation_ids,
         )
@@ -314,6 +320,7 @@ class NativeCognitiveCore(nn.Module):
                 semantic_node_features, semantic_edge_index, semantic_relation_ids,
                 node_mask=semantic_node_mask, edge_mask=semantic_edge_mask,
             )
+            graph_visual_index = len(visual_tokens)
             visual_tokens.append(graph_output.node_embeddings)
             visual_masks.append(graph_output.node_mask)
         elif semantic_node_mask is not None or semantic_edge_mask is not None:
@@ -340,6 +347,20 @@ class NativeCognitiveCore(nn.Module):
                 memory_valid = memory_mask.to(device=input_ids.device, dtype=torch.bool)
                 if not bool(memory_valid.any(dim=1).all()):
                     raise ValueError("each batch item must have at least one valid memory slot")
+            if graph_output is not None:
+                # Retrieve relevant episodes into each graph event before joint reasoning.
+                graph_context, _ = self.semantic_memory_attention(
+                    graph_output.node_embeddings, memory_values, memory_values,
+                    key_padding_mask=~memory_valid, need_weights=False,
+                )
+                conditioned_nodes = self.semantic_memory_norm(
+                    graph_output.node_embeddings + graph_context
+                )
+                conditioned_nodes = conditioned_nodes * graph_output.node_mask.unsqueeze(-1).to(
+                    conditioned_nodes.dtype
+                )
+                graph_output = type(graph_output)(conditioned_nodes, graph_output.node_mask)
+                visual_tokens[graph_visual_index] = conditioned_nodes
             visual_tokens.append(memory_values)
             visual_masks.append(memory_valid)
         elif memory_mask is not None:
