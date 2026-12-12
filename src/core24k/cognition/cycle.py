@@ -9,6 +9,7 @@ from core24k.cognition.beliefs import BeliefLedger, Proposition
 from core24k.cognition.decision import DecisionCandidate, DecisionEngine, DecisionResult
 from core24k.cognition.plan_feedback import PlanExecutionObserver, PlanObservation
 from core24k.cognition.planning import EvidenceGroundedPlanner, GroundedPlan
+from core24k.cognition.projection import proposition_fact
 from core24k.cognition.revision import ReasoningErrorKind, ReasoningRevisionLedger, RevisionProposal
 from core24k.cognition.symbolic import ActionOperator, PlanResult, WorldState
 from core24k.learning.feedback import (
