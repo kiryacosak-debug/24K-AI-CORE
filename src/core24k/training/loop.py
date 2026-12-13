@@ -171,3 +171,70 @@ def load_checkpoint(path: str | Path, *, model: FlowDiT, optimizer: Optimizer,
     if set(ema.shadow) != {key for key, value in parameters.items() if value.requires_grad}:
         raise ValueError("checkpoint EMA parameter set does not match the model")
     return int(payload["step"])
+
+
+def export_verified_checkpoint(
+    checkpoint_path: str | Path,
+    manifest_path: str | Path,
+    *,
+    model: nn.Module,
+    ema: ExponentialMovingAverage,
+    training_steps: int,
+    config: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Export EMA weights in the exact tensor-only format accepted by CORE serving.
+
+    This is deliberately separate from save_checkpoint(): resumable optimizer
+    state is not a serving artifact. The manifest binds architecture, config,
+    completed steps and the SHA-256 digest of the exported tensor file.
+    """
+    import hashlib
+    import json
+
+    if type(training_steps) is not int or training_steps < 1:
+        raise ValueError("training_steps must be a positive integer")
+    architecture_id = getattr(model, "architecture_id", None)
+    architecture_revision = getattr(model, "architecture_revision", None)
+    if not isinstance(architecture_id, str) or not architecture_id:
+        raise ValueError("model must expose architecture_id")
+    if not isinstance(architecture_revision, str) or not architecture_revision:
+        raise ValueError("model must expose architecture_revision")
+    try:
+        normalized_config = json.loads(json.dumps(dict(config), allow_nan=False))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("config must be JSON-serializable finite data") from exc
+    parameters = {name for name, value in model.named_parameters() if value.requires_grad}
+    if set(ema.shadow) != parameters:
+        raise ValueError("EMA parameter set does not match the trainable model")
+    state = {
+        name: tensor.detach().to(device="cpu").contiguous().clone()
+        for name, tensor in ema.shadow.items()
+    }
+    destination = Path(checkpoint_path)
+    manifest_destination = Path(manifest_path)
+    if destination.resolve() == manifest_destination.resolve():
+        raise ValueError("checkpoint and manifest paths must be different")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    manifest_destination.parent.mkdir(parents=True, exist_ok=True)
+    checkpoint_tmp = destination.with_suffix(destination.suffix + ".tmp")
+    manifest_tmp = manifest_destination.with_suffix(manifest_destination.suffix + ".tmp")
+    try:
+        torch.save(state, checkpoint_tmp)
+        digest = hashlib.sha256(checkpoint_tmp.read_bytes()).hexdigest()
+        manifest = {
+            "architecture_id": architecture_id,
+            "architecture_revision": architecture_revision,
+            "training_steps": training_steps,
+            "sha256": digest,
+            "config": normalized_config,
+        }
+        manifest_tmp.write_text(
+            json.dumps(manifest, sort_keys=True, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        os.replace(checkpoint_tmp, destination)
+        os.replace(manifest_tmp, manifest_destination)
+    finally:
+        checkpoint_tmp.unlink(missing_ok=True)
+        manifest_tmp.unlink(missing_ok=True)
+    return manifest
