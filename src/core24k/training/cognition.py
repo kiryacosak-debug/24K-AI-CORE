@@ -316,17 +316,25 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
             F.cross_entropy(output.alignment_logits, labels)
             + F.cross_entropy(output.alignment_logits.transpose(0, 1), labels)
         )
-    cross_modal_alignment_loss = language_loss.new_zeros(())
-    if output.image_video_alignment_logits is not None:
-        logits = output.image_video_alignment_logits
+    cross_modal_terms = []
+    for logits, label in (
+        (output.image_video_alignment_logits, "image/video"),
+        (output.text_video_alignment_logits, "text/video"),
+    ):
+        if logits is None:
+            continue
         if logits.shape[0] != logits.shape[1] or logits.shape[0] != input_ids.shape[0]:
-            raise ValueError("image/video alignment logits must be square and match the batch")
+            raise ValueError(f"{label} alignment logits must be square and match the batch")
         if logits.shape[0] >= 2:
             labels = torch.arange(logits.shape[0], device=logits.device)
-            cross_modal_alignment_loss = 0.5 * (
+            cross_modal_terms.append(0.5 * (
                 F.cross_entropy(logits, labels)
                 + F.cross_entropy(logits.transpose(0, 1), labels)
-            )
+            ))
+    cross_modal_alignment_loss = (
+        torch.stack(cross_modal_terms).mean()
+        if cross_modal_terms else language_loss.new_zeros(())
+    )
     memory_retrieval_loss = language_loss.new_zeros(())
     memory_targets = batch.get("memory_target_indices")
     if memory_targets is not None:

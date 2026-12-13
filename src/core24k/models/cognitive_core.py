@@ -34,6 +34,7 @@ class CognitiveOutput:
     predicted_action_calibration: Tensor | None = None
     decision_confidence: Tensor | None = None
     decision_defer: Tensor | None = None
+    text_video_alignment_logits: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -195,8 +196,11 @@ class NativeCognitiveCore(nn.Module):
             nn.Linear(width, width // 2 or 1), nn.GELU(), nn.Linear(width // 2 or 1, 1),
         )
         self.action_outcome_policy_gate = nn.Parameter(torch.tensor(-2.0))
-        self.visual_alignment_head = nn.Linear(width, width, bias=False)
-        self.text_alignment_head = nn.Linear(width, width, bias=False)
+        # One learned projection defines a shared latent space for text, images and video.
+        # All modalities use the same weights rather than separate, drifting spaces.
+        self.shared_modal_projection = nn.Sequential(
+            nn.Linear(width, width), nn.GELU(), nn.Linear(width, width, bias=False),
+        )
 
 
     @torch.no_grad()
@@ -438,26 +442,39 @@ class NativeCognitiveCore(nn.Module):
         positions = torch.arange(text_length, device=input_ids.device)[None, :]
         last_valid = positions.expand(batch_size, -1).masked_fill(~valid, -1).max(dim=1).values
         pooled = text_hidden[torch.arange(batch_size, device=input_ids.device), last_valid]
+        text_shared_embedding = F.normalize(
+            self.shared_modal_projection(pooled), dim=-1,
+        )
         alignment_logits = None
         if alignment_prefix_length and visual_valid is not None:
             visual_hidden = hidden[:, :alignment_prefix_length, :]
             weights = visual_valid[:, :alignment_prefix_length].to(dtype=visual_hidden.dtype).unsqueeze(-1)
             visual_pooled = (visual_hidden * weights).sum(dim=1) / weights.sum(dim=1).clamp_min(1.0)
-            visual_embedding = F.normalize(self.visual_alignment_head(visual_pooled), dim=-1)
-            text_embedding = F.normalize(self.text_alignment_head(pooled), dim=-1)
-            alignment_logits = (visual_embedding @ text_embedding.transpose(0, 1)) / self.alignment_temperature
+            visual_embedding = F.normalize(
+                self.shared_modal_projection(visual_pooled), dim=-1,
+            )
+            alignment_logits = (
+                visual_embedding @ text_shared_embedding.transpose(0, 1)
+            ) / self.alignment_temperature
 
         image_video_alignment_logits = None
-        if image_tokens_for_alignment is not None and video_frame_embeddings is not None:
-            # Keep modality-specific pooled representations before joint fusion;
-            # paired image/clip examples receive their own symmetric contrastive signal.
-            image_pooled = image_tokens_for_alignment.mean(dim=1)
+        text_video_alignment_logits = None
+        if video_frame_embeddings is not None:
             video_pooled = video_frame_embeddings.mean(dim=1)
-            image_embedding = F.normalize(self.visual_alignment_head(image_pooled), dim=-1)
-            video_embedding = F.normalize(self.visual_alignment_head(video_pooled), dim=-1)
-            image_video_alignment_logits = (
-                image_embedding @ video_embedding.transpose(0, 1)
+            video_embedding = F.normalize(
+                self.shared_modal_projection(video_pooled), dim=-1,
+            )
+            text_video_alignment_logits = (
+                text_shared_embedding @ video_embedding.transpose(0, 1)
             ) / self.alignment_temperature
+            if image_tokens_for_alignment is not None:
+                image_pooled = image_tokens_for_alignment.mean(dim=1)
+                image_embedding = F.normalize(
+                    self.shared_modal_projection(image_pooled), dim=-1,
+                )
+                image_video_alignment_logits = (
+                    image_embedding @ video_embedding.transpose(0, 1)
+                ) / self.alignment_temperature
 
         memory_attention = None
         if (memory_keys is None) != (memory_values is None):
@@ -542,6 +559,7 @@ class NativeCognitiveCore(nn.Module):
             predicted_action_outcomes, predicted_action_values, predicted_action_uncertainties,
             risk_aversion, conservative_action_values, predicted_action_confidences,
             predicted_action_calibration, decision_confidence, decision_defer,
+            text_video_alignment_logits,
         )
 
 
