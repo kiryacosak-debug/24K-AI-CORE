@@ -72,6 +72,33 @@ class CognitiveMemory:
             raise ValueError("context_ref must be non-empty")
         return tuple(sorted(self._verified_episode_ids.get(context_ref.strip(), set())))
 
+    def induce_verified_episode_patterns(
+        self, *, context_ref: str, min_support: int = 3,
+    ) -> tuple[RelationProposal, ...]:
+        """Induce repeatable event patterns from verified episodes in one scope.
+
+        Patterns remain proposals, never facts. Only episodes explicitly
+        verified in this exact context participate.
+        """
+        from core24k.learning.induction import (
+            ConceptInductionEngine, observations_from_episodes,
+        )
+
+        if not isinstance(context_ref, str) or not context_ref.strip():
+            raise ValueError("context_ref must be non-empty")
+        verified_ids = self.verified_episode_ids(context_ref=context_ref)
+        if not verified_ids:
+            return ()
+        scoped_ids = set(verified_ids)
+        scoped_episodes = tuple(
+            item for item in self.episodic.all() if item.event_id in scoped_ids
+        )
+        observations = observations_from_episodes(
+            scoped_episodes, context_ref=context_ref.strip(),
+            verified_event_ids=verified_ids,
+        )
+        return ConceptInductionEngine(min_support=min_support).induce(observations)
+
     def add_concept(self, concept: Concept) -> None:
         self.semantic.add_concept(concept)
 
