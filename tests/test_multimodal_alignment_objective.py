@@ -23,15 +23,16 @@ def batch():
     }
 
 
-def test_paired_contrastive_loss_updates_both_visual_and_text_alignment_heads():
+def test_paired_contrastive_loss_updates_one_shared_multimodal_projection():
     core = model()
     optimizer = torch.optim.AdamW(core.parameters(), lr=1e-3)
-    visual_before = core.visual_alignment_head.weight.detach().clone()
-    text_before = core.text_alignment_head.weight.detach().clone()
+    before = [parameter.detach().clone() for parameter in core.shared_modal_projection.parameters()]
     metrics = train_cognitive_step(core, batch(), optimizer, alignment_weight=0.5)
     assert metrics["alignment_loss"] > 0
-    assert not torch.equal(visual_before, core.visual_alignment_head.weight.detach())
-    assert not torch.equal(text_before, core.text_alignment_head.weight.detach())
+    assert any(
+        not torch.equal(old, new.detach())
+        for old, new in zip(before, core.shared_modal_projection.parameters())
+    )
 
 
 def test_alignment_loss_requires_paired_visual_inputs_and_multiple_examples():
@@ -47,3 +48,33 @@ def test_alignment_loss_requires_paired_visual_inputs_and_multiple_examples():
 def test_alignment_logits_are_batchwise_pair_scores():
     output = model()(batch()["input_ids"], visual_inputs={"image": batch()["visual_image"]})
     assert output.alignment_logits.shape == (2, 2)
+
+
+def test_text_and_video_are_aligned_in_the_same_shared_space():
+    core = model()
+    inputs = batch()
+    inputs["video_clip"] = torch.rand(2, 3, 2, 16, 16)
+    output = core(inputs["input_ids"], video_clips=inputs["video_clip"])
+    assert output.text_video_alignment_logits.shape == (2, 2)
+    optimizer = torch.optim.AdamW(core.parameters(), lr=1e-3)
+    metrics = train_cognitive_step(core, inputs, optimizer)
+    assert metrics["cross_modal_alignment_loss"] > 0
+    assert any(
+        parameter.grad is not None and bool(torch.isfinite(parameter.grad).all())
+        and bool(parameter.grad.abs().sum() > 0)
+        for parameter in core.shared_modal_projection.parameters()
+    )
+
+
+def test_image_video_and_text_video_share_the_same_projection():
+    core = model()
+    inputs = batch()
+    inputs["video_clip"] = torch.rand(2, 3, 2, 16, 16)
+    output = core(
+        inputs["input_ids"],
+        images=inputs["visual_image"],
+        video_clips=inputs["video_clip"],
+    )
+    assert output.alignment_logits.shape == (2, 2)
+    assert output.image_video_alignment_logits.shape == (2, 2)
+    assert output.text_video_alignment_logits.shape == (2, 2)
