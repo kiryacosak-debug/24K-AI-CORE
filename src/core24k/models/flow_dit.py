@@ -6,7 +6,7 @@ on latent tensors and requires a separately selected/licensed text encoder and V
 from __future__ import annotations
 
 import math
-from typing import Mapping, Optional
+from typing import Callable, Mapping, Optional
 
 import torch
 from torch import Tensor, nn
@@ -262,7 +262,8 @@ def sample_flow(model: FlowDiT, *, shape: tuple[int, int, int, int],
                 visual_masks: Optional[Mapping[str, Tensor]] = None,
                 visual_inputs: Optional[Mapping[str, Tensor]] = None,
                 source_latents: Optional[Tensor] = None,
-                latent_edit_mask: Optional[Tensor] = None) -> Tensor:
+                latent_edit_mask: Optional[Tensor] = None,
+                on_step: Optional[Callable[[int, int], None]] = None) -> Tensor:
     """Euler integration from Gaussian noise at t=1 down to data at t=0."""
     if steps < 1:
         raise ValueError("steps must be positive")
@@ -297,4 +298,6 @@ def sample_flow(model: FlowDiT, *, shape: tuple[int, int, int, int],
             next_time = times[index + 1]
             known_region = (1 - next_time) * source_latents + next_time * initial_noise
             sample = latent_edit_mask * sample + (1 - latent_edit_mask) * known_region
+        if on_step is not None:
+            on_step(index + 1, steps)
     return sample

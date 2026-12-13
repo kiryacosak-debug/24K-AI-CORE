@@ -7,7 +7,7 @@ trained weights plus a latent autoencoder/text encoder for useful generation.
 from __future__ import annotations
 
 import math
-from typing import Optional
+from typing import Callable, Optional
 
 import torch
 from torch import Tensor, nn
@@ -221,6 +221,7 @@ def sample_video_flow(
     steps: int, device: torch.device, generator: torch.Generator,
     text_context: Optional[Tensor] = None,
     text_mask: Optional[Tensor] = None,
+    on_step: Optional[Callable[[int, int], None]] = None,
 ) -> Tensor:
     """Deterministic Euler integration from Gaussian latent video noise."""
     if len(shape) != 5 or any(type(value) is not int or value <= 0 for value in shape):
@@ -246,4 +247,6 @@ def sample_video_flow(
             latents, time, text_context=text_context, text_mask=text_mask
         )
         latents = latents + velocity * dt
+        if on_step is not None:
+            on_step(index + 1, steps)
     return latents

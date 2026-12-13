@@ -149,10 +149,16 @@ class NativeImageBackend:
                     float(edit_strength), device=self.device, dtype=source_latents.dtype,
                 )
             with torch.inference_mode():
+                def on_step(_step: int, _total: int) -> None:
+                    if context.cancellation_requested():
+                        raise BackendFailure("cancelled", retryable=False)
+                    context.heartbeat(__import__("time").time())
+
                 latents = sample_flow(
                     self.model, shape=latent_shape, context=text, context_mask=mask,
                     steps=steps, device=self.device, generator=generator,
                     source_latents=source_latents, latent_edit_mask=edit_mask,
+                    on_step=on_step,
                 )
                 image = self.autoencoder.decode(latents).clamp(-1, 1)
             if context.cancellation_requested():
@@ -219,9 +225,15 @@ class NativeVideoBackend:
             shape = (1, self.model.latent_channels, frames,
                      height // scale, width // scale)
             with torch.inference_mode():
+                def on_step(_step: int, _total: int) -> None:
+                    if context.cancellation_requested():
+                        raise BackendFailure("cancelled", retryable=False)
+                    context.heartbeat(__import__("time").time())
+
                 latents = sample_video_flow(
                     self.model, shape=shape, steps=steps, device=self.device,
                     generator=generator, text_context=text, text_mask=mask,
+                    on_step=on_step,
                 )
                 batch = latents.permute(0, 2, 1, 3, 4).reshape(
                     frames, self.model.latent_channels, height // scale, width // scale
