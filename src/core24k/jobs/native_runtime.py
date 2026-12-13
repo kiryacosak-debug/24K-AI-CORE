@@ -19,6 +19,14 @@ from core24k.models.latent_autoencoder import NativeLatentAutoencoder
 from core24k.models.video_flow_dit import VideoFlowDiT
 
 
+def _context_dimension(model: torch.nn.Module, projection_name: str) -> int:
+    projection = getattr(model, projection_name, None)
+    dimension = getattr(projection, "in_features", None)
+    if type(dimension) is not int or dimension < 1:
+        raise TypeError(f"model must expose a valid {projection_name}.in_features")
+    return dimension
+
+
 def create_shared_text_conditioner(
     cognitive_system: Any,
     *,
@@ -59,12 +67,16 @@ def create_native_backends(
     All model instances must already have been loaded from verified checkpoints.
     No untrained adapter projection or remote model fallback is introduced.
     """
-    if image_model.context_dim != video_model.context_dim:
-        raise ValueError("image and video model context dimensions must match")
+    image_context_dim = _context_dimension(image_model, "context_projection")
+    video_context_dim = _context_dimension(video_model, "text_projection")
+    if image_model.latent_channels != video_model.latent_channels:
+        raise ValueError("image and video models must share latent channel count")
+    if image_model.latent_channels != autoencoder.latent_channels:
+        raise ValueError("both generators and autoencoder must share latent channels")
     conditioner = create_shared_text_conditioner(
         cognitive_system,
-        image_context_dim=image_model.context_dim,
-        video_context_dim=video_model.context_dim,
+        image_context_dim=image_context_dim,
+        video_context_dim=video_context_dim,
     )
     image_backend = NativeImageBackend(
         model=image_model,
