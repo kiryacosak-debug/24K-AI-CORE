@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import tempfile
+from hashlib import sha256
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -205,11 +206,7 @@ def _build_verified_semantic_graph(memory, context_ref, tokenizer, relation_capa
         return None
     if not isinstance(context_ref, str) or not context_ref.strip():
         raise ValueError("semantic graph training requires an explicit context_ref")
-    concepts = tuple(memory.semantic.concepts())
-    if not concepts:
-        return None
     relations = memory.semantic.relations(context_ref=context_ref)
-    concept_index = {item.concept_id: index for index, item in enumerate(concepts)}
     accepted = []
     for relation in relations:
         if not relation.polarity or relation.evidence_id is None:
@@ -228,10 +225,25 @@ def _build_verified_semantic_graph(memory, context_ref, tokenizer, relation_capa
         accepted.append(relation)
     if not accepted:
         return None
+    # Keep only endpoints of accepted, same-context relations: unused concepts
+    # from another tenant/context must never enter this training graph.
+    used_ids = sorted({
+        concept_id
+        for relation in accepted
+        for concept_id in (relation.subject_id, relation.object_id)
+    })
+    concepts = tuple(
+        concept for concept_id in used_ids
+        if (concept := memory.semantic.concept(concept_id)) is not None
+    )
+    concept_index = {item.concept_id: index for index, item in enumerate(concepts)}
     predicates = sorted({item.predicate for item in accepted})
-    if len(predicates) > relation_capacity:
-        raise ValueError("verified semantic predicates exceed the model relation vocabulary")
-    predicate_ids = {name: index for index, name in enumerate(predicates)}
+    predicate_ids = {
+        name: int.from_bytes(sha256(name.encode("utf-8")).digest()[:4], "big") % relation_capacity
+        for name in predicates
+    }
+    if len(set(predicate_ids.values())) != len(predicate_ids):
+        raise ValueError("semantic predicate hash collision in native relation vocabulary")
     node_tokens = [tokenizer.encode(item.label)[:64] for item in concepts]
     max_tokens = max(1, max(map(len, node_tokens)))
     padded = torch.full((len(concepts), max_tokens), tokenizer.PAD_ID, dtype=torch.long)
