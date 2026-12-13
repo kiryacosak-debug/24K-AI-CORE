@@ -49,6 +49,11 @@ class WorkerExecutionContext:
         self._lease_seconds = lease_seconds
         self.last_seen_at = job.updated_at
 
+    @property
+    def principal_context(self) -> PrincipalContext:
+        """Authenticated owner context for tenant-scoped backend asset operations."""
+        return self._principal_context
+
     def heartbeat(self, now: float) -> GenerationJob:
         if self._job.lease_token is None:
             raise LeaseLost("job has no active lease token")

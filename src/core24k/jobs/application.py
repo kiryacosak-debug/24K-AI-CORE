@@ -17,6 +17,8 @@ from core24k.jobs.native_runtime import (
     create_native_worker,
 )
 from core24k.jobs.native_backend import PrivateAssetStore
+from core24k.jobs.private_tensor_assets import PrivateTensorAssetStore
+from core24k.storage.private_assets import PrivateAssetService
 
 
 @dataclass(frozen=True)
@@ -66,9 +68,10 @@ def build_native_worker_application(
     if not isinstance(model_bundle, NativeModelBundle):
         raise TypeError("model_bundle must be a verified NativeModelBundle")
 
+    native_assets = PrivateTensorAssetStore(assets) if isinstance(assets, PrivateAssetService) else assets
     image_backend, video_backend = model_bundle.build_backends(
         cognitive_system=cognitive_system,
-        assets=assets,
+        assets=native_assets,
     )
     worker = create_native_worker(
         repository,

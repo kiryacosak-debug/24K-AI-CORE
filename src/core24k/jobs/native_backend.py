@@ -27,9 +27,9 @@ class TextConditioner(Protocol):
 class PrivateAssetStore(Protocol):
     """Private storage boundary; implementations must enforce tenant ownership."""
 
-    def load_image(self, asset_ref: str, *, tenant_id: str) -> Tensor: ...
-    def save_image(self, image: Tensor, *, tenant_id: str) -> str: ...
-    def save_video(self, frames: Tensor, *, fps: int, tenant_id: str) -> str: ...
+    def load_image(self, asset_ref: str, *, context: object) -> Tensor: ...
+    def save_image(self, image: Tensor, *, profile_id: str, context: object) -> str: ...
+    def save_video(self, frames: Tensor, *, fps: int, profile_id: str, context: object) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -126,7 +126,7 @@ class NativeImageBackend:
                 source_ref = payload.get("source_asset_id")
                 if not isinstance(source_ref, str) or not source_ref:
                     raise BackendFailure("source_asset_required", retryable=False)
-                source = self.assets.load_image(source_ref, tenant_id=job.tenant_id)
+                source = self.assets.load_image(source_ref, context=context.principal_context)
                 if source.ndim == 3:
                     source = source.unsqueeze(0)
                 if source.ndim != 4 or source.shape[:2] != (1, 3):
@@ -164,7 +164,12 @@ class NativeImageBackend:
             if context.cancellation_requested():
                 raise BackendFailure("cancelled", retryable=False)
             context.heartbeat(__import__("time").time())
-            return self.assets.save_image(image[0].detach().float().cpu(), tenant_id=job.tenant_id)
+            if job.profile_id is None:
+                raise BackendFailure("profile_required_for_output", retryable=False)
+            return self.assets.save_image(
+                image[0].detach().float().cpu(), profile_id=job.profile_id,
+                context=context.principal_context,
+            )
         except BackendFailure:
             raise
         except Exception as exc:
@@ -242,7 +247,12 @@ class NativeVideoBackend:
             if context.cancellation_requested():
                 raise BackendFailure("cancelled", retryable=False)
             context.heartbeat(__import__("time").time())
-            return self.assets.save_video(decoded.detach().float().cpu(), fps=fps, tenant_id=job.tenant_id)
+            if job.profile_id is None:
+                raise BackendFailure("profile_required_for_output", retryable=False)
+            return self.assets.save_video(
+                decoded.detach().float().cpu(), fps=fps, profile_id=job.profile_id,
+                context=context.principal_context,
+            )
         except BackendFailure:
             raise
         except Exception as exc:
