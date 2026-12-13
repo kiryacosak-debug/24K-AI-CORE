@@ -1,5 +1,6 @@
 """Full-model training utilities for native 24K architectures."""
 
+from .generation_feedback import GenerationFeedbackLoss, train_generation_feedback_step
 from .multimodal_alignment import NativeCrossModalAlignment, MultimodalAlignmentLoss, multimodal_alignment_training_loss, train_multimodal_alignment_step
 from .native_image_generation import NativeImageTrainingResult, native_image_training_loss, train_native_image_step
 from .native_video_generation import NativeVideoTrainingResult, native_video_training_loss, train_native_video_step
@@ -8,6 +9,7 @@ from .text_pretraining import TextPretrainingLoss, causal_text_loss, train_text_
 from .knowledge_integration import KnowledgeIntegrationEngine, KnowledgeIntegrationReport, ValidatedKnowledge
 
 __all__ = [
+    "GenerationFeedbackLoss", "train_generation_feedback_step",
     "NativeCrossModalAlignment", "MultimodalAlignmentLoss", "multimodal_alignment_training_loss", "train_multimodal_alignment_step",
     "NativeImageTrainingResult", "native_image_training_loss", "train_native_image_step",
     "NativeVideoTrainingResult", "native_video_training_loss", "train_native_video_step",
