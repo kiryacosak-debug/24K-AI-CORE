@@ -35,6 +35,9 @@ class CognitiveOutput:
     decision_confidence: Tensor | None = None
     decision_defer: Tensor | None = None
     text_video_alignment_logits: Tensor | None = None
+    semantic_text_logits: Tensor | None = None
+    semantic_image_logits: Tensor | None = None
+    semantic_video_logits: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -445,6 +448,28 @@ class NativeCognitiveCore(nn.Module):
         text_shared_embedding = F.normalize(
             self.shared_modal_projection(pooled), dim=-1,
         )
+        semantic_text_logits = semantic_image_logits = semantic_video_logits = None
+        if graph_output is not None:
+            semantic_nodes = F.normalize(
+                self.shared_modal_projection(graph_output.node_embeddings), dim=-1,
+            )
+            semantic_text_logits = torch.einsum(
+                "bd,bnd->bn", text_shared_embedding, semantic_nodes,
+            ) / self.alignment_temperature
+            if image_tokens_for_alignment is not None:
+                image_shared = F.normalize(
+                    self.shared_modal_projection(image_tokens_for_alignment.mean(dim=1)), dim=-1,
+                )
+                semantic_image_logits = torch.einsum(
+                    "bd,bnd->bn", image_shared, semantic_nodes,
+                ) / self.alignment_temperature
+            if video_frame_embeddings is not None:
+                video_shared = F.normalize(
+                    self.shared_modal_projection(video_frame_embeddings.mean(dim=1)), dim=-1,
+                )
+                semantic_video_logits = torch.einsum(
+                    "bd,bnd->bn", video_shared, semantic_nodes,
+                ) / self.alignment_temperature
         alignment_logits = None
         if alignment_prefix_length and visual_valid is not None:
             visual_hidden = hidden[:, :alignment_prefix_length, :]
@@ -560,6 +585,7 @@ class NativeCognitiveCore(nn.Module):
             risk_aversion, conservative_action_values, predicted_action_confidences,
             predicted_action_calibration, decision_confidence, decision_defer,
             text_video_alignment_logits,
+            semantic_text_logits, semantic_image_logits, semantic_video_logits,
         )
 
 

@@ -335,6 +335,34 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         torch.stack(cross_modal_terms).mean()
         if cross_modal_terms else language_loss.new_zeros(())
     )
+    semantic_grounding_loss = language_loss.new_zeros(())
+    semantic_targets = batch.get("semantic_alignment_targets")
+    if semantic_targets is not None:
+        targets = semantic_targets.to(device=input_ids.device, dtype=torch.float32)
+        logits_by_modality = (
+            output.semantic_text_logits,
+            output.semantic_image_logits,
+            output.semantic_video_logits,
+        )
+        available = [item for item in logits_by_modality if item is not None]
+        if not available:
+            raise ValueError("semantic alignment targets require semantic graph inputs")
+        if any(item.shape != targets.shape for item in available):
+            raise ValueError("semantic alignment targets must match [batch, semantic_nodes]")
+        if not bool(torch.isfinite(targets).all()) or bool(((targets < 0) | (targets > 1)).any()):
+            raise ValueError("semantic alignment targets must be finite values in [0,1]")
+        valid_rows = targets.sum(dim=1) > 0
+        if bool(valid_rows.any()):
+            terms = []
+            for logits in available:
+                terms.append(F.binary_cross_entropy_with_logits(
+                    logits[valid_rows], targets[valid_rows],
+                ))
+            semantic_grounding_loss = torch.stack(terms).mean()
+    elif any(item is not None for item in (
+        output.semantic_text_logits, output.semantic_image_logits, output.semantic_video_logits,
+    )):
+        semantic_grounding_loss = language_loss.new_zeros(())
     memory_retrieval_loss = language_loss.new_zeros(())
     memory_targets = batch.get("memory_target_indices")
     if memory_targets is not None:
@@ -458,6 +486,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         + action_outcome_uncertainty_weight * action_outcome_uncertainty_loss
         + action_utility_alignment_weight * action_utility_alignment_loss
         + action_confidence_calibration_weight * action_confidence_calibration_loss
+        + 0.2 * semantic_grounding_loss
     )
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
@@ -467,6 +496,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         "semantic_relation_loss": semantic_relation_loss,
         "semantic_event_transition_loss": semantic_event_transition_loss_value,
         "semantic_memory_retrieval_loss": semantic_memory_retrieval_loss,
+        "semantic_grounding_loss": semantic_grounding_loss,
         "action_outcome_prediction_loss": action_outcome_loss,
         "action_outcome_value_loss": action_outcome_value_loss,
         "action_outcome_policy_loss": action_outcome_policy_loss,
