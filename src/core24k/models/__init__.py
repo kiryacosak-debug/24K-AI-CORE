@@ -3,6 +3,7 @@
 from .cognitive_core import CognitiveOutput, NativeCognitiveCore
 from .semantic_graph import NativeSemanticGraphEncoder, SemanticGraphOutput
 from .image_generator import NativeImageGenerator
+from .multimodal_system import GenerationUnderstandingOutput, NativeMultimodalSystem
 from .latent_autoencoder import LatentAutoencoderOutput, NativeLatentAutoencoder
 from .text_encoder import NativeTextEncoder, NativeTextOutput
 from .video_encoder import NativeVideoPerception
@@ -15,7 +16,7 @@ NativeVideoFlowDiT = VideoFlowDiT
 
 __all__ = [
     "CognitiveOutput", "NativeCognitiveCore", "NativeSemanticGraphEncoder",
-    "NativeImageGenerator", "LatentAutoencoderOutput", "NativeLatentAutoencoder",
+    "NativeImageGenerator", "GenerationUnderstandingOutput", "NativeMultimodalSystem", "LatentAutoencoderOutput", "NativeLatentAutoencoder",
     "NativeTextEncoder", "NativeTextOutput", "NativeVideoFlowDiT",
     "NativeVideoGenerator", "NativeVideoPerception", "NativeVisionEncoder",
     "SemanticGraphOutput", "VideoFlowDiT", "sample_video_flow",
