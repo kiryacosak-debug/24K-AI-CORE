@@ -192,7 +192,28 @@ def create_app(
         key = request.headers.get("Idempotency-Key", "")
         if not key:
             raise HTTPException(status_code=400, detail="Idempotency-Key header is required")
+        if body.profile_id is not None:
+            if profiles is None:
+                raise HTTPException(status_code=503, detail="profile storage is not configured")
+            try:
+                profiles.get(body.profile_id, context)
+            except (KeyError, PermissionError, ValueError) as exc:
+                raise HTTPException(status_code=404, detail="profile is private or unavailable") from exc
         payload = {**body.parameters, "prompt": body.prompt, "model_id": body.model_id}
+        source_asset_id = payload.get("source_asset_id")
+        if source_asset_id is not None:
+            if body.operation is not JobOperation.EDIT or not isinstance(source_asset_id, str):
+                raise HTTPException(status_code=422, detail="source asset is only valid for Edit")
+            if assets is None or body.profile_id is None:
+                raise HTTPException(status_code=503, detail="private edit asset storage is not configured")
+            try:
+                record, _content = assets.read_private_asset(source_asset_id, context)
+                if record.profile_id != body.profile_id:
+                    raise HTTPException(status_code=404, detail="source asset is private or unavailable")
+            except HTTPException:
+                raise
+            except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
+                raise HTTPException(status_code=404, detail="source asset is private or unavailable") from exc
         try:
             job = jobs.submit(
                 JobRequest(body.operation, payload, key, body.profile_id, body.max_attempts),
