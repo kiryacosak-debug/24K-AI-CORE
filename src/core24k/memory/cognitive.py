@@ -44,6 +44,26 @@ class UnifiedMemoryHit:
 
 
 @dataclass(frozen=True)
+class DecisionForecastRecord:
+    """A stored probability forecast awaiting an independently verified outcome."""
+
+    forecast_id: str
+    context_ref: str
+    candidate_id: str
+    probabilities: tuple[tuple[str, float], ...]
+    observed_outcome: str | None = None
+    brier_score: float | None = None
+
+
+@dataclass(frozen=True)
+class ForecastCalibrationSummary:
+    resolved_count: int
+    pending_count: int
+    mean_brier_score: float | None
+    per_outcome_counts: tuple[tuple[str, int], ...]
+
+
+@dataclass(frozen=True)
 class EpisodeOutcomePrediction:
     """Frequency-based forecast grounded only in verified scoped episodes."""
 
@@ -69,7 +89,7 @@ class CognitiveMemory:
         self.beliefs = beliefs if beliefs is not None else BeliefLedger()
         self.provenance = provenance if provenance is not None else ProvenanceMemory()
         self.error_tracker = error_tracker if error_tracker is not None else RepeatedErrorTracker()
-        self._verified_episode_ids: dict[str, set[str]] = {}
+        self._verified_episode_ids: dict[str, set[str]] = {}\n        self._decision_forecasts: dict[str, DecisionForecastRecord] = {}
 
     def record_episode(self, episode: Episode) -> None:
         self.episodic.add(episode)
@@ -155,6 +175,99 @@ class CognitiveMemory:
             support_count=total,
             confidence=ranked[0][1] if ready and ranked else 0.0,
             evidence_event_ids=tuple(sorted(item.event_id for item in rows)),
+        )
+
+
+    def record_decision_forecast(
+        self, *, forecast_id: str, context_ref: str, candidate_id: str,
+        probabilities: tuple[tuple[str, float], ...],
+    ) -> DecisionForecastRecord:
+        """Persist an auditable decision forecast before its real outcome exists."""
+        for name, value in (
+            ("forecast_id", forecast_id), ("context_ref", context_ref),
+            ("candidate_id", candidate_id),
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be non-empty")
+        if forecast_id.strip() in self._decision_forecasts:
+            raise ValueError("forecast_id already exists")
+        if not isinstance(probabilities, tuple) or not probabilities:
+            raise ValueError("probabilities must be a non-empty tuple")
+        normalized = []
+        seen = set()
+        total = 0.0
+        for outcome, probability in probabilities:
+            if not isinstance(outcome, str) or not outcome.strip():
+                raise ValueError("forecast outcomes must be non-empty strings")
+            if isinstance(probability, bool) or not isinstance(probability, (int, float)):
+                raise ValueError("forecast probabilities must be numeric")
+            value = float(probability)
+            if not 0.0 <= value <= 1.0:
+                raise ValueError("forecast probabilities must be in [0, 1]")
+            label = outcome.strip()
+            if label in seen:
+                raise ValueError("forecast outcomes must be unique")
+            seen.add(label)
+            normalized.append((label, value))
+            total += value
+        if abs(total - 1.0) > 1e-6:
+            raise ValueError("forecast probabilities must sum to 1")
+        record = DecisionForecastRecord(
+            forecast_id.strip(), context_ref.strip(), candidate_id.strip(),
+            tuple(normalized),
+        )
+        self._decision_forecasts[record.forecast_id] = record
+        return record
+
+    def resolve_decision_forecast(
+        self, *, forecast_id: str, context_ref: str, observed_outcome: str,
+    ) -> DecisionForecastRecord:
+        """Score one forecast against a verified outcome; forecasts resolve once."""
+        record = self._decision_forecasts.get(forecast_id)
+        if record is None:
+            raise KeyError(f"unknown forecast_id: {forecast_id}")
+        if record.context_ref != context_ref:
+            raise PermissionError("forecast belongs to a different memory context")
+        if record.observed_outcome is not None:
+            raise ValueError("forecast has already been resolved")
+        if not isinstance(observed_outcome, str) or not observed_outcome.strip():
+            raise ValueError("observed_outcome must be non-empty")
+        labels = {label for label, _ in record.probabilities}
+        if observed_outcome.strip() not in labels:
+            raise ValueError("observed outcome was absent from the forecast distribution")
+        score = sum(
+            (probability - (1.0 if label == observed_outcome.strip() else 0.0)) ** 2
+            for label, probability in record.probabilities
+        )
+        resolved = DecisionForecastRecord(
+            record.forecast_id, record.context_ref, record.candidate_id,
+            record.probabilities, observed_outcome.strip(), score,
+        )
+        self._decision_forecasts[forecast_id] = resolved
+        return resolved
+
+    def forecast_calibration(self, *, context_ref: str) -> ForecastCalibrationSummary:
+        """Summarize verified forecast accuracy without mixing tenant/model scopes."""
+        if not isinstance(context_ref, str) or not context_ref.strip():
+            raise ValueError("context_ref must be non-empty")
+        records = tuple(
+            item for item in self._decision_forecasts.values()
+            if item.context_ref == context_ref.strip()
+        )
+        resolved = tuple(item for item in records if item.brier_score is not None)
+        counts: dict[str, int] = {}
+        for item in resolved:
+            assert item.observed_outcome is not None
+            counts[item.observed_outcome] = counts.get(item.observed_outcome, 0) + 1
+        return ForecastCalibrationSummary(
+            resolved_count=len(resolved),
+            pending_count=len(records) - len(resolved),
+            mean_brier_score=(
+                sum(item.brier_score for item in resolved if item.brier_score is not None)
+                / len(resolved)
+                if resolved else None
+            ),
+            per_outcome_counts=tuple(sorted(counts.items())),
         )
 
     def add_concept(self, concept: Concept) -> None:

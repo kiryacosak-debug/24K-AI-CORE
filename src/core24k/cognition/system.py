@@ -259,15 +259,39 @@ class NativeCognitiveSystem:
         context: PrincipalContext,
         minimum_support: int = 3,
         minimum_margin: float = 0.05,
+        forecast_id: str | None = None,
     ) -> Any:
-        """Choose among actions using only verified outcomes in this tenant/model scope."""
+        """Choose among actions using verified outcomes and optionally retain its forecast."""
         self._authorize(context)
         engine = ExperienceDecisionEngine(
             minimum_support=minimum_support, minimum_margin=minimum_margin,
         )
-        return engine.decide(
+        result = engine.decide(
             candidates,
             memory=self.cycle.memory,
+            context_ref=self._semantic_context_ref(context),
+        )
+        if forecast_id is not None and result.selected_candidate_id is not None:
+            if not isinstance(forecast_id, str) or not forecast_id.strip():
+                raise ValueError("forecast_id must be a non-empty string")
+            selected = next(
+                item for item in result.candidates
+                if item.candidate_id == result.selected_candidate_id
+            )
+            self.cycle.memory.record_decision_forecast(
+                forecast_id=forecast_id,
+                context_ref=self._semantic_context_ref(context),
+                candidate_id=result.selected_candidate_id,
+                probabilities=selected.outcome_probabilities,
+            )
+        return result
+
+    def decision_forecast_calibration(
+        self, *, context: PrincipalContext,
+    ) -> Any:
+        """Read verified forecast calibration for this tenant/model only."""
+        self._authorize(context)
+        return self.cycle.memory.forecast_calibration(
             context_ref=self._semantic_context_ref(context),
         )
 
@@ -283,6 +307,7 @@ class NativeCognitiveSystem:
         source: str,
         provenance: str,
         actors: tuple[str, ...] = (),
+        forecast_id: str | None = None,
     ) -> None:
         """Correct future decisions with an independently verified real outcome."""
         self._authorize(context)
@@ -309,9 +334,14 @@ class NativeCognitiveSystem:
             source=source.strip(),
             provenance=provenance.strip(),
         )
-        self.cycle.memory.record_verified_episode(
-            episode, context_ref=self._semantic_context_ref(context),
-        )
+        scope = self._semantic_context_ref(context)
+        self.cycle.memory.record_verified_episode(episode, context_ref=scope)
+        if forecast_id is not None:
+            self.cycle.memory.resolve_decision_forecast(
+                forecast_id=forecast_id,
+                context_ref=scope,
+                observed_outcome=outcome.strip(),
+            )
 
     def predict_from_verified_experience(
         self, *, context: PrincipalContext, subject: str, event_type: str,
