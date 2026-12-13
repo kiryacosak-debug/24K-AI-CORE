@@ -28,6 +28,21 @@ class CognitiveContext:
     retrieved_memories: tuple[RetrievalHit, ...] = ()
 
 
+
+
+@dataclass(frozen=True)
+class UnifiedMemoryHit:
+    """One ranked memory item with an explicit epistemic status and provenance."""
+
+    kind: str
+    status: str
+    content: str
+    score: float
+    source: str
+    evidence_ids: tuple[str, ...] = ()
+    links: tuple[str, ...] = ()
+
+
 class CognitiveMemory:
     """Coordinate memory stores without silently inferring or promoting knowledge."""
 
@@ -153,53 +168,153 @@ class CognitiveMemory:
         return CognitiveContext(concept, relations, episodes, evidence, memories)
 
 
-    def semantic_context_text(self, query: str, *, context_ref: str,
-                              limit: int = 8) -> str:
-        """Render only query-relevant, evidence-supported semantic facts.
+    def retrieve_unified(
+        self, query: str, *, context_ref: str, tenant_id: str,
+        limit: int = 8,
+    ) -> tuple[UnifiedMemoryHit, ...]:
+        """Retrieve linked semantic, evidence, verified episodic, and sourced records.
 
-        Contested, unsupported, negative, unscoped, and evidence-free edges
-        are deliberately excluded from neural context.
+        This is deterministic lexical retrieval, not a learned embedding index.
+        Evidence status is reported rather than silently promoted to truth.
         """
         if not isinstance(query, str) or not query.strip():
             raise ValueError("query must be non-empty")
         if not isinstance(context_ref, str) or not context_ref.strip():
             raise ValueError("context_ref must be non-empty")
-        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        if not isinstance(tenant_id, str) or not tenant_id.strip():
+            raise ValueError("tenant_id must be non-empty")
+        if type(limit) is not int or limit < 1:
             raise ValueError("limit must be a positive integer")
-        terms = {part.casefold() for part in query.split() if len(part) > 2}
+
+        import re
+        terms = {part.casefold() for part in re.findall(r"[\w'-]+", query) if len(part) > 2}
         if not terms:
-            return ""
+            return ()
         concepts = {item.concept_id: item for item in self.semantic.concepts()}
-        selected: list[str] = []
-        for relation in self.semantic.relations(context_ref=context_ref):
-            if not relation.polarity or relation.evidence_id is None:
-                continue
+        hits: list[UnifiedMemoryHit] = []
+
+        def score(text: str) -> float:
+            words = {part.casefold() for part in re.findall(r"[\w'-]+", text)}
+            return len(terms.intersection(words)) / len(terms)
+
+        scoped_relations = self.semantic.relations(context_ref=context_ref.strip())
+        linked_evidence_ids: set[str] = set()
+        for relation in scoped_relations:
             subject = concepts.get(relation.subject_id)
             object_ = concepts.get(relation.object_id)
             if subject is None or object_ is None:
                 continue
+            rendered = f"{subject.label} {relation.predicate} {object_.label}"
+            relevance = score(rendered)
+            if relevance <= 0:
+                continue
             assessment = self.assess_relation_evidence(relation)
-            if assessment is None or assessment.status is not BeliefStatus.SUPPORTED:
+            status = assessment.status.value if assessment is not None else "unverified"
+            if assessment is not None:
+                proposition = assessment.proposition
+                if (proposition.subject != subject.label
+                        or proposition.attribute != relation.predicate
+                        or proposition.value != object_.label):
+                    status = "evidence_mismatch"
+                linked_evidence_ids.update(
+                    item.evidence_id for item in assessment.supporting_evidence
+                    + assessment.refuting_evidence
+                )
+            statement = rendered if relation.polarity else f"NOT ({rendered})"
+            hits.append(UnifiedMemoryHit(
+                kind="semantic_relation", status=status, content=statement,
+                score=relevance, source=relation.source,
+                evidence_ids=tuple(sorted(
+                    item.evidence_id for item in (
+                        assessment.supporting_evidence + assessment.refuting_evidence
+                        if assessment is not None else ()
+                    )
+                )),
+                links=(relation.subject_id, relation.object_id),
+            ))
+
+        # Include evidence attached to this model's scoped semantic graph,
+        # including opposing evidence that makes a proposition contested.
+        for evidence in self.beliefs.all_evidence():
+            if evidence.evidence_id not in linked_evidence_ids:
                 continue
-            proposition = assessment.proposition
-            if (proposition.subject != subject.label
-                    or proposition.attribute != relation.predicate
-                    or proposition.value != object_.label):
+            proposition = evidence.proposition
+            rendered = f"{proposition.subject} {proposition.attribute} {proposition.value}"
+            relevance = score(rendered)
+            if relevance <= 0:
                 continue
-            searchable = {part.casefold() for part in
-                          f"{subject.label} {relation.predicate} {object_.label}".split()
-                          if len(part) > 2}
-            if not terms.intersection(searchable):
+            assessment = self.beliefs.assess(proposition)
+            hits.append(UnifiedMemoryHit(
+                kind="evidence", status=assessment.status.value,
+                content=rendered, score=relevance,
+                source=evidence.source, evidence_ids=(evidence.evidence_id,),
+                links=(),
+            ))
+
+        # Only episodes explicitly marked verified in this exact model scope
+        # are eligible; ordinary dialogue/observations are not promoted.
+        verified_ids = set(self.verified_episode_ids(context_ref=context_ref.strip()))
+        for episode in self.episodic.all():
+            if episode.event_id not in verified_ids:
                 continue
-            selected.append(
-                f"- {subject.label} {relation.predicate} {object_.label} "
-                f"[source: {relation.source}; evidence: {relation.evidence_id}]"
+            rendered = (
+                f"{episode.event_type} {episode.subject} {' '.join(episode.actors)} "
+                f"{episode.outcome}"
             )
-            if len(selected) >= limit:
-                break
-        if not selected:
+            relevance = score(rendered)
+            if relevance > 0:
+                hits.append(UnifiedMemoryHit(
+                    kind="verified_episode", status="verified_outcome",
+                    content=rendered, score=relevance, source=episode.source,
+                    evidence_ids=(episode.event_id,), links=(),
+                ))
+
+        # Rights-checked source records are useful retrieval candidates, but
+        # rights verification does not prove that their content is true.
+        for item in self.retrieve(query, tenant_id=tenant_id.strip(), limit=limit):
+            hits.append(UnifiedMemoryHit(
+                kind="source_record", status="source_record_unverified_claim",
+                content=item.record.content, score=item.score,
+                source=item.record.source, evidence_ids=(item.record.memory_id,),
+                links=(),
+            ))
+
+        priority = {
+            "supported": 0, "verified_outcome": 1, "contested": 2,
+            "refuted": 3, "unverified": 4, "unknown": 5,
+            "evidence_mismatch": 6, "source_record_unverified_claim": 7,
+        }
+        hits.sort(key=lambda item: (
+            -item.score, priority.get(item.status, 99), item.kind,
+            item.content, item.source,
+        ))
+        return tuple(hits[:limit])
+
+    def semantic_context_text(
+        self, query: str, *, context_ref: str, tenant_id: str | None = None,
+        limit: int = 8,
+    ) -> str:
+        """Render unified retrieved memory with explicit evidence-state labels."""
+        if tenant_id is None:
+            # Backward-compatible semantic-only retrieval; no tenant records
+            # or episodic material are exposed without an explicit tenant.
+            tenant_id = "__semantic_only__"
+        hits = self.retrieve_unified(
+            query, context_ref=context_ref, tenant_id=tenant_id, limit=limit,
+        )
+        if not hits:
             return ""
-        return "Verified semantic memory (scoped evidence; not universal truth):\n" + "\n".join(selected)
+        lines = [
+            f"- [{item.kind}; status={item.status}; source={item.source}; "
+            f"evidence={','.join(item.evidence_ids) or 'none'}] {item.content}"
+            for item in hits
+        ]
+        return (
+            "Unified retrieved memory. Status describes available evidence, "
+            "not certainty; contested, refuted, unverified, and source-only "
+            "items are context candidates, never established facts:\n"
+            + "\n".join(lines)
+        )
 
     def assess_relation_evidence(self, relation: SemanticRelation) -> BeliefAssessment | None:
         if relation.evidence_id is None:
