@@ -115,15 +115,23 @@ class NativeCognitiveWorkspace(nn.Module):
             raise ValueError("workspace expects sequence [batch, tokens, width] and matching mask")
         if not bool(valid_mask.any(dim=1).all()):
             raise ValueError("every workspace sequence must contain a valid token")
-        weights = valid_mask.to(sequence.dtype).unsqueeze(-1)
-        pooled = (sequence * weights).sum(dim=1) / weights.sum(dim=1).clamp_min(1.0)
-        state = self.seed.expand(sequence.shape[0], -1, -1).squeeze(1) + pooled
+        batch_size, sequence_length, width = sequence.shape
+        state = sequence + self.seed.expand(batch_size, sequence_length, width)
+        # Each position gets its own recurrent thought state. The triangular
+        # mask prevents later tokens from leaking into earlier predictions.
+        causal_mask = torch.triu(
+            torch.ones(sequence_length, sequence_length, device=sequence.device, dtype=torch.bool),
+            diagonal=1,
+        )
         for _ in range(self.steps):
             read, _ = self.read(
-                self.norm(state).unsqueeze(1), sequence, sequence,
-                key_padding_mask=~valid_mask, need_weights=False,
+                self.norm(state), sequence, sequence,
+                attn_mask=causal_mask, key_padding_mask=~valid_mask,
+                need_weights=False,
             )
-            state = self.reason(read.squeeze(1), state)
+            state = self.reason(
+                read.reshape(-1, width), state.reshape(-1, width),
+            ).reshape(batch_size, sequence_length, width)
             state = state + self.refine(self.norm(state))
         return self.output_norm(state)
 
@@ -340,11 +348,14 @@ class NativeCognitiveCore(nn.Module):
                                             dtype=torch.bool), diagonal=1)
         hidden = self.final_norm(self.layers(hidden, mask=causal_mask,
                                              src_key_padding_mask=~combined_valid))
-        workspace_state = self.cognitive_workspace(hidden, combined_valid)
+        workspace_sequence = self.cognitive_workspace(hidden, combined_valid)
         text_hidden = hidden[:, prefix_length:, :]
         positions = torch.arange(text_length, device=input_ids.device)[None, :]
         last_valid = positions.expand(batch_size, -1).masked_fill(~valid, -1).max(dim=1).values
         pooled = text_hidden[torch.arange(batch_size, device=input_ids.device), last_valid]
+        workspace_state = workspace_sequence[
+            torch.arange(batch_size, device=input_ids.device), prefix_length + last_valid,
+        ]
         pooled = pooled + workspace_state
         return self.associative_memory.encode_experience(pooled)
 
@@ -514,9 +525,9 @@ class NativeCognitiveCore(nn.Module):
         ))
         # Bidirectional workspace reads the complete multimodal sequence and
         # recurrently integrates evidence before feeding it back to every token.
-        workspace_state = self.cognitive_workspace(hidden, combined_valid)
+        workspace_sequence = self.cognitive_workspace(hidden, combined_valid)
         text_hidden = hidden[:, prefix_length:, :]
-        workspace_tokens = workspace_state.unsqueeze(1).expand(-1, text_length, -1)
+        workspace_tokens = workspace_sequence[:, prefix_length:, :]
         workspace_gate = torch.sigmoid(self.workspace_token_gate(
             torch.cat((text_hidden, workspace_tokens), dim=-1),
         ))
@@ -533,6 +544,9 @@ class NativeCognitiveCore(nn.Module):
         positions = torch.arange(text_length, device=input_ids.device)[None, :]
         last_valid = positions.expand(batch_size, -1).masked_fill(~valid, -1).max(dim=1).values
         pooled = text_hidden[torch.arange(batch_size, device=input_ids.device), last_valid]
+        workspace_state = workspace_tokens[
+            torch.arange(batch_size, device=input_ids.device), last_valid,
+        ]
         pooled = pooled + workspace_state
         text_shared_embedding = F.normalize(
             self.shared_modal_projection(pooled), dim=-1,
