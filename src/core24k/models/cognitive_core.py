@@ -94,7 +94,7 @@ class NeuralAssociativeReader(nn.Module):
 class NativeCognitiveCore(nn.Module):
     """Causal sequence model with language, value, action, visual and memory paths."""
     architecture_id = "24k-native-cognitive-transformer"
-    architecture_revision = "12"
+    architecture_revision = "13"
 
     def __init__(
         self, *, vocab_size: int, width: int = 256, depth: int = 6,
@@ -210,6 +210,9 @@ class NativeCognitiveCore(nn.Module):
             nn.Linear(width, width // 2 or 1), nn.GELU(), nn.Linear(width // 2 or 1, 1),
         )
         self.action_outcome_policy_gate = nn.Parameter(torch.tensor(-2.0))
+        # Verified action history enters the neural policy as an explicit, auditable
+        # per-action signal: empirical priority, observed risk, and evidence strength.
+        self.strategy_policy_gate = nn.Parameter(torch.tensor(-1.5))
         # One learned projection defines a shared latent space for text, images and video.
         # All modalities use the same weights rather than separate, drifting spaces.
         self.shared_modal_projection = nn.Sequential(
@@ -234,6 +237,15 @@ class NativeCognitiveCore(nn.Module):
         if input_ids.dtype not in (torch.int32, torch.int64):
             raise ValueError("input_ids must use an integer token dtype")
         batch_size, text_length = input_ids.shape
+        if strategy_features is not None:
+            if strategy_features.shape != (batch_size, self.num_actions, 3):
+                raise ValueError("strategy_features must have shape [batch, num_actions, 3]")
+            if strategy_features.device != input_ids.device:
+                raise ValueError("strategy_features must be on the same device as input_ids")
+            if not bool(torch.isfinite(strategy_features).all()):
+                raise ValueError("strategy_features must be finite")
+            if bool(((strategy_features < 0.0) | (strategy_features > 1.0)).any()):
+                raise ValueError("strategy_features values must be in [0, 1]")
         valid = torch.ones_like(input_ids, dtype=torch.bool) if attention_mask is None else attention_mask.to(
             device=input_ids.device, dtype=torch.bool
         )
@@ -312,6 +324,7 @@ class NativeCognitiveCore(nn.Module):
         semantic_relation_ids: Tensor | None = None,
         semantic_node_mask: Tensor | None = None,
         semantic_edge_mask: Tensor | None = None,
+        strategy_features: Tensor | None = None,
     ) -> CognitiveOutput:
         if input_ids.ndim != 2 or input_ids.shape[1] == 0:
             raise ValueError("input_ids must have shape [batch, non-empty sequence]")
@@ -596,6 +609,12 @@ class NativeCognitiveCore(nn.Module):
         decision_confidence = (separation * leading_confidence).clamp(0.0, 1.0)
         decision_defer = decision_confidence < 0.2
         action_logits = self.action_head(pooled) + torch.sigmoid(self.action_outcome_policy_gate) * conservative_action_values
+        if strategy_features is not None:
+            strategy_priority = (strategy_features[..., 0] - 0.5) * 2.0
+            strategy_risk = strategy_features[..., 1]
+            strategy_strength = strategy_features[..., 2]
+            strategy_residual = (strategy_priority - strategy_risk) * strategy_strength
+            action_logits = action_logits + torch.sigmoid(self.strategy_policy_gate) * strategy_residual
         return CognitiveOutput(
             token_logits, self.value_head(pooled).squeeze(-1),
             action_logits, alignment_logits, memory_attention,

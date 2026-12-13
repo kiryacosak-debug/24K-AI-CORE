@@ -50,3 +50,29 @@ def test_decision_context_attention_receives_gradients():
     assert grads
     assert all(torch.isfinite(grad).all() for grad in grads)
     assert any(torch.count_nonzero(grad).item() for grad in grads)
+
+def test_verified_strategy_history_changes_neural_action_logits_and_is_support_weighted():
+    model = _model().eval()
+    tokens = torch.tensor([[1, 4, 7, 2]])
+    neutral = torch.zeros(1, 5, 3)
+    learned = neutral.clone()
+    learned[0, 2] = torch.tensor([1.0, 0.0, 0.8])
+    weak = neutral.clone()
+    weak[0, 2] = torch.tensor([1.0, 0.0, 0.05])
+    with torch.no_grad():
+        baseline = model(tokens).action_logits
+        supported = model(tokens, strategy_features=learned).action_logits
+        low_support = model(tokens, strategy_features=weak).action_logits
+    assert supported[0, 2] > baseline[0, 2]
+    assert supported[0, 2] - baseline[0, 2] > low_support[0, 2] - baseline[0, 2]
+
+
+def test_strategy_policy_gate_receives_training_gradient():
+    model = _model().train()
+    features = torch.zeros(1, 5, 3)
+    features[0, 1] = torch.tensor([0.9, 0.1, 0.75])
+    output = model(torch.tensor([[1, 4, 7, 2]]), strategy_features=features)
+    output.action_logits.square().mean().backward()
+    assert model.strategy_policy_gate.grad is not None
+    assert torch.isfinite(model.strategy_policy_gate.grad)
+    assert model.strategy_policy_gate.grad.abs().item() > 0

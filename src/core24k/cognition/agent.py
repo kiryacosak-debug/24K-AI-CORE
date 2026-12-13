@@ -130,6 +130,25 @@ class NativeCognitiveAgent:
                 images=image_batch, video_clips=video_batch, limit=memory_limit,
             )
             if memory is not None: memory={k:v.to(device) for k,v in memory.items()}
+        unknown={a.action_id for a in actions}-set(self.ontology.action_ids)
+        if unknown: raise ValueError(f'actions absent from ontology: {sorted(unknown)}')
+        strategy_features = torch.zeros((1, model.num_actions, 3), dtype=torch.float32, device=device)
+        if actions:
+            learned_priorities, evidence_counts = self.cycle.learning_planner.action_priorities(
+                actions, context_ref=learning_scope,
+            )
+            learned_risks = self.cycle.learning_planner.action_risk_costs(
+                actions, context_ref=learning_scope,
+            )
+            minimum_support = self.cycle.learning_planner.min_verified_examples
+            for action in actions:
+                index = self.ontology.action_ids.index(action.action_id)
+                count = evidence_counts[action.action_id]
+                strength = count / (count + minimum_support) if count else 0.0
+                strategy_features[0, index] = torch.tensor(
+                    (learned_priorities[action.action_id], learned_risks[action.action_id], strength),
+                    dtype=torch.float32, device=device,
+                )
         model.eval()
         with torch.inference_mode():
             out=model(
@@ -140,13 +159,12 @@ class NativeCognitiveAgent:
                 semantic_relation_ids=graph_relations,
                 semantic_node_mask=graph_node_mask,
                 semantic_edge_mask=graph_edge_mask,
+                strategy_features=strategy_features,
                 **(memory or {}),
             )
             probs=torch.softmax(out.action_logits[0].float(),dim=-1)
             if not bool(torch.isfinite(probs).all()) or not bool(torch.isfinite(out.value).all()): raise FloatingPointError('non-finite cognitive output')
         scores=tuple((a,float(probs[i].item())) for i,a in enumerate(self.ontology.action_ids))
-        unknown={a.action_id for a in actions}-set(self.ontology.action_ids)
-        if unknown: raise ValueError(f'actions absent from ontology: {sorted(unknown)}')
         decision_confidence = (
             float(out.decision_confidence[0].item())
             if out.decision_confidence is not None else 1.0
