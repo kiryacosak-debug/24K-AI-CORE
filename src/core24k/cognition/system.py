@@ -504,7 +504,9 @@ class NativeCognitiveSystem:
             support_count=support_count,
         )
         semantic_proposals = ()
-        if self.cycle.memory is not None and observed_actions:
+        if (self.cycle.memory is not None and observed_actions
+                and getattr(outcome, "source", None)
+                and getattr(outcome, "provenance", None)):
             from core24k.memory.episodic import Episode
             tenant_id = context.tenant.tenant_id
             semantic_scope = f"{tenant_id}:{self.model_id}"

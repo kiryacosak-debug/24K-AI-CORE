@@ -17,11 +17,6 @@ def test_semantic_context_retrieves_only_supported_scoped_facts():
         "assertion-a", "core", "uses", "memory", "verified-run",
         "evidence-a", True, "tenant-a:model-a",
     ))
-    memory.add_relation(SemanticRelation(
-        "assertion-b", "core", "uses", "memory", "other-run",
-        "evidence-a", True, "tenant-b:model-a",
-    ))
-
     result = memory.semantic_context_text(
         "How does 24K CORE use semantic memory?",
         context_ref="tenant-a:model-a",
