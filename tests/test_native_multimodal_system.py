@@ -6,7 +6,7 @@ def tiny():
         text_width=32, text_depth=1, text_heads=4, image_width=32, image_depth=1,
         image_heads=4, video_width=32, video_depth=1, video_heads=4,
         cognitive_depth=1, cognitive_heads=4, num_actions=3,
-        max_sequence_length=32, vae_base_channels=8)
+        max_sequence_length=32, vae_base_channels=8, pad_token_id=0)
 
 def test_generation_models_share_text_and_vae_parameters():
     model=tiny()
