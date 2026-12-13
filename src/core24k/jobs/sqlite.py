@@ -46,6 +46,8 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
 
     def __init__(self, database_path: str | Path) -> None:
         self.database_path = str(database_path)
+        if self.database_path == ":memory:":
+            raise ValueError("SQLite job storage requires a durable file path")
         if self.database_path != ":memory:":
             Path(self.database_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
@@ -56,6 +58,14 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA busy_timeout = 30000")
         return connection
+
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        connection = self._connect()
+        try:
+            yield connection
+        finally:
+            connection.close()
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
@@ -71,7 +81,7 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
             connection.close()
 
     def _initialize(self) -> None:
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute("PRAGMA journal_mode = WAL")
             connection.executescript("""
                 CREATE TABLE IF NOT EXISTS generation_jobs (
@@ -203,7 +213,7 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
             return job
 
     def get(self, job_id: str, context: PrincipalContext) -> GenerationJob:
-        with self._connect() as db:
+        with self._connection() as db:
             return self._owned(db, job_id, context)
 
     def list_for(self, context: PrincipalContext, limit: int = 50) -> tuple[GenerationJob, ...]:

@@ -5,6 +5,7 @@ import pytest
 from core24k.auth.session import PrincipalContext, TenantScope
 from core24k.jobs.worker import BackendFailure, GenerationWorker
 from core24k.jobs.postgres import PostgresGenerationJobRepository
+from core24k.jobs.sqlite import SQLiteGenerationJobRepository
 from core24k.jobs.engine import (
     GenerationJobService, IdempotencyConflict, InMemoryGenerationJobRepository,
     JobConflict, JobOperation, JobRequest, JobStatus, LeaseLost, retry_delay_seconds,
@@ -212,3 +213,40 @@ def test_worker_does_not_retry_permanent_backend_failures():
     outcome = worker.run_once(context(), "worker-a", now=1)
     assert outcome.status is JobStatus.FAILED
     assert outcome.error_code == "invalid_request"
+
+
+
+def test_sqlite_repository_persists_jobs_and_events_across_instances(tmp_path):
+    path = tmp_path / "core-jobs.sqlite3"
+    repository = SQLiteGenerationJobRepository(path)
+    service = GenerationJobService(repository)
+    created = service.submit(request(), context(), now=100)
+
+    reopened = SQLiteGenerationJobRepository(path)
+    persisted = reopened.get(created.job_id, context())
+    assert persisted.job_id == created.job_id
+    assert persisted.status is JobStatus.QUEUED
+    assert [event.event_type for event in reopened.events_for(created.job_id, context())] == ["job.queued"]
+
+
+def test_sqlite_repository_claim_heartbeat_complete_and_tenant_isolation(tmp_path):
+    repository = SQLiteGenerationJobRepository(tmp_path / "jobs.sqlite3")
+    service = GenerationJobService(repository)
+    job = service.submit(request(), context(), now=10)
+    claimed = repository.claim_next(context(), "sqlite-worker", 11, 30)
+    assert claimed is not None
+    assert claimed.job_id == job.job_id
+    extended = repository.heartbeat(job.job_id, claimed.lease_token, context(), 15, 30)
+    assert extended.lease_expires_at == 45
+    completed = repository.complete(job.job_id, claimed.lease_token, context(), 20, "sqlite-asset")
+    assert completed.status is JobStatus.SUCCEEDED
+    with pytest.raises(Exception):
+        repository.get(job.job_id, context("different-account"))
+    assert [event.to_status for event in repository.events_for(job.job_id, context())] == [
+        "queued", "running", "succeeded"
+    ]
+
+
+def test_sqlite_repository_rejects_ephemeral_memory_database():
+    with pytest.raises(ValueError):
+        SQLiteGenerationJobRepository(":memory:")
