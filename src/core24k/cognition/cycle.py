@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from datetime import datetime
 from typing import Iterable, Mapping, Any
 
@@ -443,6 +444,51 @@ class CognitiveCycle:
             verified=verified, provenance=provenance, observed_value=observed_value,
             feedback_store=feedback_store, context=context,
         )
+        if verified and provenance:
+            assessment = self.observer.validate_observation(observation)
+            if assessment.status.value in {"match", "mismatch"}:
+                context_ref = assessment.prediction.context_ref
+                observed_set = set(observed_actions)
+                for action_id in dict.fromkeys(observation.expected_actions):
+                    succeeded = (
+                        observation.goal_achieved
+                        and observation.action_sequence_match
+                        and action_id in observed_set
+                    )
+                    prediction_id = f"{plan_id}:action:{action_id}"
+                    action_prediction = Prediction(
+                        prediction_id=prediction_id,
+                        strategy_id=action_id,
+                        expected_outcome=json.dumps(
+                            {"action_id": action_id, "succeeded": True},
+                            sort_keys=True, separators=(",", ":"),
+                        ),
+                        created_at=observed_at,
+                        context_ref=context_ref,
+                    )
+                    action_outcome = PredictionOutcome(
+                        outcome_id=f"{outcome_id}:action:{action_id}",
+                        prediction_id=prediction_id,
+                        observed_outcome=json.dumps(
+                            {"action_id": action_id, "succeeded": succeeded},
+                            sort_keys=True, separators=(",", ":"),
+                        ),
+                        observed_at=observed_at,
+                        source=source,
+                        verified=True,
+                        provenance=provenance,
+                        observed_value=(
+                            observed_value if observed_value is not None
+                            else 1.0 if succeeded else -1.0
+                        ),
+                    )
+                    if feedback_store is not None:
+                        feedback_store.append_prediction(
+                            action_prediction, context=context,
+                        )
+                        feedback_store.append_outcome(action_outcome, context=context)
+                    self.learning_ledger.record_prediction(action_prediction)
+                    self.learning_ledger.record_outcome(action_outcome)
         if (verified and provenance and observed_value is not None
                 and self.forecast_calibrator.has_pending(plan_id)):
             self.forecast_calibrator.observe(

@@ -195,3 +195,45 @@ def test_feedback_contract_still_detects_changed_action_or_goal():
         NOW, "monitor", True, "signed-trace",
     ))
     assert ledger.assess("contract-2").status is FeedbackStatus.MISMATCH
+
+def test_verified_execution_records_context_scoped_per_action_learning():
+    plan, goal = build_plan()
+    observer = PlanExecutionObserver()
+    from core24k.cognition.cycle import CognitiveCycle
+    cycle = CognitiveCycle(observer=observer)
+    cycle.record_plan("action-learn-1", "planner-v1", plan, created_at=NOW,
+                      context_ref="tenant-a:model-x")
+    observation = cycle.observe_plan_execution(
+        "action-learn-1", outcome_id="action-outcome-1",
+        observed_actions=("complete-task",),
+        final_state=WorldState(frozenset({proposition_fact(goal)})),
+        observed_at=NOW, source="execution-monitor",
+        verified=True, provenance="signed-action-trace",
+    )
+    performance = cycle.learning_planner.ledger.performance(
+        "complete-task", context_ref="tenant-a:model-x",
+    )
+    assert observation.assessment.status is FeedbackStatus.MATCH
+    assert performance.verified_count == 1
+    assert performance.accuracy == 1.0
+
+
+def test_verified_action_failure_becomes_negative_action_experience():
+    plan, _ = build_plan()
+    from core24k.cognition.cycle import CognitiveCycle
+    cycle = CognitiveCycle()
+    cycle.record_plan("action-learn-2", "planner-v1", plan, created_at=NOW,
+                      context_ref="tenant-a:model-x")
+    cycle.observe_plan_execution(
+        "action-learn-2", outcome_id="action-outcome-2",
+        observed_actions=("complete-task",),
+        final_state=WorldState(frozenset()),
+        observed_at=NOW, source="execution-monitor",
+        verified=True, provenance="signed-action-trace",
+    )
+    performance = cycle.learning_planner.ledger.performance(
+        "complete-task", context_ref="tenant-a:model-x",
+    )
+    assert performance.verified_count == 1
+    assert performance.accuracy == 0.0
+    assert performance.mean_observed_value == -1.0
