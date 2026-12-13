@@ -263,59 +263,69 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
             )
             counterfactual_action_value_loss = residual.mean()
     observed_value_targets = batch.get("action_outcome_value_targets")
+    outcome_mask = None
     if observed_value_targets is not None:
-        if action_targets is None:
-            raise ValueError("action_outcome_value_targets require action_targets")
-        predicted_values = output.predicted_action_values
-        predicted_uncertainties = output.predicted_action_uncertainties
-        if predicted_values is None or predicted_uncertainties is None:
-            raise RuntimeError("native action outcome distribution heads are missing")
         observed_value_targets = observed_value_targets.to(
-            device=predicted_values.device, dtype=predicted_values.dtype,
+            device=output.value.device, dtype=output.value.dtype,
         )
         if observed_value_targets.shape != (input_ids.shape[0],):
             raise ValueError("action_outcome_value_targets must have shape [batch]")
         if not bool(torch.isfinite(observed_value_targets).all()):
             raise ValueError("action_outcome_value_targets must be finite")
-        selected_values = predicted_values.gather(1, action_targets.unsqueeze(1)).squeeze(1)
         outcome_mask = batch.get("action_outcome_value_mask")
         if outcome_mask is None:
             outcome_mask = torch.ones_like(observed_value_targets, dtype=torch.bool)
         else:
-            outcome_mask = outcome_mask.to(device=predicted_values.device, dtype=torch.bool)
+            outcome_mask = outcome_mask.to(device=output.value.device, dtype=torch.bool)
             if outcome_mask.shape != (input_ids.shape[0],):
                 raise ValueError("action_outcome_value_mask must have shape [batch]")
         if bool(outcome_mask.any()):
-            # Train the state-value baseline from the same explicitly observed
-            # outcome, so the policy advantage has a calibrated reference.
+            # Every verified episode can teach the state-value baseline. An
+            # action-specific target is added only when the executed action is
+            # explicitly known; video outcome labels do not invent one.
             state_values = output.value.reshape(-1)
             if state_values.shape != (input_ids.shape[0],):
                 raise ValueError("state value output must contain one scalar per example")
             action_outcome_baseline_loss = F.smooth_l1_loss(
-                state_values[outcome_mask], observed_value_targets[outcome_mask].detach(),
+                state_values[outcome_mask],
+                observed_value_targets[outcome_mask].detach(),
             )
-            action_outcome_value_loss = F.smooth_l1_loss(
-                selected_values[outcome_mask], observed_value_targets[outcome_mask].detach(),
-            )
-            selected_uncertainty = predicted_uncertainties.gather(
-                1, action_targets.unsqueeze(1),
-            ).squeeze(1).clamp(min=1e-3, max=2.0)
-            residual = observed_value_targets[outcome_mask].detach() - selected_values[outcome_mask]
-            action_outcome_uncertainty_loss = (
-                0.5 * (residual / selected_uncertainty[outcome_mask]).square()
-                + torch.log(selected_uncertainty[outcome_mask])
-            ).mean()
-            calibration = output.predicted_action_calibration
-            if calibration is None:
-                raise RuntimeError("native action confidence calibration head is missing")
-            selected_calibration = calibration.gather(
-                1, action_targets.unsqueeze(1),
-            ).squeeze(1)
-            calibration_target = torch.exp(-residual.abs()).clamp(0.0, 1.0)
-            action_confidence_calibration_loss = F.binary_cross_entropy(
-                selected_calibration[outcome_mask].clamp(1e-6, 1.0 - 1e-6),
-                calibration_target,
-            )
+            if action_targets is not None:
+                if bool(((action_targets < 0) | (action_targets >= model.num_actions)).any()):
+                    raise ValueError("action_targets contain an unknown action index")
+                predicted_values = output.predicted_action_values
+                predicted_uncertainties = output.predicted_action_uncertainties
+                if predicted_values is None or predicted_uncertainties is None:
+                    raise RuntimeError("native action outcome distribution heads are missing")
+                selected_values = predicted_values.gather(
+                    1, action_targets.unsqueeze(1),
+                ).squeeze(1)
+                action_outcome_value_loss = F.smooth_l1_loss(
+                    selected_values[outcome_mask],
+                    observed_value_targets[outcome_mask].detach(),
+                )
+                selected_uncertainty = predicted_uncertainties.gather(
+                    1, action_targets.unsqueeze(1),
+                ).squeeze(1).clamp(min=1e-3, max=2.0)
+                residual = (
+                    observed_value_targets[outcome_mask].detach()
+                    - selected_values[outcome_mask]
+                )
+                action_outcome_uncertainty_loss = (
+                    0.5 * (residual / selected_uncertainty[outcome_mask]).square()
+                    + torch.log(selected_uncertainty[outcome_mask])
+                ).mean()
+                calibration = output.predicted_action_calibration
+                if calibration is None:
+                    raise RuntimeError("native action confidence calibration head is missing")
+                selected_calibration = calibration.gather(
+                    1, action_targets.unsqueeze(1),
+                ).squeeze(1)
+                calibration_target = torch.exp(-residual.abs()).clamp(0.0, 1.0)
+                action_confidence_calibration_loss = F.binary_cross_entropy(
+                    selected_calibration[outcome_mask].clamp(1e-6, 1.0 - 1e-6),
+                    calibration_target,
+                )
     if output.predicted_video_outcomes is not None:
         observed_mask = batch.get("action_outcome_value_mask")
         observed_targets = batch.get("action_outcome_value_targets")
@@ -336,7 +346,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
                 action_outcome_baseline_loss = action_outcome_baseline_loss + video_outcome_prediction_loss
     action_outcome_policy_loss = language_loss.new_zeros(())
     action_outcome_advantage_mean = language_loss.new_zeros(())
-    if observed_value_targets is not None and action_targets is not None and bool(outcome_mask.any()):
+    if observed_value_targets is not None and action_targets is not None and outcome_mask is not None and bool(outcome_mask.any()):
         if action_targets.shape != (input_ids.shape[0],):
             raise ValueError("action_targets must have shape [batch]")
         if bool(((action_targets < 0) | (action_targets >= output.action_logits.shape[1])).any()):
