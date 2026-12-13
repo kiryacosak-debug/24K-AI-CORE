@@ -1,5 +1,6 @@
 from io import BytesIO
 from uuid import uuid4
+from threading import Event
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -206,3 +207,29 @@ def test_job_submission_rejects_unknown_private_profile():
         },
     )
     assert response.status_code == 404
+
+
+def test_gateway_lifecycle_starts_and_stops_injected_native_worker():
+    class FakeWorkerApplication:
+        def __init__(self):
+            self.started = Event()
+            self.stopped = Event()
+
+        def run_forever(self):
+            self.started.set()
+            self.stopped.wait(timeout=5)
+
+        def stop(self):
+            self.stopped.set()
+
+    worker = FakeWorkerApplication()
+    app = create_app(
+        verifier=MultiAccountVerifier(),
+        expected_issuer="issuer",
+        expected_audience="audience",
+        native_worker=worker,
+    )
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        assert worker.started.wait(timeout=2)
+    assert worker.stopped.is_set()
