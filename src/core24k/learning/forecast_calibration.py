@@ -211,6 +211,7 @@ class ActionForecastCalibrator:
                             for fid, values in next_pending.items()},
                 "records": [item.__dict__ for item in next_records],
                 "completed": sorted(next_completed),
+                "comparisons": [item.__dict__ for item in self._comparisons],
             }, context=self.context)
         self._pending, self._records, self._completed = next_pending, next_records, next_completed
         return tuple(created)
@@ -297,7 +298,10 @@ class ActionForecastCalibrator:
         }
         count = len(history)
         shrinkage = count / (count + 3.0)
-        empirical_penalty = sum(penalties.get(item.error_reason, 0.0) for item in history) / count
+        empirical_penalty = (
+            sum(penalties.get(item.error_reason, 0.0) for item in history) / count
+            if count else 0.0
+        )
         forecast_penalty = min(0.35, max(0.0, shrinkage * empirical_penalty))
         preference, comparisons = self.pairwise_preference(action_id)
         pairwise_penalty = 0.20 * (1.0 - preference) if comparisons >= 2 else 0.0
