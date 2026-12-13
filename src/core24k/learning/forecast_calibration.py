@@ -59,6 +59,18 @@ class StrategySwitchRecommendation:
     reason: str
 
 @dataclass(frozen=True)
+class StrategySwitchResult:
+    switch_id: str
+    previous_action: str
+    selected_action: str
+    observed_value: float
+    baseline_value: float
+    rolled_back: bool
+    active_action: str
+    reason: str
+
+
+@dataclass(frozen=True)
 class ForecastRecord:
     forecast_id: str
     action_id: str
@@ -117,7 +129,7 @@ class SQLiteActionForecastStore:
                 "SELECT state_json FROM action_forecast_state WHERE tenant_id = ?",
                 (tenant,),
             ).fetchone()
-        return json.loads(row[0]) if row else {"pending": {}, "records": [], "completed": [], "comparisons": []}
+        return json.loads(row[0]) if row else {"pending": {}, "records": [], "completed": [], "comparisons": [], "switches": [], "active_actions": {}}
 
     def save_state(self, state: Mapping[str, Any], *, context: PrincipalContext) -> None:
         tenant = self._tenant(context)
@@ -164,6 +176,8 @@ class ActionForecastCalibrator:
         self._records = [ForecastRecord(**item) for item in state.get("records", [])]
         self._completed = set(state.get("completed", []))
         self._comparisons = [StrategyComparisonRecord(**item) for item in state.get("comparisons", [])]
+        self._switches = {str(item["switch_id"]): dict(item) for item in state.get("switches", [])}
+        self._active_actions = {str(k): str(v) for k, v in state.get("active_actions", {}).items()}
 
     def _persist(self) -> None:
         if self.store is None:
@@ -174,6 +188,8 @@ class ActionForecastCalibrator:
             "records": [item.__dict__ for item in self._records],
             "completed": sorted(self._completed),
             "comparisons": [item.__dict__ for item in self._comparisons],
+            "switches": list(self._switches.values()),
+            "active_actions": self._active_actions,
         }, context=self.context)
 
     def register(self, forecast_id: str, forecasts: Mapping[str, tuple[float, float]]) -> None:
@@ -232,6 +248,8 @@ class ActionForecastCalibrator:
                 "records": [item.__dict__ for item in next_records],
                 "completed": sorted(next_completed),
                 "comparisons": [item.__dict__ for item in self._comparisons],
+                "switches": list(self._switches.values()),
+                "active_actions": self._active_actions,
             }, context=self.context)
         self._pending, self._records, self._completed = next_pending, next_records, next_completed
         return tuple(created)
@@ -284,6 +302,8 @@ class ActionForecastCalibrator:
                 "records": [item.__dict__ for item in self._records],
                 "completed": sorted(self._completed),
                 "comparisons": [item.__dict__ for item in next_records],
+                "switches": list(self._switches.values()),
+                "active_actions": self._active_actions,
             }, context=self.context)
         self._comparisons = next_records
         return tuple(created)
@@ -426,6 +446,63 @@ class ActionForecastCalibrator:
         pairwise_penalty = 0.20 * (1.0 - preference) if comparisons >= 2 else 0.0
         drift_penalty = 0.15 if drift.detected else 0.0
         return min(0.65, forecast_penalty + pairwise_penalty + drift_penalty)
+
+
+    def begin_strategy_switch(
+        self, switch_id: str, *, previous_action: str, selected_action: str,
+        baseline_value: float, verified_evidence_count: int,
+    ) -> str:
+        """Stage a strategy change; the caller applies it only after this durable record."""
+        if not isinstance(switch_id, str) or not switch_id.strip() or switch_id in self._switches:
+            raise ValueError("switch_id must be unique and non-empty")
+        if not all(isinstance(x, str) and x.strip() for x in (previous_action, selected_action)) or previous_action == selected_action:
+            raise ValueError("a switch requires two distinct non-empty actions")
+        if isinstance(baseline_value, bool) or not isinstance(baseline_value, (int, float)) or not math.isfinite(float(baseline_value)) or not -1 <= float(baseline_value) <= 1:
+            raise ValueError("baseline_value must be finite and in [-1, 1]")
+        if isinstance(verified_evidence_count, bool) or not isinstance(verified_evidence_count, int) or verified_evidence_count < 1:
+            raise ValueError("verified_evidence_count must be positive")
+        record = {"switch_id": switch_id, "previous_action": previous_action,
+                  "selected_action": selected_action, "baseline_value": float(baseline_value),
+                  "verified_evidence_count": verified_evidence_count, "status": "pending"}
+        self._switches[switch_id] = record
+        self._active_actions[switch_id] = selected_action
+        self._persist()
+        return selected_action
+
+    def observe_strategy_switch(
+        self, switch_id: str, *, observed_value: float, verified: bool,
+        provenance: str, rollback_tolerance: float = 0.05,
+    ) -> StrategySwitchResult:
+        """Confirm a switch or roll back to its prior action from verified outcome evidence."""
+        record = self._switches.get(switch_id)
+        if record is None:
+            raise KeyError(f"unknown switch_id: {switch_id}")
+        if record["status"] != "pending":
+            raise ValueError("strategy switch has already been resolved")
+        if verified is not True or not isinstance(provenance, str) or not provenance.strip():
+            raise PermissionError("switch evaluation requires verified feedback and provenance")
+        if isinstance(observed_value, bool) or not isinstance(observed_value, (int, float)) or not math.isfinite(float(observed_value)) or not -1 <= float(observed_value) <= 1:
+            raise ValueError("observed_value must be finite and in [-1, 1]")
+        if isinstance(rollback_tolerance, bool) or not isinstance(rollback_tolerance, (int, float)) or not math.isfinite(float(rollback_tolerance)) or not 0 <= float(rollback_tolerance) <= 2:
+            raise ValueError("rollback_tolerance must be finite and in [0, 2]")
+        baseline = float(record["baseline_value"])
+        rollback = float(observed_value) < baseline - float(rollback_tolerance)
+        active = record["previous_action"] if rollback else record["selected_action"]
+        updated = {**record, "status": "rolled_back" if rollback else "confirmed",
+                   "observed_value": float(observed_value), "provenance": provenance,
+                   "active_action": active}
+        self._switches[switch_id] = updated
+        self._active_actions[switch_id] = active
+        self._persist()
+        return StrategySwitchResult(
+            switch_id, record["previous_action"], record["selected_action"],
+            float(observed_value), baseline, rollback, active,
+            "verified_outcome_below_baseline_rollback" if rollback else "verified_outcome_meets_baseline_confirm",
+        )
+
+    def active_strategy(self, switch_id: str) -> str | None:
+        """Return the persisted selected or rolled-back action for a switch."""
+        return self._active_actions.get(switch_id)
 
     def diagnose(self, action_id: str, *, minimum_samples: int = 3) -> ForecastDiagnosis | None:
         """Explain the dominant forecast error and quantify a conservative correction."""

@@ -176,3 +176,52 @@ def test_strategy_switch_refuses_to_overreact_to_insufficient_evidence():
     assert decision.should_switch is False
     assert decision.recommended_action == "old"
     assert decision.reason == "insufficient_recent_verified_evidence"
+
+def test_strategy_switch_rolls_back_after_verified_regression_and_survives_restart(tmp_path):
+    store = SQLiteActionForecastStore(tmp_path / "switch.sqlite3")
+    context = make_context("tenant-switch")
+    first = ActionForecastCalibrator(store=store, context=context)
+    assert first.begin_strategy_switch(
+        "switch-1", previous_action="steady", selected_action="fast",
+        baseline_value=0.6, verified_evidence_count=4,
+    ) == "fast"
+    result = first.observe_strategy_switch(
+        "switch-1", observed_value=0.2, verified=True,
+        provenance="signed-post-switch-run",
+    )
+    assert result.rolled_back is True
+    assert result.active_action == "steady"
+    restored = ActionForecastCalibrator(store=store, context=context)
+    assert restored.active_strategy("switch-1") == "steady"
+
+
+def test_strategy_switch_confirms_when_verified_result_holds_baseline(tmp_path):
+    store = SQLiteActionForecastStore(tmp_path / "switch-confirm.sqlite3")
+    context = make_context("tenant-switch-confirm")
+    calibrator = ActionForecastCalibrator(store=store, context=context)
+    calibrator.begin_strategy_switch(
+        "switch-2", previous_action="steady", selected_action="fast",
+        baseline_value=0.4, verified_evidence_count=3,
+    )
+    result = calibrator.observe_strategy_switch(
+        "switch-2", observed_value=0.5, verified=True,
+        provenance="signed-confirmation",
+    )
+    assert result.rolled_back is False
+    assert result.active_action == "fast"
+
+
+def test_strategy_switch_cannot_be_resolved_from_unverified_feedback(tmp_path):
+    store = SQLiteActionForecastStore(tmp_path / "switch-unverified.sqlite3")
+    context = make_context("tenant-switch-unverified")
+    calibrator = ActionForecastCalibrator(store=store, context=context)
+    calibrator.begin_strategy_switch(
+        "switch-3", previous_action="steady", selected_action="fast",
+        baseline_value=0.4, verified_evidence_count=2,
+    )
+    with pytest.raises(PermissionError):
+        calibrator.observe_strategy_switch(
+            "switch-3", observed_value=-0.5, verified=False,
+            provenance="unsigned",
+        )
+
