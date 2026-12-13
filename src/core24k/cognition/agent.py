@@ -261,7 +261,9 @@ class NativeCognitiveAgent:
         continuation = tuple(int(value) for value in generated[0, len(token_ids):].tolist())
         return CognitiveGenerationResult(
             model_version=snapshot.version.version,
-            text=self.tokenizer.decode(continuation),
+            # Byte-level generation may stop mid-codepoint at the token
+            # budget; replace incomplete UTF-8 fragments instead of failing.
+            text=self.tokenizer.decode(continuation, errors="replace"),
             token_ids=continuation,
             generated_tokens=len(continuation),
         )

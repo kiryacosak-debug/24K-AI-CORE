@@ -131,7 +131,15 @@ class NativeBPETokenizer:
             tokens.append(self.EOS_ID)
         return tokens
 
-    def decode(self, token_ids: Iterable[int], *, skip_special_tokens: bool = True) -> str:
+    def decode(
+        self,
+        token_ids: Iterable[int],
+        *,
+        skip_special_tokens: bool = True,
+        errors: str = "strict",
+    ) -> str:
+        if errors not in {"strict", "replace", "ignore"}:
+            raise ValueError("errors must be 'strict', 'replace', or 'ignore'")
         output = bytearray()
         special = {self.PAD_ID, self.BOS_ID, self.EOS_ID}
         for token_id in token_ids:
@@ -145,7 +153,7 @@ class NativeBPETokenizer:
             if token_bytes is None:
                 raise ValueError(f"unknown token ID: {token_id}")
             output.extend(token_bytes)
-        return output.decode("utf-8", errors="strict")
+        return output.decode("utf-8", errors=errors)
 
     def save(self, path: str | Path) -> None:
         payload = {

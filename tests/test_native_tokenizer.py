@@ -56,3 +56,10 @@ def test_loader_rejects_forward_referencing_merge(tmp_path):
     )
     with pytest.raises(ValueError, match="merge"):
         NativeBPETokenizer.load(path)
+
+
+def test_decode_can_safely_render_a_generation_cut_mid_utf8_codepoint():
+    tokenizer = NativeBPETokenizer()
+    assert tokenizer.decode([0xC6], errors="replace") == "�"
+    with pytest.raises(UnicodeDecodeError):
+        tokenizer.decode([0xC6])
