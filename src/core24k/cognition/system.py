@@ -7,6 +7,7 @@ runtime. It produces plans and decisions; it does not execute external actions.
 from __future__ import annotations
 
 import copy
+import hashlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
@@ -487,6 +488,100 @@ class NativeCognitiveSystem:
         )
         return local_removed or durable_removed
 
+    def _native_semantic_graph_inputs(
+        self, *, query: str, context: PrincipalContext, limit: int,
+    ) -> dict[str, Tensor]:
+        """Encode scoped, evidence-supported memory relations for native graph reasoning.
+
+        Concept features come from the active model's own token embeddings.
+        Only relations whose linked evidence is assessed as supported enter the
+        graph; lexical recall, contested claims, and unverified episodes do not
+        become graph facts.
+        """
+        active = self.runtime.resolve_active(self.model_id)
+        model = active.model
+        device = next(model.parameters()).device
+        concepts = {item.concept_id: item for item in self.cycle.memory.semantic.concepts()}
+        relations = self.cycle.memory.semantic.relations(
+            context_ref=self._semantic_context_ref(context),
+        )
+        terms = {part.casefold() for part in query.split() if len(part) > 2}
+        selected = []
+        for relation in relations:
+            if not relation.polarity or relation.evidence_id is None:
+                continue
+            subject = concepts.get(relation.subject_id)
+            object_ = concepts.get(relation.object_id)
+            if subject is None or object_ is None:
+                continue
+            rendered = f"{subject.label} {relation.predicate} {object_.label}"
+            if terms and not any(term in rendered.casefold() for term in terms):
+                continue
+            assessment = self.cycle.memory.assess_relation_evidence(relation)
+            if assessment is None or assessment.status.value != "supported":
+                continue
+            proposition = assessment.proposition
+            if (
+                proposition.subject != subject.label
+                or proposition.attribute != relation.predicate
+                or proposition.value != object_.label
+            ):
+                continue
+            selected.append((relation, subject, object_))
+            if len(selected) >= limit:
+                break
+        if not selected:
+            return {}
+
+        node_ids: dict[str, int] = {}
+        node_labels: list[str] = []
+        edges: list[tuple[int, int]] = []
+        relation_ids: list[int] = []
+        relation_count = model.semantic_graph_encoder.num_relations
+
+        for relation, subject, object_ in selected:
+            for concept in (subject, object_):
+                if concept.concept_id not in node_ids:
+                    node_ids[concept.concept_id] = len(node_labels)
+                    node_labels.append(concept.label)
+            edges.append((
+                node_ids[subject.concept_id], node_ids[object_.concept_id],
+            ))
+            digest = hashlib.sha256(
+                relation.predicate.casefold().encode("utf-8"),
+            ).digest()
+            relation_ids.append(int.from_bytes(digest[:4], "big") % relation_count)
+
+        vectors = []
+        with torch.no_grad():
+            for label in node_labels:
+                token_ids = self.tokenizer.encode(
+                    label, add_bos=False, add_eos=False,
+                )
+                token_ids = [
+                    token for token in token_ids
+                    if 0 <= token < model.vocab_size
+                ]
+                if not token_ids:
+                    token_ids = [self.tokenizer.BOS_ID]
+                ids = torch.tensor(token_ids, dtype=torch.long, device=device)
+                vectors.append(model.token_embedding(ids).mean(dim=0))
+        return {
+            "semantic_node_features": torch.stack(vectors).unsqueeze(0),
+            "semantic_edge_index": torch.tensor(
+                [edges], dtype=torch.long, device=device,
+            ),
+            "semantic_relation_ids": torch.tensor(
+                [relation_ids], dtype=torch.long, device=device,
+            ),
+            "semantic_node_mask": torch.ones(
+                (1, len(node_labels)), dtype=torch.bool, device=device,
+            ),
+            "semantic_edge_mask": torch.ones(
+                (1, len(edges)), dtype=torch.bool, device=device,
+            ),
+        }
+
     def reason(
         self,
         text: str,
@@ -513,6 +608,15 @@ class NativeCognitiveSystem:
         self._authorize(context)
         if self.semantic_store is not None:
             self.restore_semantic_memory(context=context)
+        if semantic_node_features is None and semantic_edge_index is None and semantic_relation_ids is None:
+            graph_inputs = self._native_semantic_graph_inputs(
+                query=text, context=context, limit=memory_limit,
+            )
+            semantic_node_features = graph_inputs.get("semantic_node_features")
+            semantic_edge_index = graph_inputs.get("semantic_edge_index")
+            semantic_relation_ids = graph_inputs.get("semantic_relation_ids")
+            semantic_node_mask = graph_inputs.get("semantic_node_mask")
+            semantic_edge_mask = graph_inputs.get("semantic_edge_mask")
         semantic_context = self.cycle.memory.semantic_context_text(
             text, context_ref=self._semantic_context_ref(context),
             tenant_id=context.tenant.tenant_id,
@@ -564,6 +668,15 @@ class NativeCognitiveSystem:
         self._authorize(context)
         if self.semantic_store is not None:
             self.restore_semantic_memory(context=context)
+        if semantic_node_features is None and semantic_edge_index is None and semantic_relation_ids is None:
+            graph_inputs = self._native_semantic_graph_inputs(
+                query=prompt, context=context, limit=memory_limit,
+            )
+            semantic_node_features = graph_inputs.get("semantic_node_features")
+            semantic_edge_index = graph_inputs.get("semantic_edge_index")
+            semantic_relation_ids = graph_inputs.get("semantic_relation_ids")
+            semantic_node_mask = graph_inputs.get("semantic_node_mask")
+            semantic_edge_mask = graph_inputs.get("semantic_edge_mask")
         semantic_context = self.cycle.memory.semantic_context_text(
             prompt, context_ref=self._semantic_context_ref(context),
             tenant_id=context.tenant.tenant_id,
