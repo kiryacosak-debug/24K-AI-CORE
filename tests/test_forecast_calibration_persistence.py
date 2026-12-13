@@ -1,3 +1,4 @@
+import pytest
 from core24k.auth.session import PrincipalContext, TenantScope
 from core24k.learning.forecast_calibration import (
     ActionForecastCalibrator, SQLiteActionForecastStore,
