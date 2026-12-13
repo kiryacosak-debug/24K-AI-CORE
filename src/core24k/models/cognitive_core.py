@@ -523,8 +523,8 @@ class NativeCognitiveCore(nn.Module):
         hidden = self.final_norm(self.layers(
             hidden, mask=causal_mask, src_key_padding_mask=~combined_valid,
         ))
-        # Bidirectional workspace reads the complete multimodal sequence and
-        # recurrently integrates evidence before feeding it back to every token.
+        # Recurrent workspace integrates each causal multimodal prefix and
+        # feeds its position-specific state back into language representations.
         workspace_sequence = self.cognitive_workspace(hidden, combined_valid)
         text_hidden = hidden[:, prefix_length:, :]
         workspace_tokens = workspace_sequence[:, prefix_length:, :]
