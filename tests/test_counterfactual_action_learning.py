@@ -34,7 +34,7 @@ def test_dataset_carries_only_explicitly_observed_intervention_values():
         TinyTokenizer(), ontology, max_length=16,
     )
     row = dataset[0]
-    assert row["counterfactual_action_values"].tolist() == [0.0, -0.4, 0.7]
+    assert row["counterfactual_action_values"].tolist() == pytest.approx([0.0, -0.4, 0.7])
     assert row["counterfactual_action_value_mask"].tolist() == [False, True, True]
 
 
