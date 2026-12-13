@@ -1,10 +1,13 @@
-"""Composition root for native 24K image/video job execution."""
+"""Composition root and long-running process for native 24K job execution."""
 from __future__ import annotations
 
+import time
+from threading import Event
 from typing import Any
 
 import torch
 
+from core24k.auth.session import PrincipalContext
 from core24k.conditioning.cognitive import CognitiveCoreTextConditioner
 from core24k.jobs.engine import GenerationJobRepository, JobOperation
 from core24k.jobs.native_backend import (
@@ -13,7 +16,7 @@ from core24k.jobs.native_backend import (
     PrivateAssetStore,
     TrainedModelProof,
 )
-from core24k.jobs.worker import GenerationWorker
+from core24k.jobs.worker import GenerationWorker, WorkerOutcome
 from core24k.models.flow_dit import FlowDiT
 from core24k.models.latent_autoencoder import NativeLatentAutoencoder
 from core24k.models.video_flow_dit import VideoFlowDiT
@@ -116,3 +119,44 @@ def create_native_worker(
         },
         lease_seconds=lease_seconds,
     )
+
+
+class NativeWorkerProcess:
+    """Long-running authenticated worker loop; safe to stop between job claims."""
+
+    def __init__(
+        self,
+        worker: GenerationWorker,
+        *,
+        context: PrincipalContext,
+        worker_id: str,
+        idle_poll_seconds: float = 1.0,
+    ) -> None:
+        if not isinstance(worker_id, str) or not worker_id.strip():
+            raise ValueError("worker_id must be non-empty")
+        if not isinstance(idle_poll_seconds, (int, float)) or not 0.05 <= idle_poll_seconds <= 60:
+            raise ValueError("idle_poll_seconds must be between 0.05 and 60")
+        self.worker = worker
+        self.context = context
+        self.worker_id = worker_id
+        self.idle_poll_seconds = float(idle_poll_seconds)
+        self._stop = Event()
+
+    def stop(self) -> None:
+        """Request graceful shutdown; an active inference finishes or is cancelled."""
+        self._stop.set()
+
+    def run_forever(self) -> None:
+        """Poll durable jobs until stop() is requested.
+
+        Exceptions are deliberately allowed to reach the process supervisor instead
+        of being swallowed and silently turning a broken worker into an idle one.
+        """
+        while not self._stop.is_set():
+            outcome: WorkerOutcome | None = self.worker.run_once(
+                self.context,
+                self.worker_id,
+                now=time.time(),
+            )
+            if outcome is None:
+                self._stop.wait(self.idle_poll_seconds)
