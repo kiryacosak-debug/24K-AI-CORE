@@ -1,0 +1,201 @@
+"""One integrated entry point for the native 24K cognitive system.
+
+This composition root binds verified model lifecycle, native inference, episodic
+memory, evidence-grounded planning, and execution feedback into one usable brain
+runtime. It produces plans and decisions; it does not execute external actions.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Mapping, Sequence
+
+from torch import Tensor
+
+from core24k.auth.session import PrincipalContext, require_same_tenant
+from core24k.cognition.agent import CognitiveAgentResult, NativeCognitiveAgent
+from core24k.cognition.cycle import CognitiveCycle, ReplannedExecution
+from core24k.cognition.plan_feedback import PlanObservation
+from core24k.cognition.planning import GroundedPlan
+from core24k.cognition.serving import CognitiveModelSnapshot
+from core24k.cognition.symbolic import ActionOperator
+from core24k.data.cognitive_experiences import ActionOntology
+from core24k.registry.lifecycle import CognitiveModelRuntime
+from core24k.tokenization import NativeBPETokenizer
+from core24k.cognition.beliefs import Proposition
+
+
+@dataclass(frozen=True)
+class CognitiveSystemStatus:
+    model_id: str
+    active_version: str
+    architecture_id: str
+    architecture_revision: str
+    tenant_id: str
+    durable_associative_memory: bool
+    forecast_calibration: bool
+    symbolic_planning: bool
+    evidence_ledger: bool
+    execution_feedback: bool
+
+
+class _LifecycleServingAdapter:
+    """Adapt the verified lifecycle runtime to the agent's snapshot contract."""
+
+    def __init__(self, runtime: CognitiveModelRuntime, model_id: str) -> None:
+        self.runtime, self.model_id = runtime, model_id
+
+    def snapshot(self) -> CognitiveModelSnapshot:
+        active = self.runtime.resolve_active(self.model_id)
+        return CognitiveModelSnapshot(
+            model=active.model,
+            version=active.record,
+            loaded_at=datetime.now(timezone.utc).isoformat(),
+        )
+
+
+class NativeCognitiveSystem:
+    """Integrated 24K brain runtime: perception input, reasoning, memory, and learning.
+
+    Construct this with a tenant-authenticated CognitiveModelRuntime, the native
+    tokenizer and action ontology matching the promoted model, and optionally a
+    configured CognitiveCycle with durable memory and feedback adapters.
+    """
+
+    def __init__(
+        self,
+        *,
+        runtime: CognitiveModelRuntime,
+        model_id: str,
+        tokenizer: NativeBPETokenizer,
+        ontology: ActionOntology,
+        cycle: CognitiveCycle | None = None,
+    ) -> None:
+        if not isinstance(runtime, CognitiveModelRuntime):
+            raise TypeError("runtime must be a CognitiveModelRuntime")
+        if not isinstance(model_id, str) or not model_id.strip():
+            raise ValueError("model_id must be non-empty")
+        if not isinstance(tokenizer, NativeBPETokenizer):
+            raise TypeError("tokenizer must be a NativeBPETokenizer")
+        if not isinstance(ontology, ActionOntology):
+            raise TypeError("ontology must be an ActionOntology")
+        self.runtime = runtime
+        self.model_id = model_id
+        self.cycle = cycle if cycle is not None else CognitiveCycle()
+        if not isinstance(self.cycle, CognitiveCycle):
+            raise TypeError("cycle must be a CognitiveCycle")
+        self.serving = _LifecycleServingAdapter(runtime, model_id)
+        self.agent = NativeCognitiveAgent(
+            serving=self.serving, cycle=self.cycle,
+            tokenizer=tokenizer, ontology=ontology,
+        )
+        self.tokenizer = tokenizer
+        self.ontology = ontology
+
+    def _authorize(self, context: PrincipalContext) -> None:
+        if not isinstance(context, PrincipalContext):
+            raise TypeError("authenticated PrincipalContext is required")
+        require_same_tenant(self.runtime.context.tenant.tenant_id, context)
+
+    def reason(
+        self,
+        text: str,
+        *,
+        context: PrincipalContext,
+        known_propositions: Sequence[Proposition],
+        goals: Sequence[Proposition],
+        actions: Sequence[ActionOperator],
+        plan_id: str,
+        strategy_id: str,
+        created_at: datetime | None = None,
+        visual_inputs: Mapping[str, Tensor] | None = None,
+        memory_limit: int = 8,
+        feedback_store: Any | None = None,
+    ) -> CognitiveAgentResult:
+        """Run native neural reasoning, memory retrieval, and grounded planning."""
+        self._authorize(context)
+        return self.agent.reason(
+            text,
+            known_propositions=known_propositions,
+            goals=goals,
+            actions=actions,
+            plan_id=plan_id,
+            strategy_id=strategy_id,
+            created_at=created_at or datetime.now(timezone.utc),
+            context=context,
+            visual_inputs=visual_inputs,
+            memory_limit=memory_limit,
+            feedback_store=feedback_store,
+        )
+
+    def observe(
+        self,
+        plan_id: str,
+        *,
+        context: PrincipalContext,
+        outcome_id: str,
+        observed_actions: tuple[str, ...],
+        final_state: Any,
+        observed_at: datetime,
+        source: str,
+        verified: bool,
+        provenance: str | None,
+        observed_value: float | None = None,
+        error_reason: str = "unspecified",
+    ) -> PlanObservation:
+        """Feed an execution result into audited memory and forecast calibration."""
+        self._authorize(context)
+        return self.cycle.observe_plan(
+            plan_id,
+            outcome_id=outcome_id,
+            observed_actions=observed_actions,
+            final_state=final_state,
+            observed_at=observed_at,
+            source=source,
+            verified=verified,
+            provenance=provenance,
+            observed_value=observed_value,
+            error_reason=error_reason,
+        )
+
+    def replan(
+        self,
+        observation: PlanObservation,
+        *,
+        context: PrincipalContext,
+        known_goals: Sequence[Proposition],
+        actions: Sequence[ActionOperator],
+    ) -> ReplannedExecution:
+        """Replan from a verified observed state, never from a stale prediction."""
+        self._authorize(context)
+        return self.cycle.replan_after_observation(
+            observation, known_goals=known_goals, actions=actions,
+        )
+
+    def activate(self, version: str, *, reason: str, expected_active_version: str | None | object = ...) -> Any:
+        return self.runtime.activate(
+            self.model_id, version, reason=reason,
+            expected_active_version=expected_active_version,
+        )
+
+    def rollback(self, version: str, *, reason: str, expected_active_version: str | None | object = ...) -> Any:
+        return self.runtime.rollback(
+            self.model_id, version, reason=reason,
+            expected_active_version=expected_active_version,
+        )
+
+    def status(self) -> CognitiveSystemStatus:
+        """Describe the live model and the connected native reasoning subsystems."""
+        active = self.runtime.resolve_active(self.model_id)
+        return CognitiveSystemStatus(
+            model_id=self.model_id,
+            active_version=active.record.version,
+            architecture_id=active.record.architecture_id,
+            architecture_revision=active.record.architecture_revision,
+            tenant_id=active.record.tenant_id,
+            durable_associative_memory=self.cycle.associative_memory is not None,
+            forecast_calibration=self.cycle.forecast_calibrator is not None,
+            symbolic_planning=self.cycle.planner is not None,
+            evidence_ledger=self.cycle.beliefs is not None,
+            execution_feedback=self.cycle.observer is not None,
+        )
