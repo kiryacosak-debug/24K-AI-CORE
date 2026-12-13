@@ -290,6 +290,13 @@ class NativeCognitiveSystem:
     ) -> Any:
         """Generate native text conditioned on current text, image/video, and memory."""
         self._authorize(context)
+        if self.semantic_store is not None:
+            self.restore_semantic_memory(context=context)
+        semantic_context = self.cycle.memory.semantic_context_text(
+            prompt, context_ref=self._semantic_context_ref(context),
+        )
+        if semantic_context:
+            prompt = f"{semantic_context}\n\nCurrent request: {prompt}"
         return self.agent.generate(
             prompt,
             max_new_tokens=max_new_tokens,
