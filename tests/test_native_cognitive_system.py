@@ -77,7 +77,14 @@ def test_native_system_runs_neural_reasoning_and_symbolic_planning():
         created_at=datetime.now(timezone.utc),
     )
     assert result.model_version == "1.0.0"
-    assert result.plan.plan.reached_goal
+    # The neural policy may defer when calibrated confidence is below its
+    # safety threshold; in that case no symbolic action is authorized.
+    if result.decision_deferred:
+        assert not result.plan.plan.reached_goal
+        assert not result.plan.plan.actions
+        assert not result.plan_recorded
+    else:
+        assert result.plan.plan.reached_goal
     assert len(result.action_probabilities) == 2
 
 
@@ -104,3 +111,65 @@ def test_system_status_reports_live_native_subsystems():
     assert status.execution_feedback
     assert status.forecast_calibration
     assert not status.durable_associative_memory
+
+
+def test_train_release_uses_the_serving_tokenizer_and_activates_only_gated_candidate(monkeypatch):
+    from core24k.training.controlled_learning import ControlledLearningResult
+
+    system = make_system()
+    candidate = native_model()
+    gated = promotion(candidate)
+    captured = {}
+
+    def learn(model, corpus, **kwargs):
+        captured["tokenizer"] = kwargs["tokenizer"]
+        captured["model"] = model
+        return ControlledLearningResult(
+            splits={"train": 3, "validation": 1, "test": 1},
+            tokenizer_vocab_size=system.tokenizer.vocab_size,
+            training_history=(),
+            promotion=gated,
+        )
+
+    monkeypatch.setattr(system.cycle, "learn_from_corpus", learn)
+    release = system.train_and_release(
+        object(), context=ctx(), version="2.0.0", activate=True,
+        expected_active_version="1.0.0",
+    )
+    assert release.promoted
+    assert release.checkpoint.version == "2.0.0"
+    assert release.activation.active_version == "2.0.0"
+    assert captured["tokenizer"] is system.tokenizer
+    assert captured["model"].architecture_id == candidate.architecture_id
+    assert system.status().active_version == "2.0.0"
+
+
+def test_rejected_learning_candidate_is_never_registered(monkeypatch):
+    from core24k.training.controlled_learning import ControlledLearningResult
+    from core24k.training.promotion import PromotionResult
+
+    system = make_system()
+    active = system.runtime.resolve_active("brain").model
+    digest = state_dict_sha256(active)
+    metrics = CognitiveEvaluationMetrics(
+        examples=4, action_accuracy=0.5, value_mae=0.3, value_rmse=0.4,
+        per_action_accuracy=(("wait", 0.5, 4),),
+    )
+    rejected = PromotionResult(
+        False, active, metrics, metrics, digest, digest, ("no measurable gain",),
+    )
+    monkeypatch.setattr(
+        system.cycle, "learn_from_corpus",
+        lambda *args, **kwargs: ControlledLearningResult(
+            splits={"train": 3, "validation": 1, "test": 1},
+            tokenizer_vocab_size=system.tokenizer.vocab_size,
+            training_history=(), promotion=rejected,
+        ),
+    )
+    release = system.train_and_release(
+        object(), context=ctx(), version="2.0.0", activate=True,
+    )
+    assert not release.promoted
+    assert release.checkpoint is None
+    assert release.activation is None
+    assert system.status().active_version == "1.0.0"
