@@ -78,3 +78,64 @@ def test_injected_stores_are_reused_without_copying() -> None:
     memory = CognitiveMemory(episodic=episodes, beliefs=beliefs)
     assert memory.episodic is episodes
     assert memory.beliefs is beliefs
+
+
+def test_unified_retrieval_links_evidence_and_keeps_conflicts_visible():
+    from core24k.memory.episodic import Episode
+    from core24k.memory.retrieval import MemoryRecord
+
+    memory = setup_memory()
+    proposition = Proposition("24K Core", "contains", "Memory")
+    memory.add_evidence(Evidence("ev-support", proposition, "source-a", 0.9, NOW))
+    memory.add_evidence(Evidence(
+        "ev-refute", proposition, "source-b", 0.8, NOW, supports=False
+    ))
+    memory.add_relation(SemanticRelation(
+        "rel-contested", "core", "contains", "memory", "source-a",
+        "ev-support", True, "tenant-a:model-a",
+    ))
+    memory.record_verified_episode(Episode(
+        "episode-1", NOW, "implemented", "24K Core", ("builder",),
+        "memory integrated", "verified-commit", "signed-ci",
+    ), context_ref="tenant-a:model-a")
+    memory.record_episode(Episode(
+        "episode-unverified", NOW, "claimed", "24K Core", ("observer",),
+        "memory works", "chat",
+    ))
+    memory.remember(MemoryRecord(
+        memory_id="record-1", tenant_id="tenant-a",
+        content="24K Core memory retrieval design notes",
+        memory_type="documentation", source="repo-docs",
+        license_id="license:repo", rights_verified=True,
+        provenance="repository", created_at=NOW, tags=("memory",),
+        confidence=0.8,
+    ))
+
+    hits = memory.retrieve_unified(
+        "24K Core memory", context_ref="tenant-a:model-a",
+        tenant_id="tenant-a", limit=20,
+    )
+    relation = next(item for item in hits if item.kind == "semantic_relation")
+    assert relation.status == "contested"
+    assert set(relation.evidence_ids) == {"ev-support", "ev-refute"}
+    assert any(item.kind == "verified_episode" for item in hits)
+    assert any(item.kind == "source_record" for item in hits)
+    assert all(item.evidence_ids != ("episode-unverified",) for item in hits)
+
+
+def test_unified_retrieval_never_crosses_tenant_for_source_records():
+    from core24k.memory.retrieval import MemoryRecord
+
+    memory = setup_memory()
+    memory.remember(MemoryRecord(
+        memory_id="private-b", tenant_id="tenant-b",
+        content="private 24K Core memory",
+        memory_type="note", source="private", license_id="license:b",
+        rights_verified=True, provenance="private",
+        created_at=NOW, tags=(), confidence=1.0,
+    ))
+    hits = memory.retrieve_unified(
+        "24K Core memory", context_ref="tenant-a:model-a",
+        tenant_id="tenant-a", limit=10,
+    )
+    assert all(item.source != "private" for item in hits)

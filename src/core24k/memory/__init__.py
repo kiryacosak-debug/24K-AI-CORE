@@ -1,6 +1,6 @@
 """Composable cognitive memory primitives."""
 
-from .cognitive import CognitiveContext, CognitiveMemory
+from .cognitive import CognitiveContext, CognitiveMemory, UnifiedMemoryHit
 from .episodic import Episode, EpisodicMemory
 from .neural import NeuralMemoryBatch, NeuralMemoryEntry, TenantNeuralMemoryStore
 from .retrieval import (
@@ -16,5 +16,5 @@ __all__ = [
     "ErrorObservation", "ErrorPattern", "MemoryRecord", "NeuralMemoryBatch",
     "NeuralMemoryEntry", "ProvenanceMemory", "RepeatedErrorTracker",
     "RetrievalHit", "SemanticMemory", "SemanticRelation", "SQLiteSemanticMemoryStore",
-    "TenantNeuralMemoryStore", "SQLiteConversationStore",
+    "TenantNeuralMemoryStore", "SQLiteConversationStore", "UnifiedMemoryHit",
 ]

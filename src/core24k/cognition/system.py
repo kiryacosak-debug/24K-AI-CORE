@@ -378,6 +378,7 @@ class NativeCognitiveSystem:
             self.restore_semantic_memory(context=context)
         semantic_context = self.cycle.memory.semantic_context_text(
             text, context_ref=self._semantic_context_ref(context),
+            tenant_id=context.tenant.tenant_id,
         )
         if semantic_context:
             text = f"{semantic_context}\n\nCurrent request: {text}"
@@ -427,6 +428,7 @@ class NativeCognitiveSystem:
             self.restore_semantic_memory(context=context)
         semantic_context = self.cycle.memory.semantic_context_text(
             prompt, context_ref=self._semantic_context_ref(context),
+            tenant_id=context.tenant.tenant_id,
         )
         if semantic_context:
             prompt = f"{semantic_context}\n\nCurrent request: {prompt}"
