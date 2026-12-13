@@ -222,6 +222,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
     action_outcome_baseline_loss = language_loss.new_zeros(())
     video_outcome_prediction_loss = language_loss.new_zeros(())
     video_action_transition_loss = language_loss.new_zeros(())
+    video_action_outcome_alignment_loss = language_loss.new_zeros(())
     action_outcome_uncertainty_loss = language_loss.new_zeros(())
     action_utility_alignment_loss = language_loss.new_zeros(())
     action_confidence_calibration_loss = language_loss.new_zeros(())
@@ -495,6 +496,18 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
                 torch.cat((left, action_context), dim=-1),
             )
             video_action_transition_loss = F.smooth_l1_loss(action_conditioned, right.detach())
+            # Bind the general action-outcome predictor to the observed visual
+            # consequence for the action that was actually taken.
+            predicted_action_outcomes = output.predicted_action_outcomes
+            if predicted_action_outcomes is None:
+                raise RuntimeError("native action outcome predictor is missing")
+            selected_action_outcome = predicted_action_outcomes.gather(
+                1, action_targets[:, None, None].expand(-1, 1, model.width),
+            ).squeeze(1)
+            observed_visual_consequence = right.detach().mean(dim=1)
+            video_action_outcome_alignment_loss = F.smooth_l1_loss(
+                selected_action_outcome, observed_visual_consequence,
+            )
         video_difficulty_weight_mean = difficulty_weights.mean()
         video_difficulty_weight_max = difficulty_weights.max()
         temporal_order_loss = F.cross_entropy(
@@ -521,6 +534,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         + action_confidence_calibration_weight * action_confidence_calibration_loss
         + 0.2 * semantic_grounding_loss
         + 0.2 * video_action_transition_loss
+        + 0.2 * video_action_outcome_alignment_loss
     )
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
@@ -537,6 +551,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         "action_outcome_baseline_loss": action_outcome_baseline_loss,
         "video_outcome_prediction_loss": video_outcome_prediction_loss,
         "video_action_transition_loss": video_action_transition_loss,
+        "video_action_outcome_alignment_loss": video_action_outcome_alignment_loss,
         "action_outcome_uncertainty_loss": action_outcome_uncertainty_loss,
         "action_utility_alignment_loss": action_utility_alignment_loss,
         "action_confidence_calibration_loss": action_confidence_calibration_loss,
