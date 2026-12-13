@@ -117,6 +117,7 @@ class NativeCognitiveSystem:
         ontology: ActionOntology,
         cycle: CognitiveCycle | None = None,
         semantic_store: Any | None = None,
+        conversation_store: Any | None = None,
     ) -> None:
         if not isinstance(runtime, CognitiveModelRuntime):
             raise TypeError("runtime must be a CognitiveModelRuntime")
@@ -134,6 +135,12 @@ class NativeCognitiveSystem:
         if semantic_store is not None and not callable(getattr(semantic_store, "save", None)):
             raise TypeError("semantic_store must provide save(memory, context=..., context_ref=...)")
         self.semantic_store = semantic_store
+        if conversation_store is not None and not all(
+            callable(getattr(conversation_store, name, None))
+            for name in ("load", "append", "clear")
+        ):
+            raise TypeError("conversation_store must provide load, append, and clear")
+        self.conversation_store = conversation_store
         if self.cycle.memory is None:
             from core24k.memory.cognitive import CognitiveMemory
             self.cycle.memory = CognitiveMemory(beliefs=self.cycle.beliefs)
@@ -162,6 +169,7 @@ class NativeCognitiveSystem:
         connection_factory: Any,
         forecast_database_path: str,
         semantic_database_path: str | None = None,
+        conversation_database_path: str | None = None,
         cycle_options: Mapping[str, Any] | None = None,
     ) -> "NativeCognitiveSystem":
         """Build the integrated system with durable tenant-scoped memory + calibration.
@@ -202,9 +210,14 @@ class NativeCognitiveSystem:
         if semantic_database_path is not None:
             from core24k.memory.semantic_persistence import SQLiteSemanticMemoryStore
             semantic_store = SQLiteSemanticMemoryStore(semantic_database_path)
+        conversation_store = None
+        if conversation_database_path is not None:
+            from core24k.memory.conversation_persistence import SQLiteConversationStore
+            conversation_store = SQLiteConversationStore(conversation_database_path)
         system = cls(
             runtime=runtime, model_id=model_id, tokenizer=tokenizer,
             ontology=ontology, cycle=cycle, semantic_store=semantic_store,
+            conversation_store=conversation_store,
         )
         if semantic_store is not None:
             system.restore_semantic_memory(context=context)
@@ -263,7 +276,14 @@ class NativeCognitiveSystem:
         if type(max_turn_characters) is not int or max_turn_characters < 1:
             raise ValueError("max_turn_characters must be a positive integer")
         key = (context.tenant.tenant_id, conversation_id.strip())
-        history = self._conversations.setdefault(key, [])
+        if self.conversation_store is not None:
+            history = list(self.conversation_store.load(
+                context=context, conversation_id=conversation_id,
+                limit=max_history_turns,
+            ))
+            self._conversations[key] = history
+        else:
+            history = self._conversations.setdefault(key, [])
         bounded_message = message.strip()[-max_turn_characters:]
         recent_history = history[-max_history_turns:] if max_history_turns else []
         transcript = [
@@ -290,6 +310,17 @@ class NativeCognitiveSystem:
                 "assistant", response.text[-max_turn_characters:], now,
             ),
         ))
+        if self.conversation_store is not None:
+            self.conversation_store.append(
+                (
+                    CognitiveConversationTurn("user", bounded_message, now),
+                    CognitiveConversationTurn(
+                        "assistant", response.text[-max_turn_characters:], now,
+                    ),
+                ),
+                context=context, conversation_id=conversation_id,
+                max_turns=max_history_turns * 2,
+            )
         keep = max_history_turns * 2
         if keep == 0:
             history.clear()
@@ -308,9 +339,16 @@ class NativeCognitiveSystem:
         self._authorize(context)
         if not isinstance(conversation_id, str) or not conversation_id.strip():
             raise ValueError("conversation_id must be non-empty")
-        return self._conversations.pop(
+        local_removed = self._conversations.pop(
             (context.tenant.tenant_id, conversation_id.strip()), None,
         ) is not None
+        durable_removed = (
+            self.conversation_store.clear(
+                context=context, conversation_id=conversation_id,
+            )
+            if self.conversation_store is not None else False
+        )
+        return local_removed or durable_removed
 
     def reason(
         self,

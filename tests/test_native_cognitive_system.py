@@ -499,3 +499,37 @@ def test_converse_clear_is_tenant_scoped_and_validates_input(monkeypatch):
     )
     with pytest.raises(ValueError, match="message must be non-empty"):
         system.converse(" ", context=ctx(), conversation_id="bad")
+
+
+def test_sqlite_conversation_memory_survives_system_restart_and_is_tenant_scoped(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from core24k.memory.conversation_persistence import SQLiteConversationStore
+    database = tmp_path / "conversations.sqlite"
+    first = make_system()
+    first.conversation_store = SQLiteConversationStore(database)
+    monkeypatch.setattr(first, "generate", lambda prompt, **kwargs: SimpleNamespace(text="answer one"))
+    first.converse("remember across restart", context=ctx(), conversation_id="persisted")
+    restarted = make_system()
+    restarted.conversation_store = SQLiteConversationStore(database)
+    captured = []
+    monkeypatch.setattr(restarted, "generate",
+        lambda prompt, **kwargs: (captured.append(prompt) or SimpleNamespace(text="answer two")))
+    result = restarted.converse("continue after restart", context=ctx(), conversation_id="persisted")
+    assert result.history_turns == 2
+    assert "remember across restart" in captured[0]
+    assert len(restarted.conversation_store.load(context=ctx(), conversation_id="persisted")) == 4
+    assert restarted.conversation_store.load(context=ctx("tenant-y"), conversation_id="persisted") == ()
+
+
+def test_sqlite_conversation_clear_removes_only_authenticated_tenant_scope(tmp_path):
+    from core24k.memory.conversation_persistence import SQLiteConversationStore
+    from core24k.cognition.system import CognitiveConversationTurn
+    store = SQLiteConversationStore(tmp_path / "conversations.sqlite")
+    now = datetime.now(timezone.utc)
+    store.append((CognitiveConversationTurn("user", "private", now),),
+                 context=ctx(), conversation_id="same-id")
+    store.append((CognitiveConversationTurn("user", "other tenant", now),),
+                 context=ctx("tenant-y"), conversation_id="same-id")
+    assert store.clear(context=ctx(), conversation_id="same-id")
+    assert store.load(context=ctx(), conversation_id="same-id") == ()
+    assert len(store.load(context=ctx("tenant-y"), conversation_id="same-id")) == 1
