@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 from io import BytesIO
-from typing import Any
 
 import torch
 from PIL import Image
 from torch import Tensor
 
-from core24k.auth.session import PrincipalContext, require_same_tenant
+from core24k.auth.session import PrincipalContext
 from core24k.jobs.worker import BackendFailure
 from core24k.storage.private_assets import AssetKind, AssetStorageError, PrivateAssetService
 
