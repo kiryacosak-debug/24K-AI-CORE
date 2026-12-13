@@ -12,6 +12,14 @@ from core24k.models.cognitive_core import NativeCognitiveCore
 from core24k.cognition.serving import CognitiveServingRuntime
 from core24k.tokenization import NativeBPETokenizer
 @dataclass(frozen=True)
+class CognitiveGenerationResult:
+    model_version: str
+    text: str
+    token_ids: tuple[int, ...]
+    generated_tokens: int
+
+
+@dataclass(frozen=True)
 class CognitiveAgentResult:
     model_version:str
     plan_id:str
@@ -92,3 +100,71 @@ class NativeCognitiveAgent:
         att=None if out.memory_attention is None else tuple(float(x) for x in out.memory_attention[0].cpu().tolist())
         selected_action = None if decision_deferred or not plan.plan.actions else plan.plan.actions[0]
         return CognitiveAgentResult(snap.version.version,plan_id,plan,selected_action,scores,float(out.value[0].item()),att,recorded,decision_confidence,decision_deferred)
+
+    def generate(
+        self,
+        prompt: str,
+        *,
+        max_new_tokens: int = 128,
+        context: Any = None,
+        visual_inputs: Mapping[str, Tensor] | None = None,
+        images: Tensor | None = None,
+        video_clips: Tensor | None = None,
+        memory_limit: int = 8,
+        temperature: float = 1.0,
+        top_k: int = 0,
+        do_sample: bool = False,
+    ) -> CognitiveGenerationResult:
+        """Generate a continuation using native weights and retrieved experience."""
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValueError("prompt must be non-empty")
+        if type(memory_limit) is not int or memory_limit < 1:
+            raise ValueError("memory_limit must be positive")
+        snapshot = self.serving.snapshot()
+        model = snapshot.model
+        if not isinstance(model, NativeCognitiveCore):
+            raise TypeError("snapshot must contain NativeCognitiveCore")
+        if model.vocab_size < self.tokenizer.vocab_size:
+            raise ValueError("tokenizer vocabulary exceeds model vocabulary")
+        token_ids = self.tokenizer.encode(prompt, add_bos=True)
+        if len(token_ids) > model.max_sequence_length:
+            token_ids = [self.tokenizer.BOS_ID, *token_ids[-(model.max_sequence_length - 1):]]
+        device = next(model.parameters()).device
+        input_ids = torch.tensor([token_ids], dtype=torch.long, device=device)
+        mask = torch.ones_like(input_ids, dtype=torch.bool)
+        visual = None if visual_inputs is None else {
+            name: value.to(device) for name, value in visual_inputs.items()
+        }
+        image_batch = None if images is None else images.to(device)
+        video_batch = None if video_clips is None else video_clips.to(device)
+        memory = None
+        if self.cycle.associative_memory is not None:
+            if context is None:
+                raise ValueError("authenticated context required for durable memory")
+            memory = self.cycle.memory_model_inputs_for_context(
+                model=model, context=context, input_ids=input_ids,
+                attention_mask=mask, visual_inputs=visual,
+                images=image_batch, video_clips=video_batch, limit=memory_limit,
+            )
+            if memory is not None:
+                memory = {name: value.to(device) for name, value in memory.items()}
+        generated = model.generate(
+            input_ids,
+            max_new_tokens=max_new_tokens,
+            attention_mask=mask,
+            visual_inputs=visual,
+            images=image_batch,
+            video_clips=video_batch,
+            **(memory or {}),
+            temperature=temperature,
+            top_k=top_k,
+            do_sample=do_sample,
+            eos_token_id=self.tokenizer.EOS_ID,
+        )
+        continuation = tuple(int(value) for value in generated[0, len(token_ids):].tolist())
+        return CognitiveGenerationResult(
+            model_version=snapshot.version.version,
+            text=self.tokenizer.decode(continuation),
+            token_ids=continuation,
+            generated_tokens=len(continuation),
+        )

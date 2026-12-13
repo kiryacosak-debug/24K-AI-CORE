@@ -542,3 +542,98 @@ class NativeCognitiveCore(nn.Module):
             risk_aversion, conservative_action_values, predicted_action_confidences,
             predicted_action_calibration, decision_confidence, decision_defer,
         )
+
+
+    @torch.inference_mode()
+    def generate(
+        self,
+        input_ids: Tensor,
+        *,
+        max_new_tokens: int = 128,
+        attention_mask: Tensor | None = None,
+        visual_inputs: Mapping[str, Tensor] | None = None,
+        images: Tensor | None = None,
+        video_clips: Tensor | None = None,
+        memory_keys: Tensor | None = None,
+        memory_values: Tensor | None = None,
+        memory_mask: Tensor | None = None,
+        temperature: float = 1.0,
+        top_k: int = 0,
+        do_sample: bool = False,
+        eos_token_id: int | None = 258,
+    ) -> Tensor:
+        """Autoregressively decode with the native causal transformer.
+
+        This is an inference primitive, not a claim of language competence:
+        useful output quality depends on the model having been trained.
+        """
+        if input_ids.ndim != 2 or input_ids.shape[1] < 1:
+            raise ValueError("input_ids must have shape [batch, non-empty sequence]")
+        if type(max_new_tokens) is not int or max_new_tokens < 0:
+            raise ValueError("max_new_tokens must be a non-negative integer")
+        if input_ids.shape[1] + max_new_tokens > self.max_sequence_length:
+            raise ValueError("prompt plus generated tokens exceeds model maximum sequence length")
+        if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not math.isfinite(float(temperature)) or temperature <= 0:
+            raise ValueError("temperature must be positive and finite")
+        if type(top_k) is not int or top_k < 0 or top_k > self.vocab_size:
+            raise ValueError("top_k must be an integer in [0, vocab_size]")
+        if type(do_sample) is not bool:
+            raise TypeError("do_sample must be boolean")
+        if eos_token_id is not None and (
+            type(eos_token_id) is not int or not 0 <= eos_token_id < self.vocab_size
+        ):
+            raise ValueError("eos_token_id must be None or a valid vocabulary ID")
+        if input_ids.dtype not in (torch.int32, torch.int64):
+            raise ValueError("input_ids must use an integer token dtype")
+        if input_ids.device != next(self.parameters()).device:
+            raise ValueError("input_ids must be on the model device")
+        valid = (
+            torch.ones_like(input_ids, dtype=torch.bool)
+            if attention_mask is None else attention_mask.to(
+                device=input_ids.device, dtype=torch.bool,
+            )
+        )
+        if valid.shape != input_ids.shape or not bool(valid.any(dim=1).all()):
+            raise ValueError("attention_mask must match input_ids and contain a valid token per row")
+        was_training = self.training
+        self.eval()
+        generated = input_ids
+        finished = torch.zeros(input_ids.shape[0], dtype=torch.bool, device=input_ids.device)
+        try:
+            for _ in range(max_new_tokens):
+                output = self(
+                    generated,
+                    attention_mask=valid,
+                    visual_inputs=visual_inputs,
+                    images=images,
+                    video_clips=video_clips,
+                    memory_keys=memory_keys,
+                    memory_values=memory_values,
+                    memory_mask=memory_mask,
+                )
+                logits = output.token_logits[:, -1, :].float() / float(temperature)
+                logits[:, self.pad_token_id] = torch.finfo(logits.dtype).min
+                if 257 < self.vocab_size:
+                    logits[:, 257] = torch.finfo(logits.dtype).min
+                if top_k:
+                    threshold = torch.topk(logits, min(top_k, self.vocab_size), dim=-1).values[:, -1:]
+                    logits = logits.masked_fill(logits < threshold, torch.finfo(logits.dtype).min)
+                if do_sample:
+                    probabilities = torch.softmax(logits, dim=-1)
+                    next_token = torch.multinomial(probabilities, num_samples=1).squeeze(1)
+                else:
+                    next_token = logits.argmax(dim=-1)
+                next_token = torch.where(
+                    finished,
+                    torch.full_like(next_token, self.pad_token_id),
+                    next_token,
+                )
+                generated = torch.cat((generated, next_token[:, None]), dim=1)
+                valid = torch.cat((valid, (~finished)[:, None]), dim=1)
+                if eos_token_id is not None:
+                    finished = finished | (next_token == eos_token_id)
+                    if bool(finished.all()):
+                        break
+            return generated
+        finally:
+            self.train(was_training)

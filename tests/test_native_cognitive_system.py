@@ -274,3 +274,26 @@ def test_native_reasoning_fuses_rgb_image_and_video_clip_inputs():
     assert result.model_version == "1.0.0"
     assert len(result.action_probabilities) == 2
     assert 0.0 <= result.decision_confidence <= 1.0
+
+
+def test_native_system_generates_text_with_native_model_and_image_video_context():
+    import torch
+
+    system = make_system()
+    result = system.generate(
+        "A scene begins",
+        context=ctx(),
+        max_new_tokens=2,
+        images=torch.rand(1, 3, 16, 16),
+        video_clips=torch.rand(1, 3, 4, 16, 16),
+    )
+    assert result.model_version == "1.0.0"
+    assert result.generated_tokens <= 2
+    assert isinstance(result.text, str)
+    assert len(result.token_ids) == result.generated_tokens
+
+
+def test_native_generation_rejects_context_from_another_tenant():
+    system = make_system()
+    with pytest.raises(PermissionError, match="outside the authenticated tenant"):
+        system.generate("continue", context=ctx("tenant-y"), max_new_tokens=1)

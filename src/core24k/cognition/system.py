@@ -201,6 +201,35 @@ class NativeCognitiveSystem:
             feedback_store=feedback_store,
         )
 
+    def generate(
+        self,
+        prompt: str,
+        *,
+        context: PrincipalContext,
+        max_new_tokens: int = 128,
+        visual_inputs: Mapping[str, Tensor] | None = None,
+        images: Tensor | None = None,
+        video_clips: Tensor | None = None,
+        memory_limit: int = 8,
+        temperature: float = 1.0,
+        top_k: int = 0,
+        do_sample: bool = False,
+    ) -> Any:
+        """Generate native text conditioned on current text, image/video, and memory."""
+        self._authorize(context)
+        return self.agent.generate(
+            prompt,
+            max_new_tokens=max_new_tokens,
+            context=context,
+            visual_inputs=visual_inputs,
+            images=images,
+            video_clips=video_clips,
+            memory_limit=memory_limit,
+            temperature=temperature,
+            top_k=top_k,
+            do_sample=do_sample,
+        )
+
     def observe(
         self,
         plan_id: str,
