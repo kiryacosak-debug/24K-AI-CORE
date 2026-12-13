@@ -294,27 +294,52 @@ class CognitiveMemory:
         self, query: str, *, context_ref: str, tenant_id: str | None = None,
         limit: int = 8,
     ) -> str:
-        """Render unified retrieved memory with explicit evidence-state labels."""
-        if tenant_id is None:
-            # Backward-compatible semantic-only retrieval; no tenant records
-            # or episodic material are exposed without an explicit tenant.
-            tenant_id = "__semantic_only__"
-        hits = self.retrieve_unified(
-            query, context_ref=context_ref, tenant_id=tenant_id, limit=limit,
-        )
-        if not hits:
+        """Render only query-relevant, evidence-supported semantic facts.
+
+        Contested, unsupported, negative, unscoped, and evidence-free edges
+        remain available through retrieve_unified(), but are never injected
+        into the model prompt as factual context.
+        """
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("query must be non-empty")
+        if not isinstance(context_ref, str) or not context_ref.strip():
+            raise ValueError("context_ref must be non-empty")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise ValueError("limit must be a positive integer")
+        terms = {part.casefold() for part in query.split() if len(part) > 2}
+        if not terms:
             return ""
-        lines = [
-            f"- [{item.kind}; status={item.status}; source={item.source}; "
-            f"evidence={','.join(item.evidence_ids) or 'none'}] {item.content}"
-            for item in hits
-        ]
-        return (
-            "Unified retrieved memory. Status describes available evidence, "
-            "not certainty; contested, refuted, unverified, and source-only "
-            "items are context candidates, never established facts:\n"
-            + "\n".join(lines)
-        )
+        concepts = {item.concept_id: item for item in self.semantic.concepts()}
+        selected: list[str] = []
+        for relation in self.semantic.relations(context_ref=context_ref):
+            if not relation.polarity or relation.evidence_id is None:
+                continue
+            subject = concepts.get(relation.subject_id)
+            object_ = concepts.get(relation.object_id)
+            if subject is None or object_ is None:
+                continue
+            assessment = self.assess_relation_evidence(relation)
+            if assessment is None or assessment.status is not BeliefStatus.SUPPORTED:
+                continue
+            proposition = assessment.proposition
+            if (proposition.subject != subject.label
+                    or proposition.attribute != relation.predicate
+                    or proposition.value != object_.label):
+                continue
+            searchable = {part.casefold() for part in
+                          f"{subject.label} {relation.predicate} {object_.label}".split()
+                          if len(part) > 2}
+            if not terms.intersection(searchable):
+                continue
+            selected.append(
+                f"- {subject.label} {relation.predicate} {object_.label} "
+                f"[source: {relation.source}; evidence: {relation.evidence_id}]"
+            )
+            if len(selected) >= limit:
+                break
+        if not selected:
+            return ""
+        return "Verified semantic memory (scoped evidence; not universal truth):\n" + "\n".join(selected)
 
     def assess_relation_evidence(self, relation: SemanticRelation) -> BeliefAssessment | None:
         if relation.evidence_id is None:

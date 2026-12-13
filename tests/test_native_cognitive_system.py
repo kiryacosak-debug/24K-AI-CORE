@@ -533,3 +533,34 @@ def test_sqlite_conversation_clear_removes_only_authenticated_tenant_scope(tmp_p
     assert store.clear(context=ctx(), conversation_id="same-id")
     assert store.load(context=ctx(), conversation_id="same-id") == ()
     assert len(store.load(context=ctx("tenant-y"), conversation_id="same-id")) == 1
+
+
+def test_system_exposes_unified_memory_with_tenant_authorization():
+    from core24k.cognition.beliefs import Evidence, Proposition
+    from core24k.memory.semantic import Concept, SemanticRelation
+
+    system = make_system()
+    system.cycle.memory.add_concept(Concept("core", "24K Core", "system"))
+    system.cycle.memory.add_concept(Concept("memory", "Memory", "module"))
+    proposition = Proposition("24K Core", "contains", "Memory")
+    system.cycle.memory.add_evidence(Evidence(
+        "ev-core-memory", proposition, "verified-review", 0.9,
+        datetime.now(timezone.utc),
+    ))
+    system.cycle.memory.add_evidence(Evidence(
+        "ev-core-memory-conflict", proposition, "counter-review", 0.8,
+        datetime.now(timezone.utc), supports=False,
+    ))
+    system.cycle.memory.add_relation(SemanticRelation(
+        "rel-core-memory", "core", "contains", "memory",
+        "verified-review", "ev-core-memory", True, "tenant-x:brain",
+    ))
+
+    hits = system.retrieve_unified_memory("24K Core memory", context=ctx())
+    relation = next(item for item in hits if item.kind == "semantic_relation")
+    assert relation.status == "contested"
+    assert set(relation.evidence_ids) == {
+        "ev-core-memory", "ev-core-memory-conflict",
+    }
+    with pytest.raises(PermissionError):
+        system.retrieve_unified_memory("24K Core memory", context=ctx("tenant-y"))

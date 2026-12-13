@@ -249,6 +249,20 @@ class NativeCognitiveSystem:
             context_ref=self._semantic_context_ref(context),
         )
 
+    def retrieve_unified_memory(
+        self, query: str, *, context: PrincipalContext, limit: int = 8,
+    ) -> tuple[Any, ...]:
+        """Retrieve linked memories with explicit evidence status under tenant auth."""
+        self._authorize(context)
+        if self.semantic_store is not None:
+            self.restore_semantic_memory(context=context)
+        return self.cycle.memory.retrieve_unified(
+            query,
+            context_ref=self._semantic_context_ref(context),
+            tenant_id=context.tenant.tenant_id,
+            limit=limit,
+        )
+
     def converse(
         self,
         message: str,
