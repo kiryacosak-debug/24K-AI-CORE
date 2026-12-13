@@ -265,9 +265,10 @@ class NativeCognitiveSystem:
         key = (context.tenant.tenant_id, conversation_id.strip())
         history = self._conversations.setdefault(key, [])
         bounded_message = message.strip()[-max_turn_characters:]
+        recent_history = history[-max_history_turns:] if max_history_turns else []
         transcript = [
             f"{turn.role}: {turn.content}"
-            for turn in history[-max_history_turns:]
+            for turn in recent_history
         ]
         transcript.append(f"user: {bounded_message}")
         prompt = (
@@ -289,8 +290,10 @@ class NativeCognitiveSystem:
                 "assistant", response.text[-max_turn_characters:], now,
             ),
         ))
-        keep = max(2, max_history_turns * 2)
-        if len(history) > keep:
+        keep = max_history_turns * 2
+        if keep == 0:
+            history.clear()
+        elif len(history) > keep:
             del history[:-keep]
         return CognitiveConversationResult(
             conversation_id=conversation_id.strip(),
