@@ -171,3 +171,45 @@ def test_persistent_intervention_outcomes_recalibrate_future_route_choice():
     )
     assert routes[0].plan.actions == ("safe_route",)
     assert routes[1].plan.actions == ("unsafe_shortcut",)
+
+
+def test_native_forecasts_are_corrected_by_persistent_intervention_history():
+    from core24k.data.cognitive_experiences import CognitiveExperienceCorpus, CognitiveTrainingExample
+
+    class Store:
+        def load(self, *, context):
+            corpus = CognitiveExperienceCorpus()
+            for index in range(5):
+                corpus.add(CognitiveTrainingExample(
+                    example_id=f"durable-intervention-{index}", group_id="controlled-study",
+                    text=f"Verified intervention {index}.", action_id="inspect",
+                    value_target=0.0, source="signed-intervention-monitor",
+                    license_id="license:owned", rights_verified=True,
+                    counterfactual_action_values={"shortcut": -0.9, "safe": 0.9},
+                ))
+            return corpus
+
+    cycle = CognitiveCycle()
+    ready = Proposition("task", "state", "ready")
+    done = Proposition("task", "state", "done")
+    cycle.beliefs.add(
+        Evidence("ready-proof", ready, "verified-input", 0.96, NOW, True, "signed")
+    )
+    actions = (
+        ActionOperator("shortcut", frozenset({proposition_fact(ready)}),
+                       frozenset({proposition_fact(done)}), cost=1),
+        ActionOperator("safe", frozenset({proposition_fact(ready)}),
+                       frozenset({proposition_fact(done)}), cost=1),
+    )
+    output = SimpleNamespace(
+        predicted_action_utilities=torch.tensor([[0.7, 0.7]]),
+        predicted_action_confidences=torch.tensor([[0.9, 0.9]]),
+    )
+    routes = cycle.compare_plans_with_model_forecasts(
+        model_output=output, action_indices={"shortcut": 0, "safe": 1},
+        known_propositions=(ready, done), goals=(done,), actions=actions,
+        max_plans=2, experience_store=Store(), store_context=object(),
+        min_intervention_examples=2,
+    )
+    assert routes[0].plan.actions == ("safe",)
+    assert routes[1].plan.actions == ("shortcut",)
