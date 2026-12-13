@@ -88,7 +88,7 @@ class SQLitePrivateStorage:
             ).fetchall()
         return tuple(self._profile(row) for row in rows if can_read_profile(self._profile(row), context.principal))
 
-    def get(self, profile_id: str, context: PrincipalContext) -> ProfileRecord:
+    def _get_profile(self, profile_id: str, context: PrincipalContext) -> ProfileRecord:
         with self._connect() as db:
             row = db.execute(
                 "SELECT profile_id,owner_id,visibility,display_name FROM core_profiles "
@@ -103,7 +103,7 @@ class SQLitePrivateStorage:
             raise ProfileAccessError("profile is private or unavailable")
         return profile
 
-    def create(self, profile: ProfileRecord, context: PrincipalContext) -> ProfileRecord:
+    def _create_profile(self, profile: ProfileRecord, context: PrincipalContext) -> ProfileRecord:
         if profile.is_system_template or profile.owner_id != context.principal.user_id:
             raise ProfileAccessError("private profile owner must match authenticated account")
         require_same_tenant(context.tenant.tenant_id, context)
@@ -117,7 +117,7 @@ class SQLitePrivateStorage:
         return profile
 
     def update(self, profile: ProfileRecord, context: PrincipalContext) -> ProfileRecord:
-        current = self.get(profile.profile_id, context)
+        current = self._get_profile(profile.profile_id, context)
         if not can_update_profile(current, context.principal) or profile.owner_id != current.owner_id:
             raise ProfileAccessError("profile cannot be modified by this account")
         if profile.is_system_template:
@@ -134,7 +134,7 @@ class SQLitePrivateStorage:
         return profile
 
     def delete(self, profile_id: str, context: PrincipalContext) -> None:
-        profile = self.get(profile_id, context)
+        profile = self._get_profile(profile_id, context)
         if not can_delete_profile(profile, context.principal):
             raise ProfileAccessError("profile cannot be deleted")
         with self._connect() as db:
@@ -151,14 +151,14 @@ class SQLitePrivateStorage:
             if result.rowcount != 1:
                 raise KeyError(profile_id)
 
-    def put_private(self, object_key: str, content: bytes, media_type: str) -> None:
+    def _put_private(self, object_key: str, content: bytes, media_type: str) -> None:
         with self._connect() as db:
             db.execute(
                 "INSERT INTO core_private_objects(object_key,media_type,content) VALUES(?,?,?)",
                 (object_key, media_type, sqlite3.Binary(content)),
             )
 
-    def get_private(self, object_key: str) -> bytes:
+    def _get_private(self, object_key: str) -> bytes:
         with self._connect() as db:
             row = db.execute(
                 "SELECT content FROM core_private_objects WHERE object_key=?", (object_key,)
@@ -167,7 +167,7 @@ class SQLitePrivateStorage:
             raise KeyError(object_key)
         return bytes(row[0])
 
-    def delete(self, object_key: str) -> None:
+    def _delete_object(self, object_key: str) -> None:
         with self._connect() as db:
             db.execute("DELETE FROM core_private_objects WHERE object_key=?", (object_key,))
 
@@ -182,7 +182,7 @@ class SQLitePrivateStorage:
             content_sha256=str(row[6]), media_type=str(row[7]), byte_size=int(row[8]),
         )
 
-    def create(self, metadata: AssetMetadata, context: PrincipalContext) -> None:
+    def _create_asset_metadata(self, metadata: AssetMetadata, context: PrincipalContext) -> None:
         require_same_tenant(metadata.tenant_id, context)
         if metadata.owner_subject != context.principal.user_id:
             raise AssetStorageError("asset owner does not match authenticated account")
@@ -195,7 +195,7 @@ class SQLitePrivateStorage:
                  metadata.content_sha256, metadata.media_type, metadata.byte_size),
             )
 
-    def get(self, asset_id: str, context: PrincipalContext) -> AssetMetadata:
+    def _get_asset_metadata(self, asset_id: str, context: PrincipalContext) -> AssetMetadata:
         with self._connect() as db:
             row = db.execute(
                 "SELECT asset_id,tenant_id,owner_subject,profile_id,object_key,asset_kind,"
@@ -207,11 +207,62 @@ class SQLitePrivateStorage:
             raise AssetStorageError("asset is private or unavailable")
         return self._metadata(row)
 
-    def delete(self, asset_id: str, context: PrincipalContext) -> AssetMetadata:
-        metadata = self.get(asset_id, context)
+    def _delete_asset_metadata(self, asset_id: str, context: PrincipalContext) -> AssetMetadata:
+        metadata = self._get_asset_metadata(asset_id, context)
         with self._connect() as db:
             db.execute(
                 "DELETE FROM core_private_assets WHERE asset_id=? AND tenant_id=? AND owner_subject=?",
                 (asset_id, context.tenant.tenant_id, context.principal.user_id),
             )
         return metadata
+
+ 
+class SQLiteProfileRepository:
+    def __init__(self, storage: SQLitePrivateStorage) -> None:
+        self.storage = storage
+
+    def list_for(self, context: PrincipalContext) -> tuple[ProfileRecord, ...]:
+        return self.storage.list_for(context)
+
+    def get(self, profile_id: str, context: PrincipalContext) -> ProfileRecord:
+        return self.storage._get_profile(profile_id, context)
+
+    def create(self, profile: ProfileRecord, context: PrincipalContext) -> ProfileRecord:
+        return self.storage._create_profile(profile, context)
+
+    def update(self, profile: ProfileRecord, context: PrincipalContext) -> ProfileRecord:
+        return self.storage.update(profile, context)
+
+    def delete(self, profile_id: str, context: PrincipalContext) -> None:
+        self.storage.delete(profile_id, context)
+
+
+class SQLitePrivateObjectStore:
+    def __init__(self, storage: SQLitePrivateStorage) -> None:
+        self.storage = storage
+
+    def put_private(self, object_key: str, content: bytes, media_type: str) -> None:
+        self.storage._put_private(object_key, content, media_type)
+
+    def get_private(self, object_key: str) -> bytes:
+        return self.storage._get_private(object_key)
+
+    def delete(self, object_key: str) -> None:
+        self.storage._delete_object(object_key)
+
+    def presign_get(self, object_key: str, expires_in_seconds: int) -> str:
+        return self.storage.presign_get(object_key, expires_in_seconds)
+
+
+class SQLiteAssetMetadataRepository:
+    def __init__(self, storage: SQLitePrivateStorage) -> None:
+        self.storage = storage
+
+    def create(self, metadata: AssetMetadata, context: PrincipalContext) -> None:
+        self.storage._create_asset_metadata(metadata, context)
+
+    def get(self, asset_id: str, context: PrincipalContext) -> AssetMetadata:
+        return self.storage._get_asset_metadata(asset_id, context)
+
+    def delete(self, asset_id: str, context: PrincipalContext) -> AssetMetadata:
+        return self.storage._delete_asset_metadata(asset_id, context)
