@@ -81,18 +81,3 @@ def test_sqlite_store_round_trips_observed_counterfactual_values_and_tenant_scop
     assert restored.counterfactual_action_values == {"wait": -0.35, "turn": 0.8}
     assert reopened.load(context=context("tenant-b")).examples() == ()
 
-def test_sqlite_store_round_trips_observed_counterfactual_values_and_tenant_scope(tmp_path):
-    path = tmp_path / "counterfactual.sqlite3"
-    store = SQLiteCognitiveExperienceStore(path)
-    observed = CognitiveTrainingExample(
-        example_id="intervention-1", group_id="experiment-7",
-        text="Two explicitly observed action outcomes.", action_id="inspect",
-        value_target=0.1, source="owned-intervention-log",
-        license_id="license:owned", rights_verified=True,
-        counterfactual_action_values={"wait": -0.35, "turn": 0.8},
-    )
-    store.append(observed, context=context("tenant-a"))
-    reopened = SQLiteCognitiveExperienceStore(path)
-    restored = reopened.load(context=context("tenant-a")).examples()[0]
-    assert restored.counterfactual_action_values == {"wait": -0.35, "turn": 0.8}
-    assert reopened.load(context=context("tenant-b")).examples() == ()
