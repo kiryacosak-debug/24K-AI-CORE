@@ -24,6 +24,8 @@ class AssetKind(str, Enum):
     POSE_REFERENCE = "pose_reference"
     BODY_REFERENCE = "body_reference"
     OTHER = "other"
+    NATIVE_IMAGE = "native_image"
+    NATIVE_VIDEO = "native_video"
 
 
 @dataclass(frozen=True)
@@ -207,6 +209,62 @@ class PrivateAssetService:
             raise
         return record
 
+
+    def upload_generated_media(
+        self, *, profile_id: str, asset_kind: AssetKind, content: bytes,
+        media_type: str, context: PrincipalContext,
+    ) -> AssetMetadata:
+        """Persist a native PNG or MP4 output inside an authorized private profile."""
+        allowed = {AssetKind.NATIVE_IMAGE: "image/png", AssetKind.NATIVE_VIDEO: "video/mp4"}
+        if allowed.get(asset_kind) != media_type:
+            raise AssetStorageError("generated media type does not match asset kind")
+        if not isinstance(content, bytes) or not content or len(content) > 250 * 1024 * 1024:
+            raise AssetStorageError("generated media is empty or too large")
+        if media_type == "image/png":
+            try:
+                content = self._image_sanitizer.sanitize(content).content
+            except ImageValidationError as exc:
+                raise AssetStorageError(str(exc)) from exc
+        elif len(content) < 12 or content[4:8] != b"ftyp":
+            raise AssetStorageError("generated MP4 container signature is invalid")
+        profile = self._profiles.get(profile_id, context)
+        if not can_update_profile(profile, context.principal):
+            raise ProfileAccessError("only the profile owner may add generated assets")
+        tenant_id = context.tenant.tenant_id
+        namespace = sha256(tenant_id.encode("utf-8")).hexdigest()[:24]
+        asset_id = str(uuid4())
+        object_key = f"private/{namespace}/assets/{asset_id}"
+        record = AssetMetadata(
+            asset_id=asset_id, tenant_id=tenant_id,
+            owner_subject=context.principal.user_id, profile_id=profile_id,
+            object_key=object_key, asset_kind=asset_kind,
+            content_sha256=sha256(content).hexdigest(),
+            media_type=media_type, byte_size=len(content),
+        )
+        self._objects.put_private(object_key, content, media_type)
+        created = False
+        try:
+            self._metadata.create(record, context)
+            created = True
+            if self._audit is not None:
+                self._audit.append(AuditEventDraft(
+                    tenant_id=tenant_id, actor_subject=context.principal.user_id,
+                    action="asset.generated", resource_type="profile_assets",
+                    resource_id=profile_id,
+                    metadata={"asset_id": asset_id, "content_sha256": record.content_sha256,
+                              "media_type": media_type, "byte_size": record.byte_size,
+                              "asset_kind": asset_kind.value},
+                ), context)
+        except Exception:
+            if created:
+                try:
+                    self._metadata.delete(asset_id, context)
+                except Exception:
+                    pass
+            self._objects.delete(object_key)
+            raise
+        return record
+
     def read_private_asset(
         self,
         asset_id: str,
@@ -229,10 +287,16 @@ class PrivateAssetService:
             raise AssetStorageError("private reference bytes failed integrity validation")
         if sha256(content).hexdigest() != record.content_sha256:
             raise AssetStorageError("private reference checksum mismatch")
-        try:
-            self._image_sanitizer.sanitize(content)
-        except ImageValidationError as exc:
-            raise AssetStorageError("stored reference image failed validation") from exc
+        if record.media_type == "image/png":
+            try:
+                self._image_sanitizer.sanitize(content)
+            except ImageValidationError as exc:
+                raise AssetStorageError("stored reference image failed validation") from exc
+        elif record.media_type == "video/mp4":
+            if len(content) < 12 or content[4:8] != b"ftyp":
+                raise AssetStorageError("stored video container failed validation")
+        else:
+            raise AssetStorageError("stored media type is not supported")
         return record, content
 
     def signed_download_url(

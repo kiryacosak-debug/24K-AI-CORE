@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 from io import BytesIO
+from pathlib import Path
+import tempfile
 
+import imageio_ffmpeg
 import torch
 from PIL import Image
 from torch import Tensor
@@ -58,10 +61,11 @@ class PrivateTensorAssetStore:
         output = BytesIO()
         Image.fromarray(pixels, mode="RGB").save(output, format="PNG", optimize=True)
         try:
-            record = self.service.upload(
+            record = self.service.upload_generated_media(
                 profile_id=profile_id,
-                asset_kind=AssetKind.OTHER,
+                asset_kind=AssetKind.NATIVE_IMAGE,
                 content=output.getvalue(),
+                media_type="image/png",
                 context=principal,
             )
             return record.asset_id
@@ -71,5 +75,44 @@ class PrivateTensorAssetStore:
     def save_video(
         self, frames: Tensor, *, fps: int, profile_id: str, context: object
     ) -> str:
-        self._context(context)
-        raise BackendFailure("native_video_asset_encoder_unavailable", retryable=False)
+        principal = self._context(context)
+        if not isinstance(fps, int) or isinstance(fps, bool) or not 1 <= fps <= 60:
+            raise BackendFailure("invalid_video_fps", retryable=False)
+        if frames.ndim != 4 or frames.shape[1] != 3 or frames.shape[0] < 1:
+            raise BackendFailure("generated_video_invalid", retryable=False)
+        if not bool(torch.isfinite(frames).all()):
+            raise BackendFailure("generated_video_invalid", retryable=False)
+        count, _channels, height, width = frames.shape
+        if min(count, height, width) < 1 or max(height, width) > 4096:
+            raise BackendFailure("generated_video_invalid", retryable=False)
+        try:
+            with tempfile.TemporaryDirectory(prefix="24k-video-") as directory:
+                path = Path(directory) / "native-output.mp4"
+                writer = imageio_ffmpeg.write_frames(
+                    str(path), (width, height), fps=fps, codec="libx264",
+                    pix_fmt_in="rgb24", pix_fmt_out="yuv420p",
+                    macro_block_size=1, quality=8,
+                )
+                next(writer)
+                pixels = (
+                    frames.detach().to(device="cpu", dtype=torch.float32)
+                    .clamp(-1, 1).add(1).mul(127.5).round().to(torch.uint8)
+                    .permute(0, 2, 3, 1).contiguous().numpy()
+                )
+                try:
+                    for frame in pixels:
+                        writer.send(frame.tobytes())
+                finally:
+                    writer.close()
+                content = path.read_bytes()
+            record = self.service.upload_generated_media(
+                profile_id=profile_id, asset_kind=AssetKind.NATIVE_VIDEO,
+                content=content, media_type="video/mp4", context=principal,
+            )
+            return record.asset_id
+        except BackendFailure:
+            raise
+        except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
+            raise BackendFailure("generated_video_save_failed", retryable=False) from exc
+        except Exception as exc:
+            raise BackendFailure("native_video_encoding_failed", retryable=False) from exc

@@ -52,3 +52,29 @@ def test_native_tensor_asset_store_rejects_missing_auth_context():
     store = PrivateTensorAssetStore(None)  # type: ignore[arg-type]
     with pytest.raises(Exception, match="asset_context_invalid"):
         store.load_image("asset-id", context=None)
+
+
+def test_native_video_asset_store_encodes_and_persists_mp4():
+    pytest.importorskip("imageio_ffmpeg")
+    context = PrincipalContext(
+        principal=ProfilePrincipal("owner"), tenant=TenantScope("owner"),
+        issuer="issuer", audience="audience", expires_at=2_000_000_000,
+    )
+    profiles = InMemoryProfileRepository()
+    profiles.create(ProfileRecord(
+        profile_id="video-profile", owner_id="owner",
+        visibility=ProfileVisibility.PRIVATE, display_name="Video profile",
+    ), context)
+    service = PrivateAssetService(
+        profiles=profiles, objects=InMemoryPrivateObjectStore(),
+        metadata=InMemoryAssetMetadataRepository(),
+    )
+    store = PrivateTensorAssetStore(service)
+    frames = torch.zeros((3, 3, 32, 48), dtype=torch.float32)
+    frames[:, 0] = 0.8
+    asset_id = store.save_video(frames, fps=6, profile_id="video-profile", context=context)
+    record, content = service.read_private_asset(asset_id, context)
+    assert record.media_type == "video/mp4"
+    assert record.asset_kind.value == "native_video"
+    assert content[4:8] == b"ftyp"
+    assert len(content) > 100
