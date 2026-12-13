@@ -38,6 +38,7 @@ class CognitiveOutput:
     semantic_text_logits: Tensor | None = None
     semantic_image_logits: Tensor | None = None
     semantic_video_logits: Tensor | None = None
+    predicted_video_outcomes: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -177,6 +178,11 @@ class NativeCognitiveCore(nn.Module):
         hidden_dim = width // 2 or 1
         self.value_head = nn.Sequential(nn.Linear(width, hidden_dim), nn.GELU(), nn.Linear(hidden_dim, 1))
         self.action_head = nn.Linear(width, num_actions)
+        # Predict the verified outcome of an entire observed temporal episode.
+        self.video_outcome_head = nn.Sequential(
+            nn.LayerNorm(width), nn.Linear(width, width // 2 or 1), nn.GELU(),
+            nn.Linear(width // 2 or 1, 1), nn.Tanh(),
+        )
         # Predict a distinct next latent state for every candidate action.
         self.action_embeddings = nn.Embedding(num_actions, width)
         self.action_outcome_predictor = nn.Sequential(
@@ -319,6 +325,7 @@ class NativeCognitiveCore(nn.Module):
         semantic_visual_tokens: list[Tensor] = []
         video_frame_embeddings = None
         predicted_video_next_states = None
+        predicted_video_outcomes = None
         image_tokens_for_alignment = None
         if images is not None:
             if images.shape[0] != batch_size:
@@ -336,6 +343,7 @@ class NativeCognitiveCore(nn.Module):
             video_output = self.video_encoder(video_clips)
             video_frame_embeddings = video_output.frame_embeddings
             predicted_video_next_states = self.video_encoder.next_state_head(video_frame_embeddings[:, :-1])
+            predicted_video_outcomes = self.video_outcome_head(video_frame_embeddings.mean(dim=1)).squeeze(-1)
             visual_tokens.append(video_output.frame_embeddings)
             visual_masks.append(torch.ones(
                 video_output.frame_embeddings.shape[:2], device=input_ids.device, dtype=torch.bool,
@@ -594,6 +602,7 @@ class NativeCognitiveCore(nn.Module):
             predicted_action_calibration, decision_confidence, decision_defer,
             text_video_alignment_logits,
             semantic_text_logits, semantic_image_logits, semantic_video_logits,
+            predicted_video_outcomes,
         )
 
 

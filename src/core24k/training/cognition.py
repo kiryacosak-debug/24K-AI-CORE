@@ -220,6 +220,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         action_outcome_loss = F.smooth_l1_loss(selected_outcomes, outcome_targets.detach())
     action_outcome_value_loss = language_loss.new_zeros(())
     action_outcome_baseline_loss = language_loss.new_zeros(())
+    video_outcome_prediction_loss = language_loss.new_zeros(())
     action_outcome_uncertainty_loss = language_loss.new_zeros(())
     action_utility_alignment_loss = language_loss.new_zeros(())
     action_confidence_calibration_loss = language_loss.new_zeros(())
@@ -285,6 +286,24 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
                 selected_calibration[outcome_mask].clamp(1e-6, 1.0 - 1e-6),
                 calibration_target,
             )
+    if output.predicted_video_outcomes is not None:
+        observed_mask = batch.get("action_outcome_value_mask")
+        observed_targets = batch.get("action_outcome_value_targets")
+        if observed_mask is not None and observed_targets is not None:
+            mask = observed_mask.to(device=output.predicted_video_outcomes.device, dtype=torch.bool)
+            targets = observed_targets.to(
+                device=output.predicted_video_outcomes.device,
+                dtype=output.predicted_video_outcomes.dtype,
+            )
+            if mask.shape != output.predicted_video_outcomes.shape or targets.shape != output.predicted_video_outcomes.shape:
+                raise ValueError("video outcome targets and mask must have shape [batch]")
+            if not bool(torch.isfinite(targets).all()) or bool(((targets < -1) | (targets > 1)).any()):
+                raise ValueError("video outcome targets must be finite values in [-1,1]")
+            if bool(mask.any()):
+                video_outcome_prediction_loss = F.smooth_l1_loss(
+                    output.predicted_video_outcomes[mask], targets[mask],
+                )
+                action_outcome_baseline_loss = action_outcome_baseline_loss + video_outcome_prediction_loss
     action_outcome_policy_loss = language_loss.new_zeros(())
     action_outcome_advantage_mean = language_loss.new_zeros(())
     if observed_value_targets is not None and action_targets is not None and bool(outcome_mask.any()):
@@ -501,6 +520,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         "action_outcome_value_loss": action_outcome_value_loss,
         "action_outcome_policy_loss": action_outcome_policy_loss,
         "action_outcome_baseline_loss": action_outcome_baseline_loss,
+        "video_outcome_prediction_loss": video_outcome_prediction_loss,
         "action_outcome_uncertainty_loss": action_outcome_uncertainty_loss,
         "action_utility_alignment_loss": action_utility_alignment_loss,
         "action_confidence_calibration_loss": action_confidence_calibration_loss,
