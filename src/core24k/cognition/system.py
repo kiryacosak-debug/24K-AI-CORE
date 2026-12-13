@@ -133,6 +133,7 @@ class NativeCognitiveSystem:
         context: PrincipalContext,
         connection_factory: Any,
         forecast_database_path: str,
+        semantic_database_path: str | None = None,
         cycle_options: Mapping[str, Any] | None = None,
     ) -> "NativeCognitiveSystem":
         """Build the integrated system with durable tenant-scoped memory + calibration.
@@ -169,10 +170,17 @@ class NativeCognitiveSystem:
             forecast_context=context,
             **options,
         )
-        return cls(
+        semantic_store = None
+        if semantic_database_path is not None:
+            from core24k.memory.semantic_persistence import SQLiteSemanticMemoryStore
+            semantic_store = SQLiteSemanticMemoryStore(semantic_database_path)
+        system = cls(
             runtime=runtime, model_id=model_id, tokenizer=tokenizer,
-            ontology=ontology, cycle=cycle,
+            ontology=ontology, cycle=cycle, semantic_store=semantic_store,
         )
+        if semantic_store is not None:
+            system.restore_semantic_memory(context=context)
+        return system
 
     def _authorize(self, context: PrincipalContext) -> None:
         if not isinstance(context, PrincipalContext):
@@ -408,6 +416,8 @@ class NativeCognitiveSystem:
         and failures are both retained with their correct supervised outcome.
         """
         self._authorize(context)
+        if self.semantic_store is not None:
+            self.restore_semantic_memory(context=context)
         observation = self.observe(
             plan_id,
             context=context,
@@ -467,6 +477,8 @@ class NativeCognitiveSystem:
             semantic_proposals = self.cycle.learn_from_verified_episode(
                 episode, context_ref=semantic_scope,
             )
+            if self.semantic_store is not None:
+                self.persist_semantic_memory(context=context)
         replanned = self.replan(
             observation,
             context=context,
