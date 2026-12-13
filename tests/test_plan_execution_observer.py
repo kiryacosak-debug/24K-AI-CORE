@@ -168,3 +168,30 @@ def test_observation_trace_cannot_be_forged_after_ledger_recording():
     forged = replace(observation, observed_actions=("complete-task",), action_sequence_match=True)
     with pytest.raises(PermissionError, match="canonical recorded execution trace"):
         observer.validate_observation(forged)
+
+def test_feedback_contract_ignores_additional_observation_audit_fields():
+    from core24k.learning.feedback import LearningLedger, Prediction, PredictionOutcome
+    ledger = LearningLedger()
+    expected = '{"achieved":true,"actions":["complete-task"]}'
+    ledger.record_prediction(Prediction("contract-1", "strategy", expected, NOW))
+    ledger.record_outcome(PredictionOutcome(
+        "outcome-1", "contract-1",
+        '{"achieved":true,"actions":["complete-task"],"final_state":["task/done"]}',
+        NOW, "monitor", True, "signed-trace",
+    ))
+    assert ledger.assess("contract-1").status is FeedbackStatus.MATCH
+
+
+def test_feedback_contract_still_detects_changed_action_or_goal():
+    from core24k.learning.feedback import LearningLedger, Prediction, PredictionOutcome
+    ledger = LearningLedger()
+    ledger.record_prediction(Prediction(
+        "contract-2", "strategy",
+        '{"achieved":true,"actions":["complete-task"]}', NOW,
+    ))
+    ledger.record_outcome(PredictionOutcome(
+        "outcome-2", "contract-2",
+        '{"achieved":true,"actions":["manual-completion"],"final_state":["task/done"]}',
+        NOW, "monitor", True, "signed-trace",
+    ))
+    assert ledger.assess("contract-2").status is FeedbackStatus.MISMATCH

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 import math
+import json
 
 class FeedbackStatus(str, Enum):
     PENDING="pending"
@@ -94,8 +95,25 @@ class LearningLedger:
         outcome_id=self._outcome_by_prediction.get(prediction_id)
         if outcome_id is None: return FeedbackAssessment(prediction,None,FeedbackStatus.PENDING)
         outcome=self._outcomes[outcome_id]
-        status=FeedbackStatus.UNVERIFIED if not outcome.verified else (
-            FeedbackStatus.MATCH if outcome.observed_outcome==prediction.expected_outcome else FeedbackStatus.MISMATCH)
+        if not outcome.verified:
+            status = FeedbackStatus.UNVERIFIED
+        else:
+            # Expected outcomes describe the contract; observed outcomes may
+            # carry additional audit fields (for example final_state). Compare
+            # the declared contract as a subset, not raw serialized strings.
+            try:
+                expected = json.loads(prediction.expected_outcome)
+                observed = json.loads(outcome.observed_outcome)
+            except (TypeError, ValueError, json.JSONDecodeError):
+                matches = outcome.observed_outcome == prediction.expected_outcome
+            else:
+                matches = (
+                    isinstance(expected, dict)
+                    and isinstance(observed, dict)
+                    and all(key in observed and observed[key] == value
+                            for key, value in expected.items())
+                )
+            status = FeedbackStatus.MATCH if matches else FeedbackStatus.MISMATCH
         return FeedbackAssessment(prediction,outcome,status)
     def performance(self,strategy_id,*,context_ref=None):
         if not isinstance(strategy_id,str) or not strategy_id.strip(): raise ValueError("strategy_id must be a non-empty string")
