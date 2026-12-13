@@ -36,6 +36,7 @@ def _visual_prefix_length(
     visual_inputs: Mapping[str, Tensor] | None,
     images: Tensor | None,
     video_clips: Tensor | None,
+    semantic_node_features: Tensor | None = None,
 ) -> int:
     """Count perception tokens before budgeting the shared causal context."""
     count = 0
@@ -62,6 +63,10 @@ def _visual_prefix_length(
             * (video_clips.shape[3] // spatial)
             * (video_clips.shape[4] // spatial)
         )
+    if semantic_node_features is not None:
+        if semantic_node_features.ndim != 3 or semantic_node_features.shape[-1] != model.width:
+            raise ValueError("semantic_node_features must have shape [batch,nodes,model_width]")
+        count += semantic_node_features.shape[1]
     if visual_inputs is not None:
         if model.visual_tokenizer is None:
             raise ValueError("visual inputs supplied but no visual branches are configured")
@@ -86,7 +91,7 @@ class NativeCognitiveAgent:
         if not isinstance(tokenizer,NativeBPETokenizer): raise TypeError('tokenizer must be NativeBPETokenizer')
         if not isinstance(ontology,ActionOntology): raise TypeError('ontology must be ActionOntology')
         self.serving,self.cycle,self.tokenizer,self.ontology=serving,cycle,tokenizer,ontology
-    def reason(self,text:str,*,known_propositions:Sequence[Any],goals:Sequence[Any],actions:Sequence[ActionOperator],plan_id:str,strategy_id:str,created_at:datetime,context:Any=None,visual_inputs:Mapping[str,Tensor]|None=None,images:Tensor|None=None,video_clips:Tensor|None=None,memory_limit:int=8,feedback_store=None)->CognitiveAgentResult:
+    def reason(self,text:str,*,known_propositions:Sequence[Any],goals:Sequence[Any],actions:Sequence[ActionOperator],plan_id:str,strategy_id:str,created_at:datetime,context:Any=None,visual_inputs:Mapping[str,Tensor]|None=None,images:Tensor|None=None,video_clips:Tensor|None=None,semantic_node_features:Tensor|None=None,semantic_edge_index:Tensor|None=None,semantic_relation_ids:Tensor|None=None,semantic_node_mask:Tensor|None=None,semantic_edge_mask:Tensor|None=None,memory_limit:int=8,feedback_store=None)->CognitiveAgentResult:
         if not isinstance(text,str) or not text.strip(): raise ValueError('text must be non-empty')
         if not plan_id or not strategy_id: raise ValueError('plan_id and strategy_id are required')
         if not isinstance(created_at,datetime) or created_at.tzinfo is None: raise ValueError('created_at must be timezone-aware')
@@ -99,7 +104,14 @@ class NativeCognitiveAgent:
         visual=None if visual_inputs is None else {k:v.to(device) for k,v in visual_inputs.items()}
         image_batch = None if images is None else images.to(device)
         video_batch = None if video_clips is None else video_clips.to(device)
-        visual_tokens = _visual_prefix_length(model, visual, image_batch, video_batch)
+        graph_nodes = None if semantic_node_features is None else semantic_node_features.to(device)
+        graph_edges = None if semantic_edge_index is None else semantic_edge_index.to(device)
+        graph_relations = None if semantic_relation_ids is None else semantic_relation_ids.to(device)
+        graph_node_mask = None if semantic_node_mask is None else semantic_node_mask.to(device)
+        graph_edge_mask = None if semantic_edge_mask is None else semantic_edge_mask.to(device)
+        visual_tokens = _visual_prefix_length(
+            model, visual, image_batch, video_batch, graph_nodes,
+        )
         memory_reserve = memory_limit if self.cycle.associative_memory is not None else 0
         text_budget = model.max_sequence_length - visual_tokens - memory_reserve
         ids = _fit_prompt_tokens(
@@ -121,6 +133,11 @@ class NativeCognitiveAgent:
             out=model(
                 tokens, attention_mask=mask, visual_inputs=visual,
                 images=image_batch, video_clips=video_batch,
+                semantic_node_features=graph_nodes,
+                semantic_edge_index=graph_edges,
+                semantic_relation_ids=graph_relations,
+                semantic_node_mask=graph_node_mask,
+                semantic_edge_mask=graph_edge_mask,
                 **(memory or {}),
             )
             probs=torch.softmax(out.action_logits[0].float(),dim=-1)
@@ -165,6 +182,11 @@ class NativeCognitiveAgent:
         visual_inputs: Mapping[str, Tensor] | None = None,
         images: Tensor | None = None,
         video_clips: Tensor | None = None,
+        semantic_node_features: Tensor | None = None,
+        semantic_edge_index: Tensor | None = None,
+        semantic_relation_ids: Tensor | None = None,
+        semantic_node_mask: Tensor | None = None,
+        semantic_edge_mask: Tensor | None = None,
         memory_limit: int = 8,
         temperature: float = 1.0,
         top_k: int = 0,
@@ -189,7 +211,14 @@ class NativeCognitiveAgent:
         }
         image_batch = None if images is None else images.to(device)
         video_batch = None if video_clips is None else video_clips.to(device)
-        visual_tokens = _visual_prefix_length(model, visual, image_batch, video_batch)
+        graph_nodes = None if semantic_node_features is None else semantic_node_features.to(device)
+        graph_edges = None if semantic_edge_index is None else semantic_edge_index.to(device)
+        graph_relations = None if semantic_relation_ids is None else semantic_relation_ids.to(device)
+        graph_node_mask = None if semantic_node_mask is None else semantic_node_mask.to(device)
+        graph_edge_mask = None if semantic_edge_mask is None else semantic_edge_mask.to(device)
+        visual_tokens = _visual_prefix_length(
+            model, visual, image_batch, video_batch, graph_nodes,
+        )
         memory_reserve = memory_limit if self.cycle.associative_memory is not None else 0
         text_budget = (
             model.max_sequence_length - visual_tokens - memory_reserve - max_new_tokens
@@ -218,6 +247,11 @@ class NativeCognitiveAgent:
             visual_inputs=visual,
             images=image_batch,
             video_clips=video_batch,
+            semantic_node_features=graph_nodes,
+            semantic_edge_index=graph_edges,
+            semantic_relation_ids=graph_relations,
+            semantic_node_mask=graph_node_mask,
+            semantic_edge_mask=graph_edge_mask,
             **(memory or {}),
             temperature=temperature,
             top_k=top_k,

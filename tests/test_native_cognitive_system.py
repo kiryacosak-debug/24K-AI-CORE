@@ -270,6 +270,11 @@ def test_native_reasoning_fuses_rgb_image_and_video_clip_inputs():
         strategy_id="native-multimodal",
         images=torch.rand(1, 3, 16, 16),
         video_clips=torch.rand(1, 3, 4, 16, 16),
+        semantic_node_features=torch.rand(1, 2, 8),
+        semantic_edge_index=torch.tensor([[[0, 1]]]),
+        semantic_relation_ids=torch.tensor([[3]]),
+        semantic_node_mask=torch.tensor([[True, True]]),
+        semantic_edge_mask=torch.tensor([[True]]),
     )
     assert result.model_version == "1.0.0"
     assert len(result.action_probabilities) == 2
@@ -286,6 +291,11 @@ def test_native_system_generates_text_with_native_model_and_image_video_context(
         max_new_tokens=2,
         images=torch.rand(1, 3, 16, 16),
         video_clips=torch.rand(1, 3, 4, 16, 16),
+        semantic_node_features=torch.rand(1, 2, 8),
+        semantic_edge_index=torch.tensor([[[0, 1]]]),
+        semantic_relation_ids=torch.tensor([[3]]),
+        semantic_node_mask=torch.tensor([[True, True]]),
+        semantic_edge_mask=torch.tensor([[True]]),
     )
     assert result.model_version == "1.0.0"
     assert result.generated_tokens <= 2
