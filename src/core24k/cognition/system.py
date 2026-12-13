@@ -75,6 +75,13 @@ class CognitiveConversationResult:
 
 
 @dataclass(frozen=True)
+class CognitiveThoughtResult:
+    """One native thought with the memory records surfaced for UI/audit."""
+    conversation: CognitiveConversationResult
+    memory_hits: tuple[Any, ...]
+
+
+@dataclass(frozen=True)
 class CognitiveSystemStatus:
     model_id: str
     active_version: str
@@ -581,6 +588,41 @@ class NativeCognitiveSystem:
                 (1, len(edges)), dtype=torch.bool, device=device,
             ),
         }
+
+    def think(
+        self,
+        message: str,
+        *,
+        context: PrincipalContext,
+        conversation_id: str,
+        memory_limit: int = 8,
+        **conversation_options: Any,
+    ) -> CognitiveThoughtResult:
+        """Run one complete user-facing thought and return its memory audit trail.
+
+        The exact tenant/model-scoped memory hits are surfaced alongside the
+        native response so an application can show what informed the turn.
+        The normal generation path still performs its own guarded memory and
+        semantic-graph conditioning; surfaced hits are an audit view, not claims
+        that every returned record was attended to by the model.
+        """
+        self._authorize(context)
+        if type(memory_limit) is not int or memory_limit < 1:
+            raise ValueError("memory_limit must be a positive integer")
+        memory_hits = self.retrieve_unified_memory(
+            message, context=context, limit=memory_limit,
+        )
+        conversation = self.converse(
+            message,
+            context=context,
+            conversation_id=conversation_id,
+            memory_limit=memory_limit,
+            **conversation_options,
+        )
+        return CognitiveThoughtResult(
+            conversation=conversation,
+            memory_hits=memory_hits,
+        )
 
     def reason(
         self,

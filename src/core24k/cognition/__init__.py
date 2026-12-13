@@ -3,7 +3,7 @@ from .beliefs import BeliefAssessment, BeliefLedger, BeliefStatus, Evidence, Pro
 from .decision import (CandidateAudit, ClaimAudit, DecisionCandidate, DecisionEngine, DecisionResult, ExperienceCandidateAudit, ExperienceDecisionCandidate, ExperienceDecisionEngine, ExperienceDecisionResult)
 from .cycle import CognitiveCycle, ReplannedExecution
 from .agent import CognitiveGenerationResult
-from .system import CognitiveLearningRelease, CognitiveSystemStatus, NativeCognitiveSystem, VerifiedExperienceCycle
+from .system import CognitiveLearningRelease, CognitiveConversationResult, CognitiveThoughtResult, CognitiveSystemStatus, NativeCognitiveSystem, VerifiedExperienceCycle
 from core24k.memory.cognitive import DecisionForecastRecord, ForecastCalibrationSummary
 from .projection import BeliefProjection, project_supported_beliefs, proposition_fact
 from .planning import EvidenceGroundedPlanner, GroundedPlan
@@ -13,7 +13,7 @@ from .symbolic import ActionOperator, PlanResult, SymbolicPlanner, WorldState
 
 __all__ = [
     "ActionOperator", "BeliefAssessment", "BeliefLedger", "BeliefProjection",
-    "CandidateAudit", "ClaimAudit", "CognitiveCycle", "CognitiveGenerationResult", "CognitiveLearningRelease", "CognitiveSystemStatus",
+    "CandidateAudit", "ClaimAudit", "CognitiveCycle", "CognitiveGenerationResult", "CognitiveLearningRelease", "CognitiveConversationResult", "CognitiveThoughtResult", "CognitiveSystemStatus",
     "NativeCognitiveSystem", "ReplannedExecution", "VerifiedExperienceCycle", "DecisionCandidate", "DecisionEngine",
     "DecisionResult", "DecisionForecastRecord", "ForecastCalibrationSummary", "ExperienceCandidateAudit", "ExperienceDecisionCandidate", "ExperienceDecisionEngine", "ExperienceDecisionResult", "BeliefStatus", "Evidence", "PlanResult", "Proposition",
     "ReasoningErrorKind", "ReasoningRevisionLedger", "RevisionDecision",
