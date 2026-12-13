@@ -356,3 +356,97 @@ def test_neural_action_forecasts_rank_routes_and_register_verified_feedback_link
     assert result.plan.plan.actions == ("continue",)
     assert result.plan_recorded
     assert system.cycle.forecast_calibrator.has_pending("forecast-linked-plan")
+
+
+def test_verified_experience_cycle_automatically_consolidates_and_replans(monkeypatch):
+    from types import SimpleNamespace
+    import torch
+
+    system = make_system()
+    observation = object()
+    memory_result = object()
+    replanned = object()
+    verified_outcome = SimpleNamespace(verified=True, provenance="signed-source")
+    assessment = SimpleNamespace(
+        status=SimpleNamespace(value="match"), outcome=verified_outcome,
+    )
+    monkeypatch.setattr(system, "observe", lambda *args, **kwargs: observation)
+    monkeypatch.setattr(system.cycle.observer, "validate_observation", lambda item: assessment)
+    calls = {}
+    monkeypatch.setattr(
+        system, "consolidate_verified_experience",
+        lambda *args, **kwargs: calls.setdefault("memory", memory_result),
+    )
+    monkeypatch.setattr(
+        system, "replan",
+        lambda *args, **kwargs: calls.setdefault("replanned", replanned),
+    )
+    result = system.learn_from_observed_execution(
+        "plan-verified",
+        context=ctx(),
+        outcome_id="outcome-verified",
+        observed_actions=("continue",),
+        final_state=WorldState(frozenset()),
+        observed_at=datetime.now(timezone.utc),
+        source="signed-observer",
+        verified=True,
+        provenance="signed-source",
+        observed_value=0.75,
+        error_reason="unspecified",
+        corpus=object(),
+        example=object(),
+        input_ids=torch.tensor([[1, 2]]),
+        occurred_at=datetime.now(timezone.utc),
+        known_goals=(),
+        actions=(),
+    )
+    assert result.observation is observation
+    assert result.memory_result is memory_result
+    assert result.replanned is replanned
+    assert result.learned
+    assert set(calls) == {"memory", "replanned"}
+
+
+def test_unverified_experience_cycle_is_audited_but_never_learned(monkeypatch):
+    from types import SimpleNamespace
+    import torch
+
+    system = make_system()
+    observation = object()
+    assessment = SimpleNamespace(
+        status=SimpleNamespace(value="unverified"),
+        outcome=SimpleNamespace(verified=False, provenance=None),
+    )
+    monkeypatch.setattr(system, "observe", lambda *args, **kwargs: observation)
+    monkeypatch.setattr(system.cycle.observer, "validate_observation", lambda item: assessment)
+    monkeypatch.setattr(
+        system, "consolidate_verified_experience",
+        lambda *args, **kwargs: pytest.fail("unverified outcome reached memory"),
+    )
+    monkeypatch.setattr(
+        system, "replan",
+        lambda *args, **kwargs: pytest.fail("unverified outcome changed the plan"),
+    )
+    result = system.learn_from_observed_execution(
+        "plan-unverified",
+        context=ctx(),
+        outcome_id="outcome-unverified",
+        observed_actions=(),
+        final_state=WorldState(frozenset()),
+        observed_at=datetime.now(timezone.utc),
+        source="untrusted-observer",
+        verified=False,
+        provenance=None,
+        observed_value=None,
+        error_reason="unspecified",
+        corpus=object(),
+        example=object(),
+        input_ids=torch.tensor([[1, 2]]),
+        occurred_at=datetime.now(timezone.utc),
+        known_goals=(),
+        actions=(),
+    )
+    assert result.observation is observation
+    assert result.memory_result is None
+    assert result.replanned is None
+    assert not result.learned

@@ -43,6 +43,18 @@ class CognitiveLearningRelease:
 
 
 @dataclass(frozen=True)
+class VerifiedExperienceCycle:
+    """One reconciled execution result carried through memory and replanning."""
+    observation: PlanObservation
+    memory_result: Any | None
+    replanned: ReplannedExecution | None
+
+    @property
+    def learned(self) -> bool:
+        return self.memory_result is not None
+
+
+@dataclass(frozen=True)
 class CognitiveSystemStatus:
     model_id: str
     active_version: str
@@ -355,6 +367,94 @@ class NativeCognitiveSystem:
             confidence=confidence,
             support_count=support_count,
         )
+
+    def learn_from_observed_execution(
+        self,
+        plan_id: str,
+        *,
+        context: PrincipalContext,
+        outcome_id: str,
+        observed_actions: tuple[str, ...],
+        final_state: Any,
+        observed_at: datetime,
+        source: str,
+        verified: bool,
+        provenance: str | None,
+        observed_value: float | None,
+        error_reason: str,
+        corpus: Any,
+        example: Any,
+        input_ids: Tensor,
+        occurred_at: datetime,
+        known_goals: Sequence[Proposition],
+        actions: Sequence[ActionOperator],
+        experience_store: Any | None = None,
+        feedback_store: Any | None = None,
+        attention_mask: Tensor | None = None,
+        visual_inputs: Any = None,
+        images: Tensor | None = None,
+        video_clips: Tensor | None = None,
+        visual_asset_refs: dict[str, str] | None = None,
+        video_asset_refs: dict[str, str] | None = None,
+        salience: float = 0.8,
+        confidence: float = 1.0,
+        support_count: int = 1,
+    ) -> VerifiedExperienceCycle:
+        """Close observe -> verify -> consolidate -> train-data -> replan in one call.
+
+        Unverified observations are recorded for audit but cannot enter durable
+        memory, the training corpus, or alter the next plan. Verified successes
+        and failures are both retained with their correct supervised outcome.
+        """
+        self._authorize(context)
+        observation = self.observe(
+            plan_id,
+            context=context,
+            outcome_id=outcome_id,
+            observed_actions=observed_actions,
+            final_state=final_state,
+            observed_at=observed_at,
+            source=source,
+            verified=verified,
+            provenance=provenance,
+            observed_value=observed_value,
+            error_reason=error_reason,
+            feedback_store=feedback_store,
+        )
+        assessment = self.cycle.observer.validate_observation(observation)
+        outcome = assessment.outcome
+        if (
+            outcome is None
+            or not outcome.verified
+            or not outcome.provenance
+            or assessment.status.value not in {"match", "mismatch"}
+        ):
+            return VerifiedExperienceCycle(observation, None, None)
+        memory_result = self.consolidate_verified_experience(
+            observation,
+            corpus,
+            example,
+            context=context,
+            input_ids=input_ids,
+            occurred_at=occurred_at,
+            experience_store=experience_store,
+            attention_mask=attention_mask,
+            visual_inputs=visual_inputs,
+            images=images,
+            video_clips=video_clips,
+            visual_asset_refs=visual_asset_refs,
+            video_asset_refs=video_asset_refs,
+            salience=salience,
+            confidence=confidence,
+            support_count=support_count,
+        )
+        replanned = self.replan(
+            observation,
+            context=context,
+            known_goals=known_goals,
+            actions=actions,
+        )
+        return VerifiedExperienceCycle(observation, memory_result, replanned)
 
     def train_and_release(
         self,

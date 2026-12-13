@@ -3,7 +3,7 @@ from .beliefs import BeliefAssessment, BeliefLedger, BeliefStatus, Evidence, Pro
 from .decision import CandidateAudit, ClaimAudit, DecisionCandidate, DecisionEngine, DecisionResult
 from .cycle import CognitiveCycle, ReplannedExecution
 from .agent import CognitiveGenerationResult
-from .system import CognitiveLearningRelease, CognitiveSystemStatus, NativeCognitiveSystem
+from .system import CognitiveLearningRelease, CognitiveSystemStatus, NativeCognitiveSystem, VerifiedExperienceCycle
 from .projection import BeliefProjection, project_supported_beliefs, proposition_fact
 from .planning import EvidenceGroundedPlanner, GroundedPlan
 from .plan_feedback import PlanExecutionObserver, PlanObservation
@@ -13,7 +13,7 @@ from .symbolic import ActionOperator, PlanResult, SymbolicPlanner, WorldState
 __all__ = [
     "ActionOperator", "BeliefAssessment", "BeliefLedger", "BeliefProjection",
     "CandidateAudit", "ClaimAudit", "CognitiveCycle", "CognitiveGenerationResult", "CognitiveLearningRelease", "CognitiveSystemStatus",
-    "NativeCognitiveSystem", "ReplannedExecution", "DecisionCandidate", "DecisionEngine",
+    "NativeCognitiveSystem", "ReplannedExecution", "VerifiedExperienceCycle", "DecisionCandidate", "DecisionEngine",
     "DecisionResult", "BeliefStatus", "Evidence", "PlanResult", "Proposition",
     "ReasoningErrorKind", "ReasoningRevisionLedger", "RevisionDecision",
     "RevisionProposal", "RevisionStatus", "SymbolicPlanner", "WorldState",
