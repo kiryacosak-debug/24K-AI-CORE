@@ -1,7 +1,7 @@
 """Rights-aware dataset and batching for precomputed visual cognition features."""
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Mapping, Sequence
+from typing import Callable, Mapping, Sequence
 import torch
 from torch import Tensor
 from torch.utils.data import DataLoader, Dataset
@@ -183,7 +183,7 @@ def collate_cognitive_multimodal(rows: Sequence[dict[str, Tensor]], *,
 
 
 def build_cognitive_multimodal_dataloader(
-    examples: Sequence[CognitiveTrainingExample], visual_records: Sequence[VisualFeatureRecord],
+    examples: Sequence[CognitiveTrainingExample], visual_records: Sequence[VisualFeatureRecord] | None,
     tokenizer: NativeBPETokenizer, ontology: ActionOntology, *,
     visual_input_dims: Mapping[str, int] | None = None,
     video_records: Sequence[VideoFeatureRecord] | None = None, max_length: int = 512,
@@ -203,4 +203,85 @@ def build_cognitive_multimodal_dataloader(
         dataset, batch_size=batch_size, shuffle=shuffle, generator=generator,
         collate_fn=lambda rows: collate_cognitive_multimodal(rows, pad_token_id=tokenizer.PAD_ID),
         drop_last=False,
+    )
+
+
+def build_memory_linked_multimodal_dataloader(
+    examples: Sequence[CognitiveTrainingExample],
+    *,
+    visual_asset_refs: Mapping[str, Mapping[str, str]] | None,
+    video_asset_refs: Mapping[str, Mapping[str, str]] | None,
+    resolve_visual_features: Callable[[Mapping[str, str]], Mapping[str, Tensor]] | None,
+    resolve_video_clip: Callable[[Mapping[str, str]], Tensor] | None,
+    tokenizer: NativeBPETokenizer,
+    ontology: ActionOntology,
+    visual_input_dims: Mapping[str, int] | None = None,
+    max_length: int = 512,
+    batch_size: int = 8,
+    seed: int = 24,
+    shuffle: bool = True,
+) -> DataLoader[dict[str, Tensor]]:
+    """Resolve durable episode asset references into one provenance-checked training stream.
+
+    Every example must have the same configured modality set. Resolvers must return
+    decoded native inputs/features; they never receive arbitrary URLs or filesystem paths.
+    """
+    if not examples:
+        raise ValueError("memory-linked training requires at least one experience")
+    ids = {item.example_id for item in examples}
+    if len(ids) != len(examples):
+        raise ValueError("experience IDs must be unique")
+    visual_refs = dict(visual_asset_refs or {})
+    video_refs = dict(video_asset_refs or {})
+    if set(visual_refs) - ids or set(video_refs) - ids:
+        raise ValueError("asset references contain an unknown experience ID")
+    if not visual_refs and not video_refs:
+        raise ValueError("at least one durable visual or video reference is required")
+    if visual_refs and set(visual_refs) != ids:
+        raise ValueError("visual references must cover every example in this training stream")
+    if video_refs and set(video_refs) != ids:
+        raise ValueError("video references must cover every example in this training stream")
+    if bool(visual_refs) != callable(resolve_visual_features):
+        raise ValueError("visual references require a visual feature resolver")
+    if bool(video_refs) != callable(resolve_video_clip):
+        raise ValueError("video references require a video clip resolver")
+    visual_records = None
+    if visual_refs:
+        if not visual_input_dims:
+            raise ValueError("visual_input_dims are required for resolved visual features")
+        visual_records = []
+        for example in examples:
+            refs = visual_refs[example.example_id]
+            if not isinstance(refs, Mapping) or not refs or any(
+                not isinstance(key, str) or not isinstance(value, str) or not value.strip()
+                for key, value in refs.items()
+            ):
+                raise ValueError("visual asset references must be non-empty string mappings")
+            features = resolve_visual_features(refs)  # type: ignore[misc]
+            visual_records.append(VisualFeatureRecord(
+                example_id=example.example_id, features=features,
+                source=example.source, license_id=example.license_id,
+                rights_verified=example.rights_verified,
+            ))
+    video_records = None
+    if video_refs:
+        video_records = []
+        for example in examples:
+            refs = video_refs[example.example_id]
+            if not isinstance(refs, Mapping) or set(refs) != {"clip_reference_id"}:
+                raise ValueError("video references must contain exactly clip_reference_id")
+            reference_id = refs["clip_reference_id"]
+            if not isinstance(reference_id, str) or not reference_id.strip():
+                raise ValueError("video clip reference ID must be non-empty")
+            clip = resolve_video_clip(refs)  # type: ignore[misc]
+            video_records.append(VideoFeatureRecord(
+                example_id=example.example_id, clip=clip,
+                source=example.source, license_id=example.license_id,
+                rights_verified=example.rights_verified,
+            ))
+    return build_cognitive_multimodal_dataloader(
+        examples, visual_records, tokenizer, ontology,
+        visual_input_dims=visual_input_dims if visual_records is not None else None,
+        video_records=video_records, max_length=max_length,
+        batch_size=batch_size, seed=seed, shuffle=shuffle,
     )
