@@ -43,6 +43,7 @@ class SQLiteCognitiveExperienceStore:
                     action_id TEXT NOT NULL,
                     value_target REAL NOT NULL,
                     action_outcome_value_target REAL,
+                    counterfactual_action_values TEXT,
                     source TEXT NOT NULL,
                     license_id TEXT NOT NULL,
                     rights_verified INTEGER NOT NULL CHECK (rights_verified = 1),
@@ -53,6 +54,8 @@ class SQLiteCognitiveExperienceStore:
             columns = {row[1] for row in connection.execute("PRAGMA table_info(cognitive_experiences)")}
             if "action_outcome_value_target" not in columns:
                 connection.execute("ALTER TABLE cognitive_experiences ADD COLUMN action_outcome_value_target REAL")
+            if "counterfactual_action_values" not in columns:
+                connection.execute("ALTER TABLE cognitive_experiences ADD COLUMN counterfactual_action_values TEXT")
             connection.execute("""
                 CREATE INDEX IF NOT EXISTS idx_cognitive_experiences_group
                 ON cognitive_experiences (tenant_id, group_id)
@@ -107,11 +110,13 @@ class SQLiteCognitiveExperienceStore:
                 connection.execute("""
                     INSERT INTO cognitive_experiences
                     (tenant_id, example_id, group_id, text, text_sha256, action_id,
-                     value_target, action_outcome_value_target, source, license_id, rights_verified)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                     value_target, action_outcome_value_target, source, license_id, rights_verified,
+                     counterfactual_action_values)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
                 """, (tenant_id, example.example_id, example.group_id, example.text,
                       self._digest(example.text), example.action_id, example.value_target,
-                      example.observed_action_outcome_value, example.source, example.license_id))
+                      example.observed_action_outcome_value, example.source, example.license_id,
+                      (json.dumps(example.counterfactual_action_values, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False) if example.counterfactual_action_values is not None else None)))
         except sqlite3.IntegrityError as exc:
             raise ValueError("duplicate experience ID or canonical text in tenant corpus") from exc
 
@@ -127,14 +132,16 @@ class SQLiteCognitiveExperienceStore:
                 tenant_id, example.example_id, example.group_id, example.text,
                 self._digest(example.text), example.action_id, example.value_target,
                 example.observed_action_outcome_value, example.source, example.license_id, 1,
+                (json.dumps(example.counterfactual_action_values, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False) if example.counterfactual_action_values is not None else None),
             ))
         try:
             with self._connect() as connection:
                 connection.executemany("""
                     INSERT INTO cognitive_experiences
                     (tenant_id, example_id, group_id, text, text_sha256, action_id,
-                     value_target, action_outcome_value_target, source, license_id, rights_verified)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     value_target, action_outcome_value_target, source, license_id, rights_verified,
+                     counterfactual_action_values)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, rows)
         except sqlite3.IntegrityError as exc:
             raise ValueError("corpus contains duplicates or overlaps existing tenant experiences") from exc
@@ -203,7 +210,8 @@ class SQLiteCognitiveExperienceStore:
         with self._connect() as connection:
             rows = connection.execute("""
                 SELECT example_id, group_id, text, action_id, value_target,
-                       action_outcome_value_target, source, license_id, rights_verified
+                       action_outcome_value_target, source, license_id, rights_verified,
+                       counterfactual_action_values
                 FROM cognitive_experiences
                 WHERE tenant_id = ? ORDER BY example_id
             """, (tenant_id,)).fetchall()
@@ -215,6 +223,7 @@ class SQLiteCognitiveExperienceStore:
                 value_target=float(row[4]), source=row[6], license_id=row[7],
                 rights_verified=True,
                 observed_action_outcome_value=(None if row[5] is None else float(row[5])),
+                counterfactual_action_values=(None if row[9] is None else json.loads(row[9])),
             ))
         return corpus
 
@@ -279,6 +288,7 @@ class PostgresCognitiveExperienceStore:
             example_id=str(row[0]), group_id=str(row[1]), text=str(row[2]),
             action_id=str(row[3]), value_target=float(row[4]),
             observed_action_outcome_value=(None if row[5] is None else float(row[5])),
+            counterfactual_action_values=(None if len(row) < 10 or row[9] is None else (json.loads(row[9]) if isinstance(row[9], str) else dict(row[9]))),
             source=str(row[6]), license_id=str(row[7]), rights_verified=True,
         )
 
@@ -292,6 +302,7 @@ class PostgresCognitiveExperienceStore:
             tenant_id, example.example_id, example.group_id, example.text,
             cls._digest(example.text), example.action_id, example.value_target,
             example.observed_action_outcome_value, example.source, example.license_id, True,
+            (json.dumps(example.counterfactual_action_values, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False) if example.counterfactual_action_values is not None else None),
         )
 
     def contains(self, example: CognitiveTrainingExample, *, context: PrincipalContext) -> bool:
@@ -336,9 +347,9 @@ class PostgresCognitiveExperienceStore:
                             """INSERT INTO core_cognitive_experiences
                             (tenant_id, example_id, group_id, text, text_sha256, action_id,
                              value_target, action_outcome_value_target, source, license_id,
-                             rights_verified, ingestion_state, memory_payload)
-                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending_memory',%s::jsonb)""",
-                            (*values, payload_json),
+                             rights_verified, counterfactual_action_values, ingestion_state, memory_payload)
+                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,'pending_memory',%s::jsonb)""",
+                            (*values[:11], values[11], payload_json),
                         )
         except Exception as exc:
             if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
@@ -376,14 +387,14 @@ class PostgresCognitiveExperienceStore:
                     self._install_tenant(cursor, context)
                     cursor.execute(
                         """SELECT example_id, group_id, text, action_id, value_target,
-                                  action_outcome_value_target, source, license_id, rights_verified, ingestion_state
+                                  action_outcome_value_target, source, license_id, rights_verified, counterfactual_action_values, ingestion_state
                         FROM core_cognitive_experiences
                         WHERE tenant_id=%s AND ingestion_state IN ('pending_memory','memory_committed')
                         ORDER BY created_at, example_id""",
                         (tenant_id,),
                     )
                     rows = cursor.fetchall()
-        return tuple((self._row(row[:9]), str(row[9])) for row in rows)
+        return tuple((self._row(row[:10]), str(row[10])) for row in rows)
 
     def recover_pending_with_memory(
         self, *, context: PrincipalContext, model, durable_memory,
