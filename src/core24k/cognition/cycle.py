@@ -542,8 +542,9 @@ class CognitiveCycle:
         action_priorities: Mapping[str, float] | None = None,
         context_ref: str | None = None,
         action_forecast_costs: Mapping[str, float] | None = None,
+        additional_action_risk_costs: Mapping[str, float] | None = None,
     ) -> tuple[GroundedPlan, ...]:
-        """Compare multiple hypothetical routes using learned preferences and verified risk."""
+        """Compare routes using learned preferences, verified risk and supplied evidence."""
         operators = tuple(actions)
         priorities, _ = self.learning_planner.fuse_action_priorities(
             operators, action_priorities, context_ref=context_ref,
@@ -551,11 +552,84 @@ class CognitiveCycle:
         risks = self.learning_planner.action_risk_costs(
             operators, context_ref=context_ref,
         )
+        if additional_action_risk_costs is not None:
+            if not isinstance(additional_action_risk_costs, Mapping):
+                raise TypeError("additional_action_risk_costs must be a mapping")
+            action_ids = {item.action_id for item in operators}
+            if set(additional_action_risk_costs) - action_ids:
+                raise ValueError("additional risk costs contain unknown actions")
+            for action_id, raw_cost in additional_action_risk_costs.items():
+                if isinstance(raw_cost, bool) or not isinstance(raw_cost, (int, float)):
+                    raise ValueError("additional risk costs must be finite and non-negative")
+                cost = float(raw_cost)
+                if not (cost >= 0.0 and cost < float("inf")):
+                    raise ValueError("additional risk costs must be finite and non-negative")
+                risks[action_id] = min(1.0, risks.get(action_id, 0.0) + cost)
         return self.planner.plan_alternatives(
             self.beliefs, known_propositions=known_propositions,
             goals=goals, actions=operators, max_plans=max_plans,
             action_priorities=priorities, action_risk_costs=risks,
             action_forecast_costs=action_forecast_costs,
+        )
+
+    def compare_plans_with_persistent_interventions(
+        self, *, experience_store: Any, store_context: Any,
+        known_propositions: Iterable[Proposition], goals: Iterable[Proposition],
+        actions: Iterable[ActionOperator], max_plans: int = 3,
+        context_ref: str | None = None, min_verified_examples: int = 2,
+        action_priorities: Mapping[str, float] | None = None,
+    ) -> tuple[GroundedPlan, ...]:
+        """Use tenant-scoped, rights-verified intervention outcomes to guide routes."""
+        if not callable(getattr(experience_store, "load", None)):
+            raise TypeError("experience_store must provide load(context=...)")
+        if isinstance(min_verified_examples, bool) or not isinstance(min_verified_examples, int) or min_verified_examples < 1:
+            raise ValueError("min_verified_examples must be a positive integer")
+        corpus = experience_store.load(context=store_context)
+        examples = tuple(corpus.examples())
+        operators = tuple(actions)
+        action_ids = {item.action_id for item in operators}
+        rewards: dict[str, list[float]] = {action_id: [] for action_id in action_ids}
+        for example in examples:
+            if getattr(example, "rights_verified", False) is not True:
+                continue
+            if not isinstance(getattr(example, "license_id", None), str) or not example.license_id.strip():
+                continue
+            observations = getattr(example, "counterfactual_action_values", None)
+            if observations is None:
+                continue
+            if not isinstance(observations, Mapping):
+                raise ValueError("stored counterfactual action values must be a mapping")
+            for action_id, value in observations.items():
+                if action_id not in action_ids:
+                    continue
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise ValueError("stored intervention values must be finite numbers")
+                score = float(value)
+                if not (-1.0 <= score <= 1.0 and score == score and abs(score) < float("inf")):
+                    raise ValueError("stored intervention values must be finite and in [-1, 1]")
+                rewards[action_id].append(score)
+        intervention_priorities: dict[str, float] = {}
+        intervention_risks: dict[str, float] = {}
+        for action_id, values in rewards.items():
+            count = len(values)
+            if count < min_verified_examples:
+                continue
+            mean = sum(values) / count
+            variance = sum((value - mean) ** 2 for value in values) / count
+            dispersion = variance ** 0.5
+            evidence_strength = count / (count + min_verified_examples)
+            normalized_reward = (mean + 1.0) / 2.0
+            intervention_priorities[action_id] = (
+                0.5 + evidence_strength * (normalized_reward - 0.5)
+            )
+            intervention_risks[action_id] = evidence_strength * min(1.0, dispersion / 2.0)
+        return self.compare_plans(
+            known_propositions=known_propositions, goals=goals,
+            actions=operators, max_plans=max_plans, context_ref=context_ref,
+            action_priorities=(
+                dict(action_priorities or {}) | intervention_priorities
+            ),
+            additional_action_risk_costs=intervention_risks,
         )
 
     def compare_plans_with_model_forecasts(

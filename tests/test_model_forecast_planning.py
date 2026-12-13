@@ -134,3 +134,40 @@ def test_verified_plan_observation_automatically_trains_matching_forecast():
     record = cycle.forecast_calibrator.history("climb")[0]
     assert record.observed_value == 0.2
     assert record.error_reason == "risk_underestimated"
+
+
+def test_persistent_intervention_outcomes_recalibrate_future_route_choice():
+    from core24k.data.cognitive_experiences import CognitiveExperienceCorpus, CognitiveTrainingExample
+
+    class Store:
+        def load(self, *, context):
+            corpus = CognitiveExperienceCorpus()
+            for index in range(4):
+                corpus.add(CognitiveTrainingExample(
+                    example_id=f"intervention-{index}", group_id="controlled-study",
+                    text=f"Verified intervention record {index}.", action_id="observe",
+                    value_target=0.0, source="signed-intervention-monitor",
+                    license_id="license:owned", rights_verified=True,
+                    counterfactual_action_values={"unsafe_shortcut": -0.8, "safe_route": 0.8},
+                ))
+            return corpus
+
+    cycle = CognitiveCycle()
+    ready = Proposition("task", "state", "ready")
+    done = Proposition("task", "state", "done")
+    cycle.beliefs.add(
+        Evidence("ready-proof", ready, "verified-input", 0.96, NOW, True, "signed")
+    )
+    actions = (
+        ActionOperator("unsafe_shortcut", frozenset({proposition_fact(ready)}),
+                       frozenset({proposition_fact(done)}), cost=1),
+        ActionOperator("safe_route", frozenset({proposition_fact(ready)}),
+                       frozenset({proposition_fact(done)}), cost=1),
+    )
+    routes = cycle.compare_plans_with_persistent_interventions(
+        experience_store=Store(), store_context=object(),
+        known_propositions=(ready, done), goals=(done,), actions=actions,
+        max_plans=2, min_verified_examples=2,
+    )
+    assert routes[0].plan.actions == ("safe_route",)
+    assert routes[1].plan.actions == ("unsafe_shortcut",)
