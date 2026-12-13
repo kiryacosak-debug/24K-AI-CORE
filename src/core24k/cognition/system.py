@@ -76,9 +76,23 @@ class CognitiveConversationResult:
 
 @dataclass(frozen=True)
 class CognitiveThoughtResult:
-    """One native thought with the memory records surfaced for UI/audit."""
+    """One native thought with an epistemically separated memory audit."""
     conversation: CognitiveConversationResult
     memory_hits: tuple[Any, ...]
+
+    @property
+    def supported_memory_hits(self) -> tuple[Any, ...]:
+        return tuple(
+            hit for hit in self.memory_hits
+            if hit.status in {"supported", "verified_outcome"}
+        )
+
+    @property
+    def caution_memory_hits(self) -> tuple[Any, ...]:
+        return tuple(
+            hit for hit in self.memory_hits
+            if hit.status not in {"supported", "verified_outcome"}
+        )
 
 
 @dataclass(frozen=True)
@@ -588,6 +602,22 @@ class NativeCognitiveSystem:
                 (1, len(edges)), dtype=torch.bool, device=device,
             ),
         }
+
+    def clear_conversation(
+        self, *, context: PrincipalContext, conversation_id: str,
+    ) -> bool:
+        """Delete only one tenant's temporary dialogue, never verified knowledge."""
+        self._authorize(context)
+        if not isinstance(conversation_id, str) or not conversation_id.strip():
+            raise ValueError("conversation_id must be non-empty")
+        key = (context.tenant.tenant_id, conversation_id.strip())
+        existed = bool(self._conversations.pop(key, None))
+        if self.conversation_store is not None:
+            persisted = self.conversation_store.clear(
+                context=context, conversation_id=conversation_id,
+            )
+            return existed or persisted
+        return existed
 
     def think(
         self,
