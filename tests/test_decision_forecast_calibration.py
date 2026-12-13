@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 import pytest
 
 from core24k.memory.cognitive import CognitiveMemory
+from core24k.memory.episodic import Episode
+from core24k.cognition.decision import ExperienceDecisionCandidate, ExperienceDecisionEngine
 
 
 def test_forecast_is_scoped_and_calibrated_only_after_verified_resolution():
@@ -123,3 +125,54 @@ def test_candidate_calibration_falls_back_when_history_is_too_small():
         context_ref="tenant-a:model-a", candidate_id="continue",
         probabilities=probabilities, min_support=5,
     ) == probabilities
+
+
+def test_future_decision_policy_changes_when_verified_calibration_reveals_overconfidence():
+    memory = CognitiveMemory()
+    now = datetime(2026, 12, 13, tzinfo=timezone.utc)
+    for index, outcome in enumerate(("success", "success", "success", "success", "failure")):
+        memory.record_verified_episode(
+            Episode(
+                event_id=f"continue-{index}", occurred_at=now,
+                event_type="execute", subject="project", actors=(),
+                outcome=outcome, source="verified-test",
+            ),
+            context_ref="tenant-a:model-a",
+        )
+    for index in range(5):
+        memory.record_verified_episode(
+            Episode(
+                event_id=f"wait-{index}", occurred_at=now,
+                event_type="wait", subject="project", actors=(),
+                outcome="steady", source="verified-test",
+            ),
+            context_ref="tenant-a:model-a",
+        )
+
+    for index in range(5):
+        memory.record_decision_forecast(
+            forecast_id=f"continue-forecast-{index}",
+            context_ref="tenant-a:model-a", candidate_id="continue",
+            probabilities=(("success", 0.8), ("failure", 0.2)),
+        )
+        memory.resolve_decision_forecast(
+            forecast_id=f"continue-forecast-{index}",
+            context_ref="tenant-a:model-a", observed_outcome="failure",
+        )
+
+    result = ExperienceDecisionEngine().decide(
+        (
+            ExperienceDecisionCandidate(
+                "continue", "project", "execute",
+                (("success", 10.0), ("failure", -10.0)),
+            ),
+            ExperienceDecisionCandidate(
+                "wait", "project", "wait", (("steady", 0.0),),
+            ),
+        ),
+        memory=memory, context_ref="tenant-a:model-a",
+    )
+    assert result.selected_candidate_id == "wait"
+    continue_audit = next(item for item in result.candidates if item.candidate_id == "continue")
+    assert continue_audit.outcome_probabilities == (("success", 0.0), ("failure", 1.0))
+    assert continue_audit.reason == "scored_from_verified_history_and_calibration"
