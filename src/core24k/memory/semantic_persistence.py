@@ -109,10 +109,23 @@ class SQLiteSemanticMemoryStore:
             }
             for item in memory.episodic.all() if item.event_id in verified_ids
         ]
+        forecasts = [
+            {
+                "forecast_id": item.forecast_id,
+                "context_ref": item.context_ref,
+                "candidate_id": item.candidate_id,
+                "probabilities": [list(pair) for pair in item.probabilities],
+                "observed_outcome": item.observed_outcome,
+                "brier_score": item.brier_score,
+            }
+            for item in memory._decision_forecasts.values()
+            if item.context_ref == context_ref
+        ]
         return {
             "schema_version": 1, "concepts": concepts, "relations": relations,
             "evidence": evidence, "episodes": episodes,
             "verified_episode_ids": sorted(verified_ids),
+            "decision_forecasts": forecasts,
         }
 
     def save(self, memory: CognitiveMemory, *, context: PrincipalContext,
@@ -188,4 +201,26 @@ class SQLiteSemanticMemoryStore:
         existing_episode_ids = {item.event_id for item in memory.episodic.all()}
         memory.episodic.extend(item for item in episodes if item.event_id not in existing_episode_ids)
         memory._verified_episode_ids[scope] = set(state.get("verified_episode_ids", ()))
+        from core24k.memory.cognitive import DecisionForecastRecord
+        for item in state.get("decision_forecasts", ()):
+            forecast = DecisionForecastRecord(
+                forecast_id=item["forecast_id"],
+                context_ref=item["context_ref"],
+                candidate_id=item["candidate_id"],
+                probabilities=tuple(
+                    (str(label), float(probability))
+                    for label, probability in item["probabilities"]
+                ),
+                observed_outcome=item.get("observed_outcome"),
+                brier_score=(
+                    float(item["brier_score"])
+                    if item.get("brier_score") is not None else None
+                ),
+            )
+            if forecast.context_ref != scope:
+                raise ValueError("snapshot contains a forecast from another context")
+            existing = memory._decision_forecasts.get(forecast.forecast_id)
+            if existing is not None and existing != forecast:
+                raise ValueError("conflicting decision forecast already exists in memory")
+            memory._decision_forecasts[forecast.forecast_id] = forecast
         return int(row[1])

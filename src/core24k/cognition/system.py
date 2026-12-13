@@ -208,10 +208,12 @@ class NativeCognitiveSystem:
             forecast_context=context,
             **options,
         )
-        semantic_store = None
-        if semantic_database_path is not None:
-            from core24k.memory.semantic_persistence import SQLiteSemanticMemoryStore
-            semantic_store = SQLiteSemanticMemoryStore(semantic_database_path)
+        # The same local SQLite database also holds the durable cognitive
+        # snapshot, including verified decision forecasts and their outcomes.
+        from core24k.memory.semantic_persistence import SQLiteSemanticMemoryStore
+        semantic_store = SQLiteSemanticMemoryStore(
+            semantic_database_path or forecast_database_path,
+        )
         conversation_store = None
         if conversation_database_path is not None:
             from core24k.memory.conversation_persistence import SQLiteConversationStore
@@ -284,6 +286,7 @@ class NativeCognitiveSystem:
                 candidate_id=result.selected_candidate_id,
                 probabilities=selected.outcome_probabilities,
             )
+            self.persist_semantic_memory(context=context)
         return result
 
     def decision_forecast_calibration(
@@ -344,6 +347,7 @@ class NativeCognitiveSystem:
                 observed_outcome=outcome.strip(),
             )
         self.cycle.memory.record_verified_episode(episode, context_ref=scope)
+        self.persist_semantic_memory(context=context)
 
     def predict_from_verified_experience(
         self, *, context: PrincipalContext, subject: str, event_type: str,
