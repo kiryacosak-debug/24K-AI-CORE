@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 from core24k.auth.session import PrincipalContext, require_same_tenant
-from core24k.cognition.system import CognitiveConversationTurn
 
 class SQLiteConversationStore:
     """Persist bounded dialogue turns; never marks dialogue as verified knowledge."""
@@ -63,6 +62,7 @@ class SQLiteConversationStore:
                 "ORDER BY created_at DESC, rowid DESC LIMIT ?",
                 (tenant_id, scope, limit),
             ).fetchall()
+        from core24k.cognition.system import CognitiveConversationTurn
         return tuple(CognitiveConversationTurn(role, content, datetime.fromisoformat(created))
                      for role, content, created in reversed(rows))
 
@@ -72,6 +72,7 @@ class SQLiteConversationStore:
         tenant_id, scope = self._scope(context, conversation_id)
         if type(max_turns) is not int or max_turns < 0:
             raise ValueError("max_turns must be a non-negative integer")
+        from core24k.cognition.system import CognitiveConversationTurn
         if not isinstance(turns, tuple) or any(
             not isinstance(turn, CognitiveConversationTurn)
             or turn.role not in {"user", "assistant"}
