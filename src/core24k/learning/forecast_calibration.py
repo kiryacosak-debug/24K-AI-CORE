@@ -49,6 +49,16 @@ class StrategyDrift:
 
 
 @dataclass(frozen=True)
+class StrategySwitchRecommendation:
+    current_action: str
+    recommended_action: str
+    should_switch: bool
+    current_recent_value: float
+    recommended_recent_value: float
+    evidence_count: int
+    reason: str
+
+@dataclass(frozen=True)
 class ForecastRecord:
     forecast_id: str
     action_id: str
@@ -336,6 +346,61 @@ class ActionForecastCalibrator:
             action_id=action_id, detected=detected,
             prior_preference=prior_mean, recent_preference=recent_mean,
             prior_comparisons=len(prior), recent_comparisons=len(recent),
+        )
+
+    def recommend_strategy_switch(
+        self, current_action: str, candidates: Iterable[str], *,
+        recent_window: int = 5, minimum_comparisons: int = 3,
+        minimum_improvement: float = 0.15,
+    ) -> StrategySwitchRecommendation:
+        """Recommend a switch only when recent verified comparisons support it."""
+        if not isinstance(current_action, str) or not current_action.strip():
+            raise ValueError("current_action must be a non-empty string")
+        candidate_ids = tuple(dict.fromkeys(candidates))
+        if not candidate_ids or any(not isinstance(item, str) or not item.strip() for item in candidate_ids):
+            raise ValueError("candidates must contain non-empty action IDs")
+        if current_action not in candidate_ids:
+            candidate_ids = (current_action, *candidate_ids)
+        if isinstance(recent_window, bool) or not isinstance(recent_window, int) or recent_window < 1:
+            raise ValueError("recent_window must be a positive integer")
+        if isinstance(minimum_comparisons, bool) or not isinstance(minimum_comparisons, int) or minimum_comparisons < 1:
+            raise ValueError("minimum_comparisons must be a positive integer")
+        if isinstance(minimum_improvement, bool) or not isinstance(minimum_improvement, (int, float)) or not math.isfinite(float(minimum_improvement)) or not 0.0 <= float(minimum_improvement) <= 2.0:
+            raise ValueError("minimum_improvement must be finite and in [0, 2]")
+        grouped: dict[str, list[StrategyComparisonRecord]] = {}
+        for record in self._comparisons:
+            if record.left_action in candidate_ids or record.right_action in candidate_ids:
+                grouped.setdefault(record.comparison_id, []).append(record)
+        recent_groups = list(grouped.values())[-recent_window:]
+        scores: dict[str, list[float]] = {item: [] for item in candidate_ids}
+        for records in recent_groups:
+            for record in records:
+                if record.left_action in scores:
+                    scores[record.left_action].append(record.left_value)
+                if record.right_action in scores:
+                    scores[record.right_action].append(record.right_value)
+        means = {key: sum(values) / len(values) for key, values in scores.items() if len(values) >= minimum_comparisons}
+        current_value = means.get(current_action, 0.0)
+        alternatives = {key: value for key, value in means.items() if key != current_action}
+        if not alternatives:
+            return StrategySwitchRecommendation(
+                current_action, current_action, False, current_value, current_value,
+                len(scores.get(current_action, ())), "insufficient_recent_verified_evidence",
+            )
+        best_action, best_value = max(alternatives.items(), key=lambda item: (item[1], item[0]))
+        current_count = len(scores.get(current_action, ()))
+        best_count = len(scores.get(best_action, ()))
+        should_switch = (
+            current_count >= minimum_comparisons
+            and best_count >= minimum_comparisons
+            and best_value - current_value >= float(minimum_improvement)
+        )
+        return StrategySwitchRecommendation(
+            current_action, best_action if should_switch else current_action,
+            should_switch, current_value, best_value,
+            min(current_count, best_count),
+            "recent_verified_outcomes_favor_alternative" if should_switch
+            else "no_material_recent_improvement",
         )
 
     def strategy_cost(self, action_id: str) -> float:

@@ -147,3 +147,32 @@ def test_strategy_drift_requires_enough_recent_and_prior_evidence():
     assert drift.detected is False
     assert drift.prior_comparisons == 1
     assert drift.recent_comparisons == 2
+
+
+def test_recent_verified_results_recommend_switch_and_rollback_candidate():
+    calibrator = ActionForecastCalibrator()
+    for index in range(4):
+        calibrator.observe_alternative_outcomes(
+            f"recent-{index}", observed_values={"old": -0.8, "new": 0.8},
+            verified=True, provenance=f"signed-{index}",
+        )
+    decision = calibrator.recommend_strategy_switch(
+        "old", ["old", "new"], recent_window=4, minimum_comparisons=3,
+    )
+    assert decision.should_switch is True
+    assert decision.recommended_action == "new"
+    assert decision.reason == "recent_verified_outcomes_favor_alternative"
+
+
+def test_strategy_switch_refuses_to_overreact_to_insufficient_evidence():
+    calibrator = ActionForecastCalibrator()
+    calibrator.observe_alternative_outcomes(
+        "single", observed_values={"old": -0.8, "new": 0.8},
+        verified=True, provenance="signed-one",
+    )
+    decision = calibrator.recommend_strategy_switch(
+        "old", ["old", "new"], recent_window=1, minimum_comparisons=3,
+    )
+    assert decision.should_switch is False
+    assert decision.recommended_action == "old"
+    assert decision.reason == "insufficient_recent_verified_evidence"
