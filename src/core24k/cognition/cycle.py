@@ -694,12 +694,28 @@ class CognitiveCycle:
     def observe_plan(self, plan_id: str, *, outcome_id: str,
                      observed_actions: tuple[str, ...], final_state: WorldState,
                      observed_at: datetime, source: str, verified: bool = False,
-                     provenance: str | None = None) -> PlanObservation:
-        return self.observer.observe(
+                     provenance: str | None = None,
+                     observed_value: float | None = None,
+                     error_reason: str = "unspecified") -> PlanObservation:
+        """Record execution evidence and automatically train a matching pending forecast."""
+        if error_reason not in self.forecast_calibrator.ERROR_REASONS:
+            raise ValueError(f"error_reason must be one of {sorted(self.forecast_calibrator.ERROR_REASONS)}")
+        observation = self.observer.observe(
             plan_id, outcome_id=outcome_id, observed_actions=observed_actions,
             final_state=final_state, observed_at=observed_at, source=source,
             verified=verified, provenance=provenance,
+            observed_value=observed_value,
         )
+        if (
+            verified is True and provenance and observed_value is not None
+            and self.forecast_calibrator.has_pending(plan_id)
+        ):
+            self.forecast_calibrator.observe(
+                plan_id, observed_actions=observed_actions,
+                observed_value=observed_value, verified=True,
+                provenance=provenance, error_reason=error_reason,
+            )
+        return observation
 
     def propose_revision(self, plan_id: str, *, proposal_id: str,
                          error_kind: ReasoningErrorKind, diagnosis: str,

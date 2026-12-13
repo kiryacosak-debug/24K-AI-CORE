@@ -104,3 +104,33 @@ def test_verified_failure_cause_changes_future_native_route_choice():
     )
     assert routes[0].plan.actions == ("walk",)
     assert routes[1].plan.actions == ("climb",)
+
+
+def test_verified_plan_observation_automatically_trains_matching_forecast():
+    cycle = CognitiveCycle()
+    ready = Proposition("task", "state", "ready")
+    done = Proposition("task", "state", "done")
+    cycle.beliefs.add(
+        Evidence("ready-proof", ready, "verified-input", 0.96, NOW, True, "signed")
+    )
+    action = ActionOperator(
+        "climb", frozenset({proposition_fact(ready)}),
+        frozenset({proposition_fact(done)}),
+    )
+    plan = cycle.plan(
+        known_propositions=(ready, done), goals=(done,), actions=(action,),
+    )
+    cycle.record_plan("linked-plan", "planner", plan, created_at=NOW)
+    cycle.forecast_calibrator.register("linked-plan", {"climb": (0.9, 0.95)})
+    observation = cycle.observe_plan(
+        "linked-plan", outcome_id="linked-outcome", observed_actions=("climb",),
+        final_state=WorldState(frozenset({proposition_fact(done)})),
+        observed_at=NOW, source="signed-monitor", verified=True,
+        provenance="signed-execution", observed_value=0.2,
+        error_reason="risk_underestimated",
+    )
+    assert observation.goal_achieved
+    assert not cycle.forecast_calibrator.has_pending("linked-plan")
+    record = cycle.forecast_calibrator.history("climb")[0]
+    assert record.observed_value == 0.2
+    assert record.error_reason == "risk_underestimated"
