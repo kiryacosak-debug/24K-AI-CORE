@@ -638,6 +638,19 @@ class CognitiveCycle:
         )
         return self.induce_relations(observations)
 
+    def learn_from_verified_episode(self, episode: Any, *, context_ref: str) -> tuple[RelationProposal, ...]:
+        """Append one authenticated episode, then induce only from verified peers in its scope."""
+        from core24k.memory.episodic import Episode
+        if not isinstance(episode, Episode):
+            raise TypeError("episode must be an Episode")
+        if self.memory is None or not callable(getattr(self.memory, "record_verified_episode", None)):
+            raise RuntimeError("verified concept induction requires CognitiveMemory")
+        self.memory.record_verified_episode(episode, context_ref=context_ref)
+        return self.induce_from_episodes(
+            context_ref=context_ref,
+            verified_event_ids=self.memory.verified_episode_ids(context_ref=context_ref),
+        )
+
     def evaluate_induced_relation(
         self, proposal: RelationProposal,
         held_out_observations: Iterable[InductionObservation],

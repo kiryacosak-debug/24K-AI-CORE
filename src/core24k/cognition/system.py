@@ -48,6 +48,7 @@ class VerifiedExperienceCycle:
     observation: PlanObservation
     memory_result: Any | None
     replanned: ReplannedExecution | None
+    semantic_proposals: tuple[Any, ...] = ()
 
     @property
     def learned(self) -> bool:
@@ -448,13 +449,31 @@ class NativeCognitiveSystem:
             confidence=confidence,
             support_count=support_count,
         )
+        semantic_proposals = ()
+        if self.cycle.memory is not None and observed_actions:
+            from core24k.memory.episodic import Episode
+            tenant_id = context.tenant.tenant_id
+            semantic_scope = f"{tenant_id}:{self.model_id}"
+            episode = Episode(
+                event_id=outcome_id,
+                occurred_at=observed_at,
+                event_type="verified_plan_outcome",
+                subject=observed_actions[0],
+                actors=tuple(observed_actions),
+                outcome=assessment.status.value,
+                source=outcome.source,
+                provenance=outcome.provenance,
+            )
+            semantic_proposals = self.cycle.learn_from_verified_episode(
+                episode, context_ref=semantic_scope,
+            )
         replanned = self.replan(
             observation,
             context=context,
             known_goals=known_goals,
             actions=actions,
         )
-        return VerifiedExperienceCycle(observation, memory_result, replanned)
+        return VerifiedExperienceCycle(observation, memory_result, replanned, semantic_proposals)
 
     def train_and_release(
         self,

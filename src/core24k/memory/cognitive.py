@@ -40,9 +40,22 @@ class CognitiveMemory:
         self.beliefs = beliefs if beliefs is not None else BeliefLedger()
         self.provenance = provenance if provenance is not None else ProvenanceMemory()
         self.error_tracker = error_tracker if error_tracker is not None else RepeatedErrorTracker()
+        self._verified_episode_ids: dict[str, set[str]] = {}
 
     def record_episode(self, episode: Episode) -> None:
         self.episodic.add(episode)
+
+    def record_verified_episode(self, episode: Episode, *, context_ref: str) -> None:
+        """Store a verified episode and track its evidence scope for later induction."""
+        if not isinstance(context_ref, str) or not context_ref.strip():
+            raise ValueError("context_ref must be non-empty")
+        self.episodic.add(episode)
+        self._verified_episode_ids.setdefault(context_ref.strip(), set()).add(episode.event_id)
+
+    def verified_episode_ids(self, *, context_ref: str) -> tuple[str, ...]:
+        if not isinstance(context_ref, str) or not context_ref.strip():
+            raise ValueError("context_ref must be non-empty")
+        return tuple(sorted(self._verified_episode_ids.get(context_ref.strip(), set())))
 
     def add_concept(self, concept: Concept) -> None:
         self.semantic.add_concept(concept)
