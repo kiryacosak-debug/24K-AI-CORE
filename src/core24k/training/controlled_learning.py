@@ -280,6 +280,10 @@ def learn_and_promote(
     tokenizer: NativeBPETokenizer | None = None,
     semantic_memory: Any | None = None,
     semantic_context_ref: str | None = None,
+    visual_asset_refs: Mapping[str, Mapping[str, str]] | None = None,
+    video_asset_refs: Mapping[str, Mapping[str, str]] | None = None,
+    resolve_visual_features: Callable[[Mapping[str, str]], Mapping[str, torch.Tensor]] | None = None,
+    resolve_video_clip: Callable[[Mapping[str, str]], torch.Tensor] | None = None,
 ) -> ControlledLearningResult:
     """Train a private candidate with optional incremental replay, then gate it."""
     if not isinstance(corpus, CognitiveExperienceCorpus):
@@ -310,6 +314,51 @@ def learn_and_promote(
         )
     if (visual_records is None) != (visual_input_dims is None):
         raise ValueError("visual_records and visual_input_dims must be supplied together")
+    corpus_ids = {item.example_id for item in corpus.examples()}
+    if visual_asset_refs is not None:
+        if visual_records is not None or not visual_input_dims:
+            raise ValueError("memory visual references require visual_input_dims and no prebuilt visual_records")
+        if set(visual_asset_refs) != corpus_ids or not callable(resolve_visual_features):
+            raise ValueError("memory visual references must cover the corpus and have a resolver")
+        resolved_visual = []
+        examples_by_id = {item.example_id: item for item in corpus.examples()}
+        for example_id in sorted(corpus_ids):
+            refs = visual_asset_refs[example_id]
+            if not isinstance(refs, Mapping) or not refs or any(
+                not isinstance(key, str) or not isinstance(value, str) or not value.strip()
+                for key, value in refs.items()
+            ):
+                raise ValueError("memory visual references must be non-empty string mappings")
+            example = examples_by_id[example_id]
+            resolved_visual.append(VisualFeatureRecord(
+                example_id=example_id, features=resolve_visual_features(refs),
+                source=example.source, license_id=example.license_id,
+                rights_verified=example.rights_verified,
+            ))
+        visual_records = tuple(resolved_visual)
+    elif resolve_visual_features is not None:
+        raise ValueError("resolve_visual_features requires visual_asset_refs")
+    if video_asset_refs is not None:
+        if video_records is not None or set(video_asset_refs) != corpus_ids or not callable(resolve_video_clip):
+            raise ValueError("memory video references must cover the corpus and have a resolver")
+        resolved_video = []
+        examples_by_id = {item.example_id: item for item in corpus.examples()}
+        for example_id in sorted(corpus_ids):
+            refs = video_asset_refs[example_id]
+            if not isinstance(refs, Mapping) or set(refs) != {"clip_reference_id"}:
+                raise ValueError("memory video references must contain exactly clip_reference_id")
+            reference_id = refs["clip_reference_id"]
+            if not isinstance(reference_id, str) or not reference_id.strip():
+                raise ValueError("memory clip reference ID must be non-empty")
+            example = examples_by_id[example_id]
+            resolved_video.append(VideoFeatureRecord(
+                example_id=example_id, clip=resolve_video_clip(refs),
+                source=example.source, license_id=example.license_id,
+                rights_verified=example.rights_verified,
+            ))
+        video_records = tuple(resolved_video)
+    elif resolve_video_clip is not None:
+        raise ValueError("resolve_video_clip requires video_asset_refs")
     if visual_records is None and video_records is None:
         train_loader = build_cognitive_dataloader(
             train_examples, tokenizer, ontology, max_length=config.max_length,
