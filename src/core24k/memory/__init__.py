@@ -8,10 +8,12 @@ from .retrieval import (
     RepeatedErrorTracker, RetrievalHit,
 )
 from .semantic import Concept, SemanticMemory, SemanticRelation
+from .semantic_persistence import SQLiteSemanticMemoryStore
 
 __all__ = [
     "Concept", "CognitiveContext", "CognitiveMemory", "Episode", "EpisodicMemory",
     "ErrorObservation", "ErrorPattern", "MemoryRecord", "NeuralMemoryBatch",
     "NeuralMemoryEntry", "ProvenanceMemory", "RepeatedErrorTracker",
-    "RetrievalHit", "SemanticMemory", "SemanticRelation", "TenantNeuralMemoryStore",
+    "RetrievalHit", "SemanticMemory", "SemanticRelation", "SQLiteSemanticMemoryStore",
+    "TenantNeuralMemoryStore",
 ]
