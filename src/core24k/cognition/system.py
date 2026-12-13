@@ -188,6 +188,68 @@ class NativeCognitiveSystem:
             observation, known_goals=known_goals, actions=actions,
         )
 
+    def ingest_verified_feedback(
+        self,
+        observation: PlanObservation,
+        corpus: Any,
+        example: Any,
+        *,
+        context: PrincipalContext,
+    ) -> Any:
+        """Admit a verified execution outcome as a rights-checked training example."""
+        self._authorize(context)
+        return self.cycle.ingest_verified_plan_feedback(
+            observation, corpus, example,
+        )
+
+    def consolidate_verified_experience(
+        self,
+        observation: PlanObservation,
+        corpus: Any,
+        example: Any,
+        *,
+        context: PrincipalContext,
+        input_ids: Tensor,
+        occurred_at: datetime,
+        experience_store: Any | None = None,
+        attention_mask: Tensor | None = None,
+        visual_inputs: Any = None,
+        images: Tensor | None = None,
+        video_clips: Tensor | None = None,
+        visual_asset_refs: dict[str, str] | None = None,
+        video_asset_refs: dict[str, str] | None = None,
+        salience: float = 0.8,
+        confidence: float = 1.0,
+        support_count: int = 1,
+    ) -> Any:
+        """Close the verified execution -> episodic memory -> training-data loop."""
+        self._authorize(context)
+        if self.cycle.associative_memory is None:
+            raise RuntimeError("durable associative memory is not configured")
+        from core24k.training.verified_experience import ingest_verified_plan_experience
+        active = self.runtime.resolve_active(self.model_id)
+        return ingest_verified_plan_experience(
+            self.cycle,
+            corpus,
+            observation=observation,
+            model=active.model,
+            durable_memory=self.cycle.associative_memory,
+            context=context,
+            input_ids=input_ids,
+            example=example,
+            occurred_at=occurred_at,
+            experience_store=experience_store,
+            attention_mask=attention_mask,
+            visual_inputs=visual_inputs,
+            images=images,
+            video_clips=video_clips,
+            visual_asset_refs=visual_asset_refs,
+            video_asset_refs=video_asset_refs,
+            salience=salience,
+            confidence=confidence,
+            support_count=support_count,
+        )
+
     def train_and_release(
         self,
         corpus: Any,

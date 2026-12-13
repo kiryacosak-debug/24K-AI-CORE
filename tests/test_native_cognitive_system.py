@@ -173,3 +173,25 @@ def test_rejected_learning_candidate_is_never_registered(monkeypatch):
     assert release.checkpoint is None
     assert release.activation is None
     assert system.status().active_version == "1.0.0"
+
+
+def test_verified_experience_ingestion_requires_configured_durable_memory():
+    system = make_system()
+    proposition = Proposition("door", "state", "open")
+    observation = system.observe(
+        "unknown-plan",
+        context=ctx(),
+        outcome_id="outcome-1",
+        observed_actions=(),
+        final_state=WorldState(frozenset()),
+        observed_at=datetime.now(timezone.utc),
+        source="signed-observer",
+        verified=False,
+        provenance=None,
+    ) if False else None
+    with pytest.raises(RuntimeError, match="durable associative memory is not configured"):
+        system.consolidate_verified_experience(
+            observation, object(), object(), context=ctx(),
+            input_ids=__import__("torch").tensor([[1, 2]]),
+            occurred_at=datetime.now(timezone.utc),
+        )
