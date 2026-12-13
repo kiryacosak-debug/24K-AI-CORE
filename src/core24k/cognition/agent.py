@@ -29,7 +29,7 @@ class NativeCognitiveAgent:
         if not isinstance(tokenizer,NativeBPETokenizer): raise TypeError('tokenizer must be NativeBPETokenizer')
         if not isinstance(ontology,ActionOntology): raise TypeError('ontology must be ActionOntology')
         self.serving,self.cycle,self.tokenizer,self.ontology=serving,cycle,tokenizer,ontology
-    def reason(self,text:str,*,known_propositions:Sequence[Any],goals:Sequence[Any],actions:Sequence[ActionOperator],plan_id:str,strategy_id:str,created_at:datetime,context:Any=None,visual_inputs:Mapping[str,Tensor]|None=None,memory_limit:int=8,feedback_store=None)->CognitiveAgentResult:
+    def reason(self,text:str,*,known_propositions:Sequence[Any],goals:Sequence[Any],actions:Sequence[ActionOperator],plan_id:str,strategy_id:str,created_at:datetime,context:Any=None,visual_inputs:Mapping[str,Tensor]|None=None,images:Tensor|None=None,video_clips:Tensor|None=None,memory_limit:int=8,feedback_store=None)->CognitiveAgentResult:
         if not isinstance(text,str) or not text.strip(): raise ValueError('text must be non-empty')
         if not plan_id or not strategy_id: raise ValueError('plan_id and strategy_id are required')
         if not isinstance(created_at,datetime) or created_at.tzinfo is None: raise ValueError('created_at must be timezone-aware')
@@ -42,14 +42,25 @@ class NativeCognitiveAgent:
         if len(ids)>model.max_sequence_length: ids=ids[:model.max_sequence_length-1]+[self.tokenizer.EOS_ID]
         device=next(model.parameters()).device; tokens=torch.tensor([ids],dtype=torch.long,device=device); mask=torch.ones_like(tokens,dtype=torch.bool)
         visual=None if visual_inputs is None else {k:v.to(device) for k,v in visual_inputs.items()}
+        image_batch = None if images is None else images.to(device)
+        video_batch = None if video_clips is None else video_clips.to(device)
         memory=None
         if self.cycle.associative_memory is not None:
             if context is None: raise ValueError('authenticated context required for durable memory')
-            memory=self.cycle.memory_model_inputs_for_context(model=model,context=context,input_ids=tokens,attention_mask=mask,visual_inputs=visual,limit=memory_limit)
+            memory=self.cycle.memory_model_inputs_for_context(
+                model=model, context=context, input_ids=tokens,
+                attention_mask=mask, visual_inputs=visual,
+                images=image_batch, video_clips=video_batch, limit=memory_limit,
+            )
             if memory is not None: memory={k:v.to(device) for k,v in memory.items()}
         model.eval()
         with torch.inference_mode():
-            out=model(tokens,attention_mask=mask,visual_inputs=visual,**(memory or {})); probs=torch.softmax(out.action_logits[0].float(),dim=-1)
+            out=model(
+                tokens, attention_mask=mask, visual_inputs=visual,
+                images=image_batch, video_clips=video_batch,
+                **(memory or {}),
+            )
+            probs=torch.softmax(out.action_logits[0].float(),dim=-1)
             if not bool(torch.isfinite(probs).all()) or not bool(torch.isfinite(out.value).all()): raise FloatingPointError('non-finite cognitive output')
         scores=tuple((a,float(probs[i].item())) for i,a in enumerate(self.ontology.action_ids))
         unknown={a.action_id for a in actions}-set(self.ontology.action_ids)

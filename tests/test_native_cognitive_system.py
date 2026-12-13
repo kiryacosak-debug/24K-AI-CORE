@@ -253,3 +253,24 @@ def test_postgres_factory_wires_durable_memory_and_tenant_bound_forecast_store(t
     assert system.cycle.forecast_calibrator.store.database_path.endswith("forecasts.sqlite3")
     assert system.cycle.forecast_calibrator.context.tenant.tenant_id == "tenant-x"
     assert system.status().durable_associative_memory
+
+
+def test_native_reasoning_fuses_rgb_image_and_video_clip_inputs():
+    import torch
+
+    system = make_system()
+    proposition = Proposition("scene", "state", "observed")
+    result = system.reason(
+        "Describe the current scene and temporal change.",
+        context=ctx(),
+        known_propositions=(proposition,),
+        goals=(proposition,),
+        actions=(),
+        plan_id="multimodal-plan",
+        strategy_id="native-multimodal",
+        images=torch.rand(1, 3, 16, 16),
+        video_clips=torch.rand(1, 3, 4, 16, 16),
+    )
+    assert result.model_version == "1.0.0"
+    assert len(result.action_probabilities) == 2
+    assert 0.0 <= result.decision_confidence <= 1.0

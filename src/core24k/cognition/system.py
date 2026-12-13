@@ -178,6 +178,8 @@ class NativeCognitiveSystem:
         strategy_id: str,
         created_at: datetime | None = None,
         visual_inputs: Mapping[str, Tensor] | None = None,
+        images: Tensor | None = None,
+        video_clips: Tensor | None = None,
         memory_limit: int = 8,
         feedback_store: Any | None = None,
     ) -> CognitiveAgentResult:
@@ -193,6 +195,8 @@ class NativeCognitiveSystem:
             created_at=created_at or datetime.now(timezone.utc),
             context=context,
             visual_inputs=visual_inputs,
+            images=images,
+            video_clips=video_clips,
             memory_limit=memory_limit,
             feedback_store=feedback_store,
         )
