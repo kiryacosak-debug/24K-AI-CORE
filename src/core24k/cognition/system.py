@@ -247,7 +247,7 @@ class NativeCognitiveSystem:
             text, context_ref=self._semantic_context_ref(context),
         )
         if semantic_context:
-            text = f"{semantic_context}\\n\\nCurrent request: {text}"
+            text = f"{semantic_context}\n\nCurrent request: {text}"
         return self.agent.reason(
             text,
             known_propositions=known_propositions,

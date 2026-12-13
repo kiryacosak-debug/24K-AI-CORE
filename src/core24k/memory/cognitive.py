@@ -199,7 +199,7 @@ class CognitiveMemory:
                 break
         if not selected:
             return ""
-        return "Verified semantic memory (scoped evidence; not universal truth):\\n" + "\\n".join(selected)
+        return "Verified semantic memory (scoped evidence; not universal truth):\n" + "\n".join(selected)
 
     def assess_relation_evidence(self, relation: SemanticRelation) -> BeliefAssessment | None:
         if relation.evidence_id is None:
