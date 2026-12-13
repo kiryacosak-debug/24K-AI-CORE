@@ -59,3 +59,28 @@ def test_conflicting_outcomes_are_preserved_as_separate_events() -> None:
     memory.add(Episode("run-2", T0 + timedelta(minutes=1), "completed",
                        "task", ("core",), "failure", "independent-check"))
     assert [item.outcome for item in memory.query(subject="task")] == ["success", "failure"]
+
+
+def test_episode_links_multiple_modalities_without_storing_raw_media():
+    item = Episode(
+        "multimodal-1", T0, "verified_plan_outcome", "inspect",
+        ("core",), "success", "verified-monitor", "signed-proof",
+        asset_refs=(("video", "private-clip-7"), ("image", "private-image-2")),
+    )
+    assert item.modalities == ("image", "video")
+    assert item.asset_refs == (
+        ("image", "private-image-2"), ("video", "private-clip-7"),
+    )
+
+
+def test_episode_rejects_duplicate_or_unsupported_asset_references():
+    with pytest.raises(ValueError, match="duplicate"):
+        episode("bad").__class__(
+            "bad", T0, "event", "subject", (), "ok", "source",
+            asset_refs=(("image", "same"), ("image", "same")),
+        )
+    with pytest.raises(ValueError, match="supported modality"):
+        Episode(
+            "bad-2", T0, "event", "subject", (), "ok", "source",
+            asset_refs=(("audio", "asset-1"),),
+        )

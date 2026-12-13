@@ -61,3 +61,27 @@ def test_save_rejects_missing_authenticated_scope(tmp_path):
         assert "PrincipalContext" in str(exc)
     else:
         raise AssertionError("unauthenticated persistence must fail closed")
+
+
+def test_multimodal_asset_links_survive_semantic_memory_restart(tmp_path):
+    from core24k.memory.episodic import Episode
+
+    store = SQLiteSemanticMemoryStore(tmp_path / "multimodal.sqlite")
+    context = principal("tenant-mm")
+    memory = CognitiveMemory()
+    memory.record_verified_episode(Episode(
+        "event-mm", datetime.now(timezone.utc), "verified_plan_outcome",
+        "observe", ("core",), "success", "verified-monitor", "signed-proof",
+        asset_refs=(("image", "private-image-9"), ("video", "private-video-4")),
+    ), context_ref="tenant-mm:model-mm")
+    assert store.save(memory, context=context, context_ref="tenant-mm:model-mm") == 1
+
+    restored = CognitiveMemory()
+    assert store.restore(restored, context=context, context_ref="tenant-mm:model-mm") == 1
+    episode = restored.episodic.all()[0]
+    assert episode.event_id == "event-mm"
+    assert episode.modalities == ("image", "video")
+    assert episode.asset_refs == (
+        ("image", "private-image-9"), ("video", "private-video-4"),
+    )
+    assert restored.verified_episode_ids(context_ref="tenant-mm:model-mm") == ("event-mm",)
