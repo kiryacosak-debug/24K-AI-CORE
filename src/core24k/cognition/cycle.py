@@ -562,6 +562,7 @@ class CognitiveCycle:
         actions: Iterable[ActionOperator], max_plans: int = 3,
         context_ref: str | None = None,
         forecast_id: str | None = None,
+        action_priorities: Mapping[str, float] | None = None,
     ) -> tuple[GroundedPlan, ...]:
         """Rank routes using native per-action utility and confidence forecasts."""
         utilities = getattr(model_output, "predicted_action_utilities", None)
@@ -594,13 +595,17 @@ class CognitiveCycle:
                 + (1.0 - corrected_confidence) * 0.25
                 + self.forecast_calibrator.strategy_cost(action_id)
             )
-        if forecast_id is not None:
-            self.forecast_calibrator.register(forecast_id, raw_forecasts)
-        return self.compare_plans(
+        routes = self.compare_plans(
             known_propositions=known_propositions, goals=goals,
             actions=operators, max_plans=max_plans, context_ref=context_ref,
+            action_priorities=action_priorities,
             action_forecast_costs=forecast_costs,
         )
+        # Only retain a pending forecast when a concrete route was produced;
+        # impossible plans must not leak orphaned feedback records.
+        if forecast_id is not None and routes:
+            self.forecast_calibrator.register(forecast_id, raw_forecasts)
+        return routes
 
     def record_forecast_feedback(
         self, forecast_id: str, *, observed_actions: Iterable[str],

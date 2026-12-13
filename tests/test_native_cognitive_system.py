@@ -3,7 +3,9 @@ from datetime import datetime, timezone
 import pytest
 
 from core24k.auth.session import PrincipalContext, TenantScope
-from core24k.cognition.beliefs import Proposition
+from core24k.cognition.beliefs import Evidence, Proposition
+from core24k.cognition.projection import proposition_fact
+from core24k.cognition.symbolic import ActionOperator
 from core24k.cognition.cycle import CognitiveCycle
 from core24k.cognition.symbolic import WorldState
 from core24k.data.cognitive_experiences import ActionOntology
@@ -307,3 +309,50 @@ def test_native_generation_rejects_context_from_another_tenant():
     system = make_system()
     with pytest.raises(PermissionError, match="outside the authenticated tenant"):
         system.generate("continue", context=ctx("tenant-y"), max_new_tokens=1)
+
+
+def test_neural_action_forecasts_rank_routes_and_register_verified_feedback_link(monkeypatch):
+    from dataclasses import replace
+    import torch
+
+    system = make_system()
+    ready = Proposition("task", "state", "ready")
+    done = Proposition("task", "state", "done")
+    system.cycle.beliefs.add(
+        Evidence(
+            "ready-evidence", ready, "verified input", 0.99,
+            datetime.now(timezone.utc), True, "signed-input",
+        )
+    )
+    action = ActionOperator(
+        "continue",
+        frozenset({proposition_fact(ready)}),
+        frozenset({proposition_fact(done)}),
+    )
+    model = system.runtime.resolve_active("brain").model
+    original_forward = model.forward
+
+    def confident_forward(*args, **kwargs):
+        output = original_forward(*args, **kwargs)
+        return replace(
+            output,
+            predicted_action_utilities=torch.tensor([[0.0, 0.9]], device=output.action_logits.device),
+            predicted_action_confidences=torch.tensor([[0.5, 0.99]], device=output.action_logits.device),
+            decision_confidence=torch.tensor([0.99], device=output.action_logits.device),
+            decision_defer=torch.tensor([False], device=output.action_logits.device),
+        )
+
+    monkeypatch.setattr(model, "forward", confident_forward)
+    result = system.reason(
+        "The task is ready.",
+        context=ctx(),
+        known_propositions=(ready, done),
+        goals=(done,),
+        actions=(action,),
+        plan_id="forecast-linked-plan",
+        strategy_id="native-forecast",
+        created_at=datetime.now(timezone.utc),
+    )
+    assert result.plan.plan.actions == ("continue",)
+    assert result.plan_recorded
+    assert system.cycle.forecast_calibrator.has_pending("forecast-linked-plan")
