@@ -143,3 +143,63 @@ def test_sqlite_profiles_and_reference_assets_survive_app_recreation(tmp_path):
     restored = second.get(f"/v1/assets/{asset_id}", headers=headers)
     assert restored.status_code == 200
     assert restored.content[:4] == bytes((137, 80, 78, 71))
+
+
+def test_edit_job_requires_source_asset_from_selected_private_profile():
+    client = configured_client()
+    headers = {"Authorization": "Bearer valid", "Idempotency-Key": "edit-source-1"}
+    profile = client.post(
+        "/v1/profiles", headers=headers, data={"display_name": "Edit source"}
+    ).json()
+    image = Image.new("RGB", (16, 16), (90, 110, 130))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    uploaded = client.post(
+        f"/v1/profiles/{profile['profile_id']}/assets",
+        headers=headers,
+        data={"asset_kind": "other"},
+        files={"file": ("source.png", buffer.getvalue(), "image/png")},
+    )
+    assert uploaded.status_code == 201
+    accepted = client.post(
+        "/v1/jobs",
+        headers=headers,
+        json={
+            "operation": "edit",
+            "prompt": "Change the background",
+            "profile_id": profile["profile_id"],
+            "parameters": {"source_asset_id": uploaded.json()["asset_id"]},
+        },
+    )
+    assert accepted.status_code == 202
+
+    other_profile = client.post(
+        "/v1/profiles",
+        headers={"Authorization": "Bearer valid"},
+        data={"display_name": "Different profile"},
+    ).json()
+    rejected = client.post(
+        "/v1/jobs",
+        headers={"Authorization": "Bearer valid", "Idempotency-Key": "edit-source-2"},
+        json={
+            "operation": "edit",
+            "prompt": "Try to cross profile",
+            "profile_id": other_profile["profile_id"],
+            "parameters": {"source_asset_id": uploaded.json()["asset_id"]},
+        },
+    )
+    assert rejected.status_code == 404
+
+
+def test_job_submission_rejects_unknown_private_profile():
+    client = configured_client()
+    response = client.post(
+        "/v1/jobs",
+        headers={"Authorization": "Bearer valid", "Idempotency-Key": "missing-profile"},
+        json={
+            "operation": "generate",
+            "prompt": "Portrait",
+            "profile_id": "not-a-profile",
+        },
+    )
+    assert response.status_code == 404
