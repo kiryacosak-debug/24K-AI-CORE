@@ -250,20 +250,27 @@ class ExperienceDecisionResult:
 
 
 class ExperienceDecisionEngine:
-    """Choose actions using empirical outcome probabilities from verified memory.
+    """Choose actions using verified experience plus mature forecast calibration.
 
-    This is an auditable expected-utility policy, not a learned value function.
-    It abstains when any candidate lacks the configured minimum experience.
+    This remains an auditable empirical policy, not a neural value function.
+    Calibration is applied only when enough resolved forecasts exist for the
+    exact candidate and tenant/model context; otherwise raw frequencies stand.
     """
 
-    def __init__(self, *, minimum_support: int = 3, minimum_margin: float = 0.05) -> None:
+    def __init__(
+        self, *, minimum_support: int = 3, minimum_margin: float = 0.05,
+        minimum_calibration_support: int = 5,
+    ) -> None:
         if isinstance(minimum_support, bool) or not isinstance(minimum_support, int) or minimum_support < 1:
             raise ValueError("minimum_support must be a positive integer")
         margin = _finite(minimum_margin, "minimum_margin")
         if margin < 0:
             raise ValueError("minimum_margin must be non-negative")
+        if (isinstance(minimum_calibration_support, bool) or not isinstance(minimum_calibration_support, int) or minimum_calibration_support < 1):
+            raise ValueError("minimum_calibration_support must be a positive integer")
         self.minimum_support = minimum_support
         self.minimum_margin = margin
+        self.minimum_calibration_support = minimum_calibration_support
 
     def decide(self, candidates, *, memory, context_ref: str) -> ExperienceDecisionResult:
         from core24k.memory.cognitive import CognitiveMemory
@@ -296,9 +303,16 @@ class ExperienceDecisionEngine:
                     prediction.evidence_event_ids, "insufficient_verified_experience",
                 ))
                 continue
+            calibrated_probabilities = memory.calibrate_decision_probabilities(
+                context_ref=context_ref.strip(),
+                candidate_id=candidate.candidate_id,
+                probabilities=prediction.probabilities,
+                min_support=self.minimum_calibration_support,
+            )
+            calibration_applied = calibrated_probabilities != prediction.probabilities
             utilities = dict(candidate.outcome_utilities)
             missing = tuple(
-                outcome for outcome, probability in prediction.probabilities
+                outcome for outcome, probability in calibrated_probabilities
                 if probability > 0 and outcome not in utilities
             )
             if missing:
@@ -310,13 +324,15 @@ class ExperienceDecisionEngine:
                 continue
             expected_utility = sum(
                 probability * utilities[outcome]
-                for outcome, probability in prediction.probabilities
+                for outcome, probability in calibrated_probabilities
             )
             score = expected_utility - candidate.risk_penalty
             audits.append(ExperienceCandidateAudit(
                 candidate.candidate_id, score, True, prediction.support_count,
-                prediction.confidence, prediction.probabilities,
-                prediction.evidence_event_ids, "scored_from_verified_history",
+                prediction.confidence, calibrated_probabilities,
+                prediction.evidence_event_ids,
+                "scored_from_verified_history_and_calibration"
+                if calibration_applied else "scored_from_verified_history",
             ))
 
         ranked = sorted(

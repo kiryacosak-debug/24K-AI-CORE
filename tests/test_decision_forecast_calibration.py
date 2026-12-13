@@ -73,3 +73,53 @@ def test_forecast_cannot_be_resolved_twice_or_cross_scope():
             context_ref="tenant-a:model",
             observed_outcome="success",
         )
+
+
+def test_candidate_calibration_uses_only_resolved_forecasts_in_exact_scope():
+    memory = CognitiveMemory()
+    for index in range(5):
+        memory.record_decision_forecast(
+            forecast_id=f"forecast-{index}",
+            context_ref="tenant-a:model-a",
+            candidate_id="continue",
+            probabilities=(("success", 0.8), ("failure", 0.2)),
+        )
+        memory.resolve_decision_forecast(
+            forecast_id=f"forecast-{index}",
+            context_ref="tenant-a:model-a",
+            observed_outcome="failure",
+        )
+
+    calibrated = memory.calibrate_decision_probabilities(
+        context_ref="tenant-a:model-a",
+        candidate_id="continue",
+        probabilities=(("success", 0.8), ("failure", 0.2)),
+        min_support=5,
+    )
+    assert calibrated == (("success", 0.0), ("failure", 1.0))
+    assert memory.calibrate_decision_probabilities(
+        context_ref="tenant-b:model-a",
+        candidate_id="continue",
+        probabilities=(("success", 0.8), ("failure", 0.2)),
+        min_support=5,
+    ) == (("success", 0.8), ("failure", 0.2))
+
+
+def test_candidate_calibration_falls_back_when_history_is_too_small():
+    memory = CognitiveMemory()
+    memory.record_decision_forecast(
+        forecast_id="one",
+        context_ref="tenant-a:model-a",
+        candidate_id="continue",
+        probabilities=(("success", 0.8), ("failure", 0.2)),
+    )
+    memory.resolve_decision_forecast(
+        forecast_id="one",
+        context_ref="tenant-a:model-a",
+        observed_outcome="failure",
+    )
+    probabilities = (("success", 0.8), ("failure", 0.2))
+    assert memory.calibrate_decision_probabilities(
+        context_ref="tenant-a:model-a", candidate_id="continue",
+        probabilities=probabilities, min_support=5,
+    ) == probabilities

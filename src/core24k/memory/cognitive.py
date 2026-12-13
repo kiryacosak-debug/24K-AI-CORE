@@ -273,6 +273,73 @@ class CognitiveMemory:
             per_outcome_counts=tuple(sorted(counts.items())),
         )
 
+    def calibrate_decision_probabilities(
+        self, *, context_ref: str, candidate_id: str,
+        probabilities: tuple[tuple[str, float], ...], min_support: int = 5,
+    ) -> tuple[tuple[str, float], ...]:
+        """Reliability-calibrate a candidate's forecast from its verified history.
+
+        Only resolved forecasts for the exact tenant/model context and candidate
+        are used. Each outcome is calibrated within a 0.1-wide probability bin;
+        bins below min_support leave that outcome unchanged. The result is
+        renormalized, and insufficient history therefore falls back to the
+        original probabilities rather than inventing confidence.
+        """
+        for name, value in (("context_ref", context_ref), ("candidate_id", candidate_id)):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be non-empty")
+        if isinstance(min_support, bool) or not isinstance(min_support, int) or min_support < 1:
+            raise ValueError("min_support must be a positive integer")
+        if not isinstance(probabilities, tuple) or not probabilities:
+            raise ValueError("probabilities must be a non-empty tuple")
+        normalized = []
+        seen = set()
+        total = 0.0
+        for label, probability in probabilities:
+            if not isinstance(label, str) or not label.strip():
+                raise ValueError("outcome labels must be non-empty strings")
+            if isinstance(probability, bool) or not isinstance(probability, (int, float)):
+                raise ValueError("probabilities must be numeric")
+            value = float(probability)
+            if not 0.0 <= value <= 1.0:
+                raise ValueError("probabilities must be in [0, 1]")
+            key = label.strip()
+            if key in seen:
+                raise ValueError("outcome labels must be unique")
+            seen.add(key)
+            normalized.append((key, value))
+            total += value
+        if abs(total - 1.0) > 1e-6:
+            raise ValueError("probabilities must sum to 1")
+
+        history = tuple(
+            record for record in self._decision_forecasts.values()
+            if record.context_ref == context_ref.strip()
+            and record.candidate_id == candidate_id.strip()
+            and record.observed_outcome is not None
+        )
+        if not history:
+            return tuple(normalized)
+
+        calibrated = []
+        for label, probability in normalized:
+            bucket = min(int(probability * 10), 9)
+            observed = 0
+            support = 0
+            for record in history:
+                historical_probability = dict(record.probabilities).get(label, 0.0)
+                historical_bucket = min(int(historical_probability * 10), 9)
+                if historical_bucket == bucket:
+                    support += 1
+                    observed += int(record.observed_outcome == label)
+            value = observed / support if support >= min_support else probability
+            calibrated.append((label, value))
+
+        calibrated_total = sum(value for _, value in calibrated)
+        if calibrated_total <= 1e-12:
+            return tuple(normalized)
+        return tuple((label, value / calibrated_total) for label, value in calibrated)
+
     def add_concept(self, concept: Concept) -> None:
         self.semantic.add_concept(concept)
 
