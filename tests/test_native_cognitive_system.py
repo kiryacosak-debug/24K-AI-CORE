@@ -141,6 +141,7 @@ def test_train_release_uses_the_serving_tokenizer_and_activates_only_gated_candi
     assert release.activation.active_version == "2.0.0"
     assert captured["tokenizer"] is system.tokenizer
     assert captured["model"].architecture_id == candidate.architecture_id
+    assert captured["model"] is not system.runtime.resolve_active("brain").model
     assert system.status().active_version == "2.0.0"
 
 
@@ -195,3 +196,39 @@ def test_verified_experience_ingestion_requires_configured_durable_memory():
             input_ids=__import__("torch").tensor([[1, 2]]),
             occurred_at=datetime.now(timezone.utc),
         )
+
+
+def test_training_candidate_isolated_from_active_model_when_promotion_is_rejected(monkeypatch):
+    from core24k.training.controlled_learning import ControlledLearningResult
+    from core24k.training.promotion import PromotionResult
+
+    system = make_system()
+    active = system.runtime.resolve_active("brain").model
+    before = state_dict_sha256(active)
+    metrics = CognitiveEvaluationMetrics(
+        examples=4, action_accuracy=0.5, value_mae=0.3, value_rmse=0.4,
+        per_action_accuracy=(("wait", 0.5, 4),),
+    )
+    rejected = PromotionResult(
+        False, active, metrics, metrics, before, before, ("no measurable gain",),
+    )
+    captured = {}
+
+    def learn(candidate, corpus, **kwargs):
+        captured["candidate"] = candidate
+        with __import__("torch").no_grad():
+            next(candidate.parameters()).add_(1.0)
+        return ControlledLearningResult(
+            splits={"train": 3, "validation": 1, "test": 1},
+            tokenizer_vocab_size=system.tokenizer.vocab_size,
+            training_history=(), promotion=rejected,
+        )
+
+    monkeypatch.setattr(system.cycle, "learn_from_corpus", learn)
+    release = system.train_and_release(
+        object(), context=ctx(), version="2.0.0", activate=False,
+    )
+    assert not release.promoted
+    assert captured["candidate"] is not active
+    assert state_dict_sha256(active) == before
+    assert system.status().active_version == "1.0.0"

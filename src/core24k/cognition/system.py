@@ -6,6 +6,7 @@ runtime. It produces plans and decisions; it does not execute external actions.
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
@@ -283,8 +284,17 @@ class NativeCognitiveSystem:
         active = self.runtime.resolve_active(self.model_id)
         model_device = next(active.model.parameters()).device
         selected_device = torch.device(device) if device is not None else model_device
+        # Train an isolated candidate copy. Mutating the active serving model
+        # before evaluation/promotion would bypass the registry's version gate.
+        candidate_model = copy.deepcopy(active.model)
+        candidate_model.to(selected_device)
+        if candidate_model.vocab_size < self.tokenizer.vocab_size:
+            raise ValueError(
+                "active model vocabulary is smaller than the system tokenizer; "
+                "activate a model with a compatible tokenizer vocabulary"
+            )
         training = self.cycle.learn_from_corpus(
-            active.model,
+            candidate_model,
             corpus,
             ontology=self.ontology,
             device=selected_device,
