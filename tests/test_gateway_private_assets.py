@@ -62,7 +62,7 @@ def test_authenticated_user_can_create_profile_upload_and_read_private_reference
     fetched = client.get(f"/v1/assets/{asset_id}", headers=headers)
     assert fetched.status_code == 200
     assert fetched.headers["content-type"] == "image/png"
-    assert fetched.content.startswith(b"\\x89PNG")
+    assert fetched.content[:4] == bytes((137, 80, 78, 71))
 
 
 def test_private_reference_is_not_visible_to_another_account():
