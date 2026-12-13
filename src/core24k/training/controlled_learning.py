@@ -482,6 +482,8 @@ def learn_and_promote(
             memory_keys, memory_values = candidate.encode_memory_experience(
                 bank_tokens, attention_mask=bank_mask,
             )
+            memory_keys = memory_keys.unsqueeze(0)
+            memory_values = memory_values.unsqueeze(0)
             train_loader = _SemanticGraphBatches(
                 train_loader, semantic_graph, tokenizer.PAD_ID,
                 memory_keys, memory_values,
