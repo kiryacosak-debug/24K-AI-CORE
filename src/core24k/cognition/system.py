@@ -335,13 +335,15 @@ class NativeCognitiveSystem:
             provenance=provenance.strip(),
         )
         scope = self._semantic_context_ref(context)
-        self.cycle.memory.record_verified_episode(episode, context_ref=scope)
+        # Resolve first: a mismatched or cross-scope forecast must not leave
+        # half-applied feedback in episodic memory.
         if forecast_id is not None:
             self.cycle.memory.resolve_decision_forecast(
                 forecast_id=forecast_id,
                 context_ref=scope,
                 observed_outcome=outcome.strip(),
             )
+        self.cycle.memory.record_verified_episode(episode, context_ref=scope)
 
     def predict_from_verified_experience(
         self, *, context: PrincipalContext, subject: str, event_type: str,

@@ -233,11 +233,14 @@ class CognitiveMemory:
         if not isinstance(observed_outcome, str) or not observed_outcome.strip():
             raise ValueError("observed_outcome must be non-empty")
         labels = {label for label, _ in record.probabilities}
+        # An outcome never seen at forecast time is a valid surprise, not a
+        # reason to discard the real-world feedback.
+        expanded = record.probabilities
         if observed_outcome.strip() not in labels:
-            raise ValueError("observed outcome was absent from the forecast distribution")
+            expanded = expanded + ((observed_outcome.strip(), 0.0),)
         score = sum(
             (probability - (1.0 if label == observed_outcome.strip() else 0.0)) ** 2
-            for label, probability in record.probabilities
+            for label, probability in expanded
         )
         resolved = DecisionForecastRecord(
             record.forecast_id, record.context_ref, record.candidate_id,
