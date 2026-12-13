@@ -219,7 +219,7 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
     def list_for(self, context: PrincipalContext, limit: int = 50) -> tuple[GenerationJob, ...]:
         if not 1 <= limit <= 200:
             raise ValueError("limit must be between 1 and 200")
-        with self._connect() as db:
+        with self._connection() as db:
             rows = db.execute(
                 f"""SELECT {_COLUMNS} FROM generation_jobs
                 WHERE tenant_id=? AND owner_subject=? ORDER BY created_at DESC, job_id DESC LIMIT ?""",
@@ -353,7 +353,7 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
 
     def events_for(self, job_id: str, context: PrincipalContext) -> tuple[JobEvent, ...]:
         self.get(job_id, context)
-        with self._connect() as db:
+        with self._connection() as db:
             rows = db.execute(
                 """SELECT event_id, job_id, tenant_id, sequence, actor_subject, event_type,
                 from_status, to_status, reason_code, created_at FROM generation_job_events
