@@ -6,14 +6,17 @@ from typing import Callable
 
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from core24k.auth.session import (
     AuthenticationError, IdentityVerifier, PrincipalContext, authenticate_bearer_token,
 )
 from core24k.jobs.sqlite import SQLiteGenerationJobRepository
+from core24k.profiles.access import ProfileRecord, ProfileVisibility
+from core24k.profiles.store import ProfileRepository
+from core24k.storage.private_assets import AssetKind, AssetStorageError, PrivateAssetService
 from core24k.jobs.engine import (
     GenerationJobService, IdempotencyConflict, JobConflict, JobNotFound,
     JobOperation, JobRequest, JobStatus,
@@ -54,6 +57,8 @@ def create_app(
     expected_issuer: str,
     expected_audience: str,
     database_path: str | Path = "data/24k-core.sqlite3",
+    profiles: ProfileRepository | None = None,
+    assets: PrivateAssetService | None = None,
     clock: Callable[[], float] = time.time,
 ) -> FastAPI:
     """Create an app with dependencies supplied by the deployment, never from clients."""
@@ -61,7 +66,9 @@ def create_app(
         raise ValueError("issuer and audience configuration are required")
     if jobs is None:
         jobs = GenerationJobService(SQLiteGenerationJobRepository(database_path))
-    app = FastAPI(title="24K AI CORE", version="0.2.0")
+    if assets is not None and profiles is None:
+        raise ValueError("profile repository is required when private asset uploads are enabled")
+    app = FastAPI(title="24K AI CORE", version="0.3.0")
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def studio() -> HTMLResponse:
@@ -82,6 +89,96 @@ def create_app(
             return context
         except AuthenticationError as exc:
             raise HTTPException(status_code=401, detail="authentication required") from exc
+
+    @app.get("/v1/profiles")
+    def list_profiles(context: PrincipalContext = Depends(principal)) -> dict[str, object]:
+        if profiles is None:
+            raise HTTPException(status_code=503, detail="profile storage is not configured")
+        items = profiles.list_for(context)
+        return {"items": [
+            {
+                "profile_id": item.profile_id,
+                "display_name": item.display_name,
+                "visibility": item.visibility.value,
+                "is_system_template": item.is_system_template,
+            }
+            for item in items
+        ]}
+
+    @app.post("/v1/profiles", status_code=201)
+    def create_profile(
+        display_name: str = Form(min_length=1, max_length=80),
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        if profiles is None:
+            raise HTTPException(status_code=503, detail="profile storage is not configured")
+        from uuid import uuid4
+        try:
+            item = profiles.create(
+                ProfileRecord(
+                    profile_id=str(uuid4()),
+                    owner_id=context.principal.user_id,
+                    visibility=ProfileVisibility.PRIVATE,
+                    display_name=display_name.strip(),
+                ),
+                context,
+            )
+            return {
+                "profile_id": item.profile_id,
+                "display_name": item.display_name,
+                "visibility": item.visibility.value,
+            }
+        except (ValueError, PermissionError) as exc:
+            raise HTTPException(status_code=422, detail="profile could not be created") from exc
+
+    @app.post("/v1/profiles/{profile_id}/assets", status_code=201)
+    async def upload_reference_asset(
+        profile_id: str,
+        file: UploadFile = File(...),
+        asset_kind: AssetKind = Form(default=AssetKind.OTHER),
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        if assets is None:
+            raise HTTPException(status_code=503, detail="private asset storage is not configured")
+        content = await file.read(PrivateAssetService.MAX_BYTES + 1)
+        if len(content) > PrivateAssetService.MAX_BYTES:
+            raise HTTPException(status_code=413, detail="reference image exceeds upload limit")
+        try:
+            record = assets.upload(
+                profile_id=profile_id,
+                asset_kind=asset_kind,
+                content=content,
+                context=context,
+            )
+            return {
+                "asset_id": record.asset_id,
+                "profile_id": record.profile_id,
+                "asset_kind": record.asset_kind.value,
+                "media_type": record.media_type,
+                "byte_size": record.byte_size,
+                "sha256": record.content_sha256,
+            }
+        except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
+            raise HTTPException(status_code=404, detail="profile or asset is unavailable") from exc
+        finally:
+            await file.close()
+
+    @app.get("/v1/assets/{asset_id}")
+    def read_reference_asset(
+        asset_id: str,
+        context: PrincipalContext = Depends(principal),
+    ) -> Response:
+        if assets is None:
+            raise HTTPException(status_code=503, detail="private asset storage is not configured")
+        try:
+            record, content = assets.read_private_asset(asset_id, context)
+            return Response(
+                content=content,
+                media_type=record.media_type,
+                headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+            )
+        except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
+            raise HTTPException(status_code=404, detail="asset is private or unavailable") from exc
 
     @app.get("/health")
     def health() -> dict[str, str]:
