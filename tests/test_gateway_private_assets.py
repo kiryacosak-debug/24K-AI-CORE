@@ -100,3 +100,46 @@ def test_private_asset_routes_fail_closed_when_storage_is_not_configured():
         "/v1/profiles", headers={"Authorization": "Bearer valid"}
     )
     assert response.status_code == 503
+
+
+def test_sqlite_profiles_and_reference_assets_survive_app_recreation(tmp_path):
+    database = tmp_path / "persistent-core.sqlite3"
+    first = TestClient(create_app(
+        verifier=MultiAccountVerifier(),
+        expected_issuer="issuer",
+        expected_audience="audience",
+        database_path=database,
+        clock=lambda: 1_800_000_000,
+    ))
+    headers = {"Authorization": "Bearer valid"}
+    created = first.post(
+        "/v1/profiles", headers=headers, data={"display_name": "Persistent Kara"}
+    )
+    assert created.status_code == 201
+    profile_id = created.json()["profile_id"]
+
+    image = Image.new("RGB", (16, 16), (90, 110, 130))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    uploaded = first.post(
+        f"/v1/profiles/{profile_id}/assets",
+        headers=headers,
+        data={"asset_kind": "face_reference"},
+        files={"file": ("face.png", buffer.getvalue(), "image/png")},
+    )
+    assert uploaded.status_code == 201
+    asset_id = uploaded.json()["asset_id"]
+
+    second = TestClient(create_app(
+        verifier=MultiAccountVerifier(),
+        expected_issuer="issuer",
+        expected_audience="audience",
+        database_path=database,
+        clock=lambda: 1_800_000_000,
+    ))
+    profiles = second.get("/v1/profiles", headers=headers)
+    assert profiles.status_code == 200
+    assert any(item["profile_id"] == profile_id for item in profiles.json()["items"])
+    restored = second.get(f"/v1/assets/{asset_id}", headers=headers)
+    assert restored.status_code == 200
+    assert restored.content[:4] == bytes((137, 80, 78, 71))
