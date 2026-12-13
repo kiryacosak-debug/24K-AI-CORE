@@ -47,3 +47,12 @@ def test_parameters_cannot_override_prompt_or_model():
         "parameters":{"prompt":"override","model_id":"override"}})
     assert response.status_code == 202
     assert response.json()["status"] == "queued"
+
+
+
+def test_core_dashboard_is_served_without_exposing_credentials():
+    response = client().get("/")
+    assert response.status_code == 200
+    assert "24K AI CORE" in response.text
+    assert "Control plane" in response.text
+    assert "localStorage" not in response.text

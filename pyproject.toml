@@ -21,6 +21,9 @@ images = ["Pillow>=10.3"]
 s3 = ["boto3>=1.34"]
 dev = ["pytest>=8.0", "ruff>=0.3", "mypy>=1.8", "numpy>=1.26", "Pillow>=10.3", "fastapi>=0.110", "httpx>=0.27"]
 
+[tool.setuptools.package-data]
+"core24k.gateway" = ["ui.html"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

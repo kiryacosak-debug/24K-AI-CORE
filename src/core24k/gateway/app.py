@@ -4,7 +4,10 @@ from __future__ import annotations
 import time
 from typing import Callable
 
+from pathlib import Path
+
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from core24k.auth.session import (
@@ -54,7 +57,15 @@ def create_app(
     """Create an app with dependencies supplied by the deployment, never from clients."""
     if not expected_issuer.strip() or not expected_audience.strip():
         raise ValueError("issuer and audience configuration are required")
-    app = FastAPI(title="24K AI CORE Gateway", version="0.1.0")
+    app = FastAPI(title="24K AI CORE", version="0.2.0")
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def studio() -> HTMLResponse:
+        """Serve the first-party CORE control surface; generation stays worker-backed."""
+        page = Path(__file__).with_name("ui.html")
+        if not page.is_file():
+            raise HTTPException(status_code=503, detail="CORE interface asset is unavailable")
+        return HTMLResponse(page.read_text(encoding="utf-8"))
 
     def principal(authorization: str | None = Header(default=None)) -> PrincipalContext:
         try:
