@@ -6,11 +6,17 @@ from .image_generator import NativeImageGenerator
 from .latent_autoencoder import LatentAutoencoderOutput, NativeLatentAutoencoder
 from .text_encoder import NativeTextEncoder, NativeTextOutput
 from .video_encoder import NativeVideoPerception
-from .video_flow_dit import VideoFlowDiT
+from .video_flow_dit import VideoFlowDiT, sample_video_flow
+from .video_generator import NativeVideoGenerator
 from .vision_encoder import NativeVisionEncoder
+
+# Backward-compatible descriptive name for the native video flow backbone.
+NativeVideoFlowDiT = VideoFlowDiT
 
 __all__ = [
     "CognitiveOutput", "NativeCognitiveCore", "NativeSemanticGraphEncoder",
-    "NativeImageGenerator", "LatentAutoencoderOutput", "NativeLatentAutoencoder", "NativeTextEncoder", "NativeTextOutput", "NativeVideoFlowDiT", "NativeVideoPerception", "NativeVisionEncoder",
-    "SemanticGraphOutput",
+    "NativeImageGenerator", "LatentAutoencoderOutput", "NativeLatentAutoencoder",
+    "NativeTextEncoder", "NativeTextOutput", "NativeVideoFlowDiT",
+    "NativeVideoGenerator", "NativeVideoPerception", "NativeVisionEncoder",
+    "SemanticGraphOutput", "VideoFlowDiT", "sample_video_flow",
 ]
