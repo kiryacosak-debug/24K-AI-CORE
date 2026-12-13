@@ -139,3 +139,18 @@ def test_unified_retrieval_never_crosses_tenant_for_source_records():
         tenant_id="tenant-a", limit=10,
     )
     assert all(item.source != "private" for item in hits)
+
+
+def test_unified_retrieval_labels_evidence_free_relations_as_assumptions():
+    memory = setup_memory()
+    memory.add_relation(SemanticRelation(
+        "rel-assumption", "core", "contains", "memory",
+        "manual-note", None, True, "tenant-a:model-a",
+    ))
+    hits = memory.retrieve_unified(
+        "24K Core memory", context_ref="tenant-a:model-a",
+        tenant_id="tenant-a",
+    )
+    relation = next(item for item in hits if item.kind == "semantic_relation")
+    assert relation.status == "assumption"
+    assert relation.evidence_ids == ()

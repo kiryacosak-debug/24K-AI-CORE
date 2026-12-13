@@ -209,7 +209,7 @@ class CognitiveMemory:
             if relevance <= 0:
                 continue
             assessment = self.assess_relation_evidence(relation)
-            status = assessment.status.value if assessment is not None else "unverified"
+            status = assessment.status.value if assessment is not None else "assumption"
             if assessment is not None:
                 proposition = assessment.proposition
                 if (proposition.subject != subject.label
@@ -281,7 +281,7 @@ class CognitiveMemory:
 
         priority = {
             "supported": 0, "verified_outcome": 1, "contested": 2,
-            "refuted": 3, "unverified": 4, "unknown": 5,
+            "refuted": 3, "assumption": 4, "unverified": 5, "unknown": 6,
             "evidence_mismatch": 6, "source_record_unverified_claim": 7,
         }
         hits.sort(key=lambda item: (
