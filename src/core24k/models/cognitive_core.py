@@ -39,6 +39,7 @@ class CognitiveOutput:
     semantic_image_logits: Tensor | None = None
     semantic_video_logits: Tensor | None = None
     predicted_video_outcomes: Tensor | None = None
+    workspace_state: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -91,10 +92,46 @@ class NeuralAssociativeReader(nn.Module):
         return fused, weights
 
 
+class NativeCognitiveWorkspace(nn.Module):
+    """Recurrent global workspace integrating all available modalities."""
+    def __init__(self, width: int, heads: int, steps: int = 3, dropout: float = 0.0) -> None:
+        super().__init__()
+        if width <= 0 or heads <= 0 or width % heads or steps <= 0:
+            raise ValueError("workspace dimensions and reasoning steps must be positive")
+        self.steps = steps
+        self.seed = nn.Parameter(torch.empty(1, 1, width))
+        nn.init.normal_(self.seed, mean=0.0, std=0.02)
+        self.read = nn.MultiheadAttention(width, heads, dropout=dropout, batch_first=True)
+        self.reason = nn.GRUCell(width, width)
+        self.norm = nn.LayerNorm(width)
+        self.refine = nn.Sequential(
+            nn.Linear(width, width * 2), nn.GELU(), nn.Dropout(dropout),
+            nn.Linear(width * 2, width),
+        )
+        self.output_norm = nn.LayerNorm(width)
+
+    def forward(self, sequence: Tensor, valid_mask: Tensor) -> Tensor:
+        if sequence.ndim != 3 or valid_mask.shape != sequence.shape[:2]:
+            raise ValueError("workspace expects sequence [batch, tokens, width] and matching mask")
+        if not bool(valid_mask.any(dim=1).all()):
+            raise ValueError("every workspace sequence must contain a valid token")
+        weights = valid_mask.to(sequence.dtype).unsqueeze(-1)
+        pooled = (sequence * weights).sum(dim=1) / weights.sum(dim=1).clamp_min(1.0)
+        state = self.seed.expand(sequence.shape[0], -1, -1).squeeze(1) + pooled
+        for _ in range(self.steps):
+            read, _ = self.read(
+                self.norm(state).unsqueeze(1), sequence, sequence,
+                key_padding_mask=~valid_mask, need_weights=False,
+            )
+            state = self.reason(read.squeeze(1), state)
+            state = state + self.refine(self.norm(state))
+        return self.output_norm(state)
+
+
 class NativeCognitiveCore(nn.Module):
     """Causal sequence model with language, value, action, visual and memory paths."""
     architecture_id = "24k-native-cognitive-transformer"
-    architecture_revision = "13"
+    architecture_revision = "14"
 
     def __init__(
         self, *, vocab_size: int, width: int = 256, depth: int = 6,
@@ -218,6 +255,12 @@ class NativeCognitiveCore(nn.Module):
         self.shared_modal_projection = nn.Sequential(
             nn.Linear(width, width), nn.GELU(), nn.Linear(width, width, bias=False),
         )
+        # Shared recurrent reasoning state for language, perception and memory.
+        self.cognitive_workspace = NativeCognitiveWorkspace(
+            width=width, heads=heads, steps=3, dropout=dropout,
+        )
+        self.workspace_token_gate = nn.Linear(width * 2, width)
+        self.workspace_token_norm = nn.LayerNorm(width)
 
 
     @torch.no_grad()
@@ -467,7 +510,17 @@ class NativeCognitiveCore(nn.Module):
         hidden = self.final_norm(self.layers(
             hidden, mask=causal_mask, src_key_padding_mask=~combined_valid,
         ))
+        # Bidirectional workspace reads the complete multimodal sequence and
+        # recurrently integrates evidence before feeding it back to every token.
+        workspace_state = self.cognitive_workspace(hidden, combined_valid)
         text_hidden = hidden[:, prefix_length:, :]
+        workspace_tokens = workspace_state.unsqueeze(1).expand(-1, text_length, -1)
+        workspace_gate = torch.sigmoid(self.workspace_token_gate(
+            torch.cat((text_hidden, workspace_tokens), dim=-1),
+        ))
+        text_hidden = self.workspace_token_norm(
+            text_hidden + workspace_gate * workspace_tokens
+        )
         if memory_values is not None:
             memory_context, _ = self.memory_context_attention(
                 text_hidden, memory_values, memory_values,
@@ -478,6 +531,7 @@ class NativeCognitiveCore(nn.Module):
         positions = torch.arange(text_length, device=input_ids.device)[None, :]
         last_valid = positions.expand(batch_size, -1).masked_fill(~valid, -1).max(dim=1).values
         pooled = text_hidden[torch.arange(batch_size, device=input_ids.device), last_valid]
+        pooled = pooled + workspace_state
         text_shared_embedding = F.normalize(
             self.shared_modal_projection(pooled), dim=-1,
         )
@@ -626,7 +680,7 @@ class NativeCognitiveCore(nn.Module):
             predicted_action_calibration, decision_confidence, decision_defer,
             text_video_alignment_logits,
             semantic_text_logits, semantic_image_logits, semantic_video_logits,
-            predicted_video_outcomes,
+            predicted_video_outcomes, workspace_state,
         )
 
 

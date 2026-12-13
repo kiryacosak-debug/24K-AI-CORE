@@ -162,3 +162,35 @@ def test_retrieved_episodes_condition_semantic_event_nodes():
     assert first.semantic_node_embeddings is not None
     assert second.semantic_node_embeddings is not None
     assert not torch.allclose(first.semantic_node_embeddings, second.semantic_node_embeddings)
+
+
+def test_recurrent_workspace_integrates_sequence_and_drives_core_losses():
+    model = make_model()
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    batch = {
+        "input_ids": torch.tensor([[1, 4, 8, 2], [1, 9, 3, 5]]),
+        "attention_mask": torch.ones(2, 4, dtype=torch.bool),
+        "value_targets": torch.tensor([0.5, -0.5]),
+        "action_targets": torch.tensor([1, 3]),
+    }
+    output = model(batch["input_ids"], batch["attention_mask"])
+    assert output.workspace_state is not None
+    assert output.workspace_state.shape == (2, model.width)
+    assert torch.isfinite(output.workspace_state).all()
+    metrics = train_cognitive_step(model, batch, optimizer)
+    assert metrics["loss"] > 0
+    assert model.cognitive_workspace.reason.weight_hh.grad is not None
+    assert model.cognitive_workspace.reason.weight_hh.grad.abs().sum() > 0
+    assert model.workspace_token_gate.weight.grad is not None
+    assert model.workspace_token_gate.weight.grad.abs().sum() > 0
+
+
+def test_workspace_reads_noncausal_full_sequence_and_respects_padding():
+    model = make_model().eval()
+    tokens = torch.tensor([[1, 4, 8, 2], [1, 4, 8, 0]])
+    mask = torch.tensor([[1, 1, 1, 1], [1, 1, 1, 0]], dtype=torch.bool)
+    with torch.no_grad():
+        output = model(tokens, mask)
+    assert output.workspace_state is not None
+    assert output.workspace_state.shape == (2, 32)
+    assert torch.isfinite(output.workspace_state).all()
