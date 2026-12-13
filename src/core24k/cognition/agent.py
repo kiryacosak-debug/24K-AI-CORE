@@ -31,6 +31,55 @@ class CognitiveAgentResult:
     plan_recorded:bool
     decision_confidence:float
     decision_deferred:bool
+def _visual_prefix_length(
+    model: NativeCognitiveCore,
+    visual_inputs: Mapping[str, Tensor] | None,
+    images: Tensor | None,
+    video_clips: Tensor | None,
+) -> int:
+    """Count perception tokens before budgeting the shared causal context."""
+    count = 0
+    if images is not None:
+        if images.ndim != 4 or images.shape[1] != 3:
+            raise ValueError("images must have shape [batch,3,height,width]")
+        patch = model.vision_encoder.patch_size
+        if images.shape[-2] % patch or images.shape[-1] % patch:
+            raise ValueError("image height and width must be divisible by vision patch size")
+        count += (images.shape[-2] // patch) * (images.shape[-1] // patch)
+    if video_clips is not None:
+        if video_clips.ndim != 5 or video_clips.shape[1] != 3:
+            raise ValueError("video_clips must have shape [batch,3,frames,height,width]")
+        spatial = model.video_encoder.patch_size
+        temporal = model.video_encoder.temporal_patch_size
+        if (
+            video_clips.shape[2] % temporal
+            or video_clips.shape[3] % spatial
+            or video_clips.shape[4] % spatial
+        ):
+            raise ValueError("video frames and dimensions must align with native tubelet patches")
+        count += (
+            video_clips.shape[2] // temporal
+            * (video_clips.shape[3] // spatial)
+            * (video_clips.shape[4] // spatial)
+        )
+    if visual_inputs is not None:
+        if model.visual_tokenizer is None:
+            raise ValueError("visual inputs supplied but no visual branches are configured")
+        contexts, _ = model.visual_tokenizer(visual_inputs)
+        count += sum(tokens.shape[1] for tokens in contexts.values())
+    return count
+
+
+def _fit_prompt_tokens(token_ids: list[int], budget: int, bos_token_id: int) -> list[int]:
+    if budget < 1:
+        raise ValueError("visual and memory context leave no room for text tokens")
+    if len(token_ids) <= budget:
+        return token_ids
+    if budget == 1:
+        return [bos_token_id]
+    return [bos_token_id, *token_ids[-(budget - 1):]]
+
+
 class NativeCognitiveAgent:
     def __init__(self,*,serving:CognitiveServingRuntime,cycle:CognitiveCycle,tokenizer:NativeBPETokenizer,ontology:ActionOntology)->None:
         if not isinstance(cycle,CognitiveCycle): raise TypeError('cycle must be CognitiveCycle')
@@ -46,12 +95,18 @@ class NativeCognitiveAgent:
         if not isinstance(model,NativeCognitiveCore): raise TypeError('snapshot must contain NativeCognitiveCore')
         if model.num_actions!=self.ontology.size: raise ValueError('model action head size does not match ActionOntology')
         if model.vocab_size<self.tokenizer.vocab_size: raise ValueError('tokenizer vocabulary exceeds model vocabulary')
-        ids=self.tokenizer.encode(text,add_bos=True,add_eos=True)
-        if len(ids)>model.max_sequence_length: ids=ids[:model.max_sequence_length-1]+[self.tokenizer.EOS_ID]
-        device=next(model.parameters()).device; tokens=torch.tensor([ids],dtype=torch.long,device=device); mask=torch.ones_like(tokens,dtype=torch.bool)
+        device=next(model.parameters()).device
         visual=None if visual_inputs is None else {k:v.to(device) for k,v in visual_inputs.items()}
         image_batch = None if images is None else images.to(device)
         video_batch = None if video_clips is None else video_clips.to(device)
+        visual_tokens = _visual_prefix_length(model, visual, image_batch, video_batch)
+        memory_reserve = memory_limit if self.cycle.associative_memory is not None else 0
+        text_budget = model.max_sequence_length - visual_tokens - memory_reserve
+        ids = _fit_prompt_tokens(
+            self.tokenizer.encode(text, add_bos=True, add_eos=True),
+            text_budget, self.tokenizer.BOS_ID,
+        )
+        tokens=torch.tensor([ids],dtype=torch.long,device=device); mask=torch.ones_like(tokens,dtype=torch.bool)
         memory=None
         if self.cycle.associative_memory is not None:
             if context is None: raise ValueError('authenticated context required for durable memory')
@@ -126,17 +181,25 @@ class NativeCognitiveAgent:
             raise TypeError("snapshot must contain NativeCognitiveCore")
         if model.vocab_size < self.tokenizer.vocab_size:
             raise ValueError("tokenizer vocabulary exceeds model vocabulary")
-        token_ids = self.tokenizer.encode(prompt, add_bos=True)
-        if len(token_ids) > model.max_sequence_length:
-            token_ids = [self.tokenizer.BOS_ID, *token_ids[-(model.max_sequence_length - 1):]]
+        if type(max_new_tokens) is not int or max_new_tokens < 0:
+            raise ValueError("max_new_tokens must be a non-negative integer")
         device = next(model.parameters()).device
-        input_ids = torch.tensor([token_ids], dtype=torch.long, device=device)
-        mask = torch.ones_like(input_ids, dtype=torch.bool)
         visual = None if visual_inputs is None else {
             name: value.to(device) for name, value in visual_inputs.items()
         }
         image_batch = None if images is None else images.to(device)
         video_batch = None if video_clips is None else video_clips.to(device)
+        visual_tokens = _visual_prefix_length(model, visual, image_batch, video_batch)
+        memory_reserve = memory_limit if self.cycle.associative_memory is not None else 0
+        text_budget = (
+            model.max_sequence_length - visual_tokens - memory_reserve - max_new_tokens
+        )
+        token_ids = _fit_prompt_tokens(
+            self.tokenizer.encode(prompt, add_bos=True),
+            text_budget, self.tokenizer.BOS_ID,
+        )
+        input_ids = torch.tensor([token_ids], dtype=torch.long, device=device)
+        mask = torch.ones_like(input_ids, dtype=torch.bool)
         memory = None
         if self.cycle.associative_memory is not None:
             if context is None:
