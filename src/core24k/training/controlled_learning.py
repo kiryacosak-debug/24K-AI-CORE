@@ -15,6 +15,7 @@ from core24k.data.cognitive_experiences import (
 from core24k.data.multimodal_experiences import (
     VisualFeatureRecord, VideoFeatureRecord, build_cognitive_multimodal_dataloader,
 )
+from core24k.tokenization import NativeBPETokenizer
 from core24k.models.cognitive_core import NativeCognitiveCore
 from .cognitive_loop import CognitiveTrainingConfig, evaluate_example_difficulty, fit_cognitive_core
 from .promotion import PromotionPolicy, PromotionResult, promote_cognitive_candidate
@@ -170,6 +171,7 @@ def learn_and_promote(
     visual_records: Sequence[VisualFeatureRecord] | None = None,
     visual_input_dims: Mapping[str, int] | None = None,
     video_records: Sequence[VideoFeatureRecord] | None = None,
+    tokenizer: NativeBPETokenizer | None = None,
 ) -> ControlledLearningResult:
     """Train a private candidate with optional incremental replay, then gate it."""
     if not isinstance(corpus, CognitiveExperienceCorpus):
@@ -178,7 +180,10 @@ def learn_and_promote(
     counts = {name: len(rows) for name, rows in splits.items()}
     if any(counts[name] == 0 for name in ("train", "validation", "test")):
         raise ValueError("train, validation, and test splits must all be non-empty")
-    tokenizer = corpus.train_tokenizer(splits, vocab_size=config.vocab_size)
+    if tokenizer is None:
+        tokenizer = corpus.train_tokenizer(splits, vocab_size=config.vocab_size)
+    elif not isinstance(tokenizer, NativeBPETokenizer):
+        raise TypeError("tokenizer must be a NativeBPETokenizer")
 
     train_examples = splits["train"]
     replay_used = 0

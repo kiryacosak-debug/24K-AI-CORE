@@ -195,8 +195,10 @@ class CognitiveCycle:
     def learn_from_corpus(self, model: Any, corpus: Any, *, ontology: Any, device: Any,
                           config: Any = None, promotion_policy: Any = None,
                           training_example_ids: frozenset[str] | None = None,
+                          replay_action_priority: Any = None,
+                          replay_example_priority: Any = None,
                           visual_records: Any = None, visual_input_dims: Any = None,
-                          video_records: Any = None):
+                          video_records: Any = None, tokenizer: Any = None):
         from core24k.training.controlled_learning import (
             ControlledLearningConfig, learn_and_promote,
         )
@@ -209,8 +211,10 @@ class CognitiveCycle:
             model, corpus, ontology=ontology, device=device,
             config=config, promotion_policy=promotion_policy,
             training_example_ids=training_example_ids,
+            replay_action_priority=replay_action_priority,
+            replay_example_priority=replay_example_priority,
             visual_records=visual_records, visual_input_dims=visual_input_dims,
-            video_records=video_records,
+            video_records=video_records, tokenizer=tokenizer,
         )
 
     def ingest_verified_training_feedback(self, corpus: Any, *, prediction_id: str, example: Any):

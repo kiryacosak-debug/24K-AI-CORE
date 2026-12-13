@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
+import torch
+
 from torch import Tensor
 
 from core24k.auth.session import PrincipalContext, require_same_tenant
@@ -22,7 +24,21 @@ from core24k.cognition.symbolic import ActionOperator
 from core24k.data.cognitive_experiences import ActionOntology
 from core24k.registry.lifecycle import CognitiveModelRuntime
 from core24k.tokenization import NativeBPETokenizer
+from core24k.training.controlled_learning import ControlledLearningConfig, ControlledLearningResult
+from core24k.training.promotion import PromotionPolicy
 from core24k.cognition.beliefs import Proposition
+
+
+@dataclass(frozen=True)
+class CognitiveLearningRelease:
+    """Outcome of one complete train -> evaluate -> checkpoint -> activate cycle."""
+    training: ControlledLearningResult
+    checkpoint: Any | None
+    activation: Any | None
+
+    @property
+    def promoted(self) -> bool:
+        return bool(self.training.promotion.promoted)
 
 
 @dataclass(frozen=True)
@@ -171,6 +187,73 @@ class NativeCognitiveSystem:
         return self.cycle.replan_after_observation(
             observation, known_goals=known_goals, actions=actions,
         )
+
+    def train_and_release(
+        self,
+        corpus: Any,
+        *,
+        context: PrincipalContext,
+        version: str,
+        device: torch.device | str | None = None,
+        config: ControlledLearningConfig | None = None,
+        promotion_policy: PromotionPolicy | None = None,
+        training_example_ids: frozenset[str] | None = None,
+        replay_action_priority: Mapping[str, float] | None = None,
+        replay_example_priority: Mapping[str, float] | None = None,
+        visual_records: Any = None,
+        visual_input_dims: Mapping[str, int] | None = None,
+        video_records: Any = None,
+        activate: bool = False,
+        activation_reason: str = "verified native cognitive candidate",
+        expected_active_version: str | None | object = ...,
+    ) -> CognitiveLearningRelease:
+        """Train with this system's tokenizer, gate on held-out data, and release.
+
+        A rejected candidate is never checkpointed. An approved candidate is
+        stored privately and verified before optional activation. Activation is
+        opt-in; callers can inspect the staged version before switching runtime.
+        """
+        self._authorize(context)
+        if not isinstance(version, str) or not version.strip():
+            raise ValueError("version must be a non-empty version identifier")
+        if type(activate) is not bool:
+            raise TypeError("activate must be boolean")
+        active = self.runtime.resolve_active(self.model_id)
+        model_device = next(active.model.parameters()).device
+        selected_device = torch.device(device) if device is not None else model_device
+        training = self.cycle.learn_from_corpus(
+            active.model,
+            corpus,
+            ontology=self.ontology,
+            device=selected_device,
+            config=config or ControlledLearningConfig(),
+            promotion_policy=promotion_policy or PromotionPolicy(),
+            training_example_ids=training_example_ids,
+            replay_action_priority=replay_action_priority,
+            replay_example_priority=replay_example_priority,
+            visual_records=visual_records,
+            visual_input_dims=visual_input_dims,
+            video_records=video_records,
+            tokenizer=self.tokenizer,
+        )
+        if not isinstance(training, ControlledLearningResult):
+            raise TypeError("native learning pipeline returned an invalid result")
+        if not training.promotion.promoted:
+            return CognitiveLearningRelease(training, None, None)
+        checkpoint = self.runtime.stage_candidate(
+            model_id=self.model_id,
+            version=version,
+            promotion=training.promotion,
+        )
+        activation = None
+        if activate:
+            activation = self.runtime.activate(
+                self.model_id,
+                version,
+                reason=activation_reason,
+                expected_active_version=expected_active_version,
+            )
+        return CognitiveLearningRelease(training, checkpoint, activation)
 
     def activate(self, version: str, *, reason: str, expected_active_version: str | None | object = ...) -> Any:
         return self.runtime.activate(
