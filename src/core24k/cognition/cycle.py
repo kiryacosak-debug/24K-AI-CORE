@@ -639,8 +639,11 @@ class CognitiveCycle:
         context_ref: str | None = None,
         forecast_id: str | None = None,
         action_priorities: Mapping[str, float] | None = None,
+        experience_store: Any | None = None,
+        store_context: Any | None = None,
+        min_intervention_examples: int = 2,
     ) -> tuple[GroundedPlan, ...]:
-        """Rank routes using native per-action utility and confidence forecasts."""
+        """Rank routes using native forecasts and optional durable intervention evidence."""
         utilities = getattr(model_output, "predicted_action_utilities", None)
         confidences = getattr(model_output, "predicted_action_confidences", None)
         if utilities is None or confidences is None:
@@ -671,11 +674,52 @@ class CognitiveCycle:
                 + (1.0 - corrected_confidence) * 0.25
                 + self.forecast_calibrator.strategy_cost(action_id)
             )
+        intervention_priorities: dict[str, float] = {}
+        intervention_risks: dict[str, float] = {}
+        if experience_store is not None:
+            if not callable(getattr(experience_store, "load", None)) or store_context is None:
+                raise TypeError("experience_store and authenticated store_context are both required")
+            if isinstance(min_intervention_examples, bool) or not isinstance(min_intervention_examples, int) or min_intervention_examples < 1:
+                raise ValueError("min_intervention_examples must be a positive integer")
+            corpus = experience_store.load(context=store_context)
+            rewards: dict[str, list[float]] = {item.action_id: [] for item in operators}
+            for example in corpus.examples():
+                if getattr(example, "rights_verified", False) is not True:
+                    continue
+                license_id = getattr(example, "license_id", None)
+                if not isinstance(license_id, str) or not license_id.strip():
+                    continue
+                observed = getattr(example, "counterfactual_action_values", None)
+                if observed is None:
+                    continue
+                if not isinstance(observed, Mapping):
+                    raise ValueError("stored counterfactual action values must be a mapping")
+                for action_id, raw_value in observed.items():
+                    if action_id not in rewards:
+                        continue
+                    if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
+                        raise ValueError("stored intervention values must be finite numbers")
+                    value = float(raw_value)
+                    if not (-1.0 <= value <= 1.0 and value == value and abs(value) < float("inf")):
+                        raise ValueError("stored intervention values must be finite and in [-1, 1]")
+                    rewards[action_id].append(value)
+            for action_id, values in rewards.items():
+                count = len(values)
+                if count < min_intervention_examples:
+                    continue
+                mean = sum(values) / count
+                variance = sum((value - mean) ** 2 for value in values) / count
+                dispersion = variance ** 0.5
+                strength = count / (count + min_intervention_examples)
+                intervention_priorities[action_id] = 0.5 + strength * (((mean + 1.0) / 2.0) - 0.5)
+                intervention_risks[action_id] = strength * min(1.0, dispersion / 2.0)
+                forecast_costs[action_id] += intervention_risks[action_id] + (1.0 - intervention_priorities[action_id]) * 0.25
         routes = self.compare_plans(
             known_propositions=known_propositions, goals=goals,
             actions=operators, max_plans=max_plans, context_ref=context_ref,
-            action_priorities=action_priorities,
+            action_priorities=dict(action_priorities or {}) | intervention_priorities,
             action_forecast_costs=forecast_costs,
+            additional_action_risk_costs=intervention_risks,
         )
         # Only retain a pending forecast when a concrete route was produced;
         # impossible plans must not leak orphaned feedback records.
