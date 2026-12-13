@@ -16,7 +16,7 @@ def _example(example_id: str) -> CognitiveTrainingExample:
 
 def test_memory_asset_references_resolve_into_joint_text_image_video_batch():
     examples = (_example("a"), _example("b"))
-    tokenizer = NativeBPETokenizer.train((item.text for item in examples), vocab_size=64)
+    tokenizer = NativeBPETokenizer.train((item.text for item in examples), vocab_size=300)
     ontology = ActionOntology("actions-v1", ("observe",))
     visual_calls = []
     video_calls = []
@@ -47,7 +47,7 @@ def test_memory_asset_references_resolve_into_joint_text_image_video_batch():
 
 def test_memory_asset_references_reject_missing_or_cross_experience_links():
     examples = (_example("a"), _example("b"))
-    tokenizer = NativeBPETokenizer.train((item.text for item in examples), vocab_size=64)
+    tokenizer = NativeBPETokenizer.train((item.text for item in examples), vocab_size=300)
     ontology = ActionOntology("actions-v1", ("observe",))
     with pytest.raises(ValueError, match="cover every example"):
         build_memory_linked_multimodal_dataloader(
