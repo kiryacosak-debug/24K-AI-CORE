@@ -100,6 +100,7 @@ class NativeCognitiveSystem:
         tokenizer: NativeBPETokenizer,
         ontology: ActionOntology,
         cycle: CognitiveCycle | None = None,
+        semantic_store: Any | None = None,
     ) -> None:
         if not isinstance(runtime, CognitiveModelRuntime):
             raise TypeError("runtime must be a CognitiveModelRuntime")
@@ -114,6 +115,14 @@ class NativeCognitiveSystem:
         self.cycle = cycle if cycle is not None else CognitiveCycle()
         if not isinstance(self.cycle, CognitiveCycle):
             raise TypeError("cycle must be a CognitiveCycle")
+        if semantic_store is not None and not callable(getattr(semantic_store, "save", None)):
+            raise TypeError("semantic_store must provide save(memory, context=..., context_ref=...)")
+        self.semantic_store = semantic_store
+        if self.cycle.memory is None:
+            from core24k.memory.cognitive import CognitiveMemory
+            self.cycle.memory = CognitiveMemory(beliefs=self.cycle.beliefs)
+        if self.cycle.memory.beliefs is not self.cycle.beliefs:
+            raise ValueError("cycle memory and cycle must share the same belief ledger")
         self.serving = _LifecycleServingAdapter(runtime, model_id)
         self.agent = NativeCognitiveAgent(
             serving=self.serving, cycle=self.cycle,
@@ -187,6 +196,27 @@ class NativeCognitiveSystem:
             raise TypeError("authenticated PrincipalContext is required")
         require_same_tenant(self.runtime.context.tenant.tenant_id, context)
 
+    def _semantic_context_ref(self, context: PrincipalContext) -> str:
+        return f"{context.tenant.tenant_id}:{self.model_id}"
+
+    def restore_semantic_memory(self, *, context: PrincipalContext) -> int:
+        self._authorize(context)
+        if self.semantic_store is None:
+            return 0
+        return self.semantic_store.restore(
+            self.cycle.memory, context=context,
+            context_ref=self._semantic_context_ref(context),
+        )
+
+    def persist_semantic_memory(self, *, context: PrincipalContext) -> int:
+        self._authorize(context)
+        if self.semantic_store is None:
+            return 0
+        return self.semantic_store.save(
+            self.cycle.memory, context=context,
+            context_ref=self._semantic_context_ref(context),
+        )
+
     def reason(
         self,
         text: str,
@@ -211,6 +241,13 @@ class NativeCognitiveSystem:
     ) -> CognitiveAgentResult:
         """Run native neural reasoning, memory retrieval, and grounded planning."""
         self._authorize(context)
+        if self.semantic_store is not None:
+            self.restore_semantic_memory(context=context)
+        semantic_context = self.cycle.memory.semantic_context_text(
+            text, context_ref=self._semantic_context_ref(context),
+        )
+        if semantic_context:
+            text = f"{semantic_context}\\n\\nCurrent request: {text}"
         return self.agent.reason(
             text,
             known_propositions=known_propositions,
