@@ -53,7 +53,7 @@ def test_alignment_logits_are_batchwise_pair_scores():
 def test_text_and_video_are_aligned_in_the_same_shared_space():
     core = model()
     inputs = batch()
-    inputs["video_clip"] = torch.rand(2, 3, 2, 16, 16)
+    inputs["video_clip"] = torch.rand(2, 3, 4, 16, 16)
     output = core(inputs["input_ids"], video_clips=inputs["video_clip"])
     assert output.text_video_alignment_logits.shape == (2, 2)
     optimizer = torch.optim.AdamW(core.parameters(), lr=1e-3)
@@ -69,7 +69,7 @@ def test_text_and_video_are_aligned_in_the_same_shared_space():
 def test_image_video_and_text_video_share_the_same_projection():
     core = model()
     inputs = batch()
-    inputs["video_clip"] = torch.rand(2, 3, 2, 16, 16)
+    inputs["video_clip"] = torch.rand(2, 3, 4, 16, 16)
     output = core(
         inputs["input_ids"],
         images=inputs["visual_image"],

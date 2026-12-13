@@ -16,7 +16,7 @@ def test_verified_concepts_ground_text_image_and_video_with_native_gradients():
         "input_ids": torch.tensor([[1, 4, 5, 2], [1, 6, 7, 2]]),
         "attention_mask": torch.ones(2, 4, dtype=torch.bool),
         "images": torch.rand(2, 3, 32, 32),
-        "video_clip": torch.rand(2, 3, 2, 32, 32),
+        "video_clip": torch.rand(2, 3, 4, 32, 32),
         "semantic_node_features": torch.rand(2, 2, 32),
         "semantic_edge_index": torch.tensor([[[0, 1]], [[0, 1]]]),
         "semantic_relation_ids": torch.zeros(2, 1, dtype=torch.long),
