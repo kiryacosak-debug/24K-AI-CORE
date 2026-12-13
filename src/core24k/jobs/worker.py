@@ -47,14 +47,17 @@ class WorkerExecutionContext:
         self._job = job
         self._principal_context = context
         self._lease_seconds = lease_seconds
+        self.last_seen_at = job.updated_at
 
     def heartbeat(self, now: float) -> GenerationJob:
         if self._job.lease_token is None:
             raise LeaseLost("job has no active lease token")
-        return self._repository.heartbeat(
+        updated = self._repository.heartbeat(
             self._job.job_id, self._job.lease_token, self._principal_context,
             now, self._lease_seconds,
         )
+        self.last_seen_at = max(self.last_seen_at, now)
+        return updated
 
     def cancellation_requested(self) -> bool:
         return self._repository.get(self._job.job_id, self._principal_context).cancel_requested
@@ -99,37 +102,40 @@ class GenerationWorker:
         try:
             result_ref = backend.execute(job, execution)
         except BackendFailure as exc:
+            event_time = max(now, execution.last_seen_at)
             current = self.repository.get(job.job_id, context)
             if current.cancel_requested:
                 cancelled = self.repository.acknowledge_cancel(
-                    job.job_id, job.lease_token, context, now
+                    job.job_id, job.lease_token, context, event_time
                 )
                 return WorkerOutcome(job.job_id, cancelled.status)
             failed = self.repository.fail(
-                job.job_id, job.lease_token, context, now, exc.code,
+                job.job_id, job.lease_token, context, event_time, exc.code,
                 retry_delay_seconds(job.attempt_count) if exc.retryable else 0,
                 retryable=exc.retryable,
             )
             return WorkerOutcome(job.job_id, failed.status, failed.error_code)
         except Exception:
+            event_time = max(now, execution.last_seen_at)
             current = self.repository.get(job.job_id, context)
             if current.cancel_requested:
                 cancelled = self.repository.acknowledge_cancel(
-                    job.job_id, job.lease_token, context, now
+                    job.job_id, job.lease_token, context, event_time
                 )
                 return WorkerOutcome(job.job_id, cancelled.status)
             failed = self.repository.fail(
-                job.job_id, job.lease_token, context, now, "backend_error",
+                job.job_id, job.lease_token, context, event_time, "backend_error",
                 retry_delay_seconds(job.attempt_count), retryable=True,
             )
             return WorkerOutcome(job.job_id, failed.status, failed.error_code)
+        event_time = max(now, execution.last_seen_at)
         current = self.repository.get(job.job_id, context)
         if current.cancel_requested:
             cancelled = self.repository.acknowledge_cancel(
-                job.job_id, job.lease_token, context, now
+                job.job_id, job.lease_token, context, event_time
             )
             return WorkerOutcome(job.job_id, cancelled.status)
         completed = self.repository.complete(
-            job.job_id, job.lease_token, context, now, result_ref
+            job.job_id, job.lease_token, context, event_time, result_ref
         )
         return WorkerOutcome(job.job_id, completed.status)
