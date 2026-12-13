@@ -105,6 +105,7 @@ class SQLiteSemanticMemoryStore:
                 "event_type": item.event_type, "subject": item.subject,
                 "actors": list(item.actors), "outcome": item.outcome,
                 "source": item.source, "provenance": item.provenance,
+                "asset_refs": [list(ref) for ref in item.asset_refs],
             }
             for item in memory.episodic.all() if item.event_id in verified_ids
         ]
@@ -167,6 +168,7 @@ class SQLiteSemanticMemoryStore:
             event_type=item["event_type"], subject=item["subject"],
             actors=tuple(item["actors"]), outcome=item["outcome"],
             source=item["source"], provenance=item["provenance"],
+            asset_refs=tuple(tuple(ref) for ref in item.get("asset_refs", ())),
         ) for item in state.get("episodes", ()))
         # Validate the complete graph in an isolated candidate before mutating live memory.
         from core24k.memory.semantic import SemanticMemory

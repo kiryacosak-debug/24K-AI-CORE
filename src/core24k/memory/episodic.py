@@ -18,6 +18,7 @@ class Episode:
     outcome: str
     source: str
     provenance: str = "observed"
+    asset_refs: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         for name in ("event_id", "event_type", "subject", "outcome", "source", "provenance"):
@@ -36,6 +37,25 @@ class Episode:
         if any(not actor for actor in normalized):
             raise ValueError("actors must contain only non-empty strings")
         object.__setattr__(self, "actors", normalized)
+        if isinstance(self.asset_refs, (str, bytes)) or not isinstance(self.asset_refs, tuple):
+            raise ValueError("asset_refs must be a tuple of (modality, private_asset_id) pairs")
+        normalized_refs = []
+        allowed = {"image", "visual_branch", "video"}
+        for item in self.asset_refs:
+            if not isinstance(item, tuple) or len(item) != 2:
+                raise ValueError("each asset reference must be a modality/ID pair")
+            modality, asset_id = item
+            if modality not in allowed or not isinstance(asset_id, str) or not asset_id.strip():
+                raise ValueError("asset references require a supported modality and private ID")
+            normalized_refs.append((modality, asset_id.strip()))
+        if len(normalized_refs) != len(set(normalized_refs)):
+            raise ValueError("duplicate multimodal asset reference")
+        object.__setattr__(self, "asset_refs", tuple(sorted(normalized_refs)))
+
+    @property
+    def modalities(self) -> tuple[str, ...]:
+        """Modalities linked to this episode; refs identify private durable assets."""
+        return tuple(sorted({modality for modality, _ in self.asset_refs}))
 
 
 class EpisodicMemory:

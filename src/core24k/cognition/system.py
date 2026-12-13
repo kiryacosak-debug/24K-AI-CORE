@@ -519,6 +519,10 @@ class NativeCognitiveSystem:
                 outcome=assessment.status.value,
                 source=outcome.source,
                 provenance=outcome.provenance,
+                asset_refs=tuple(
+                    [("image", value) for value in (visual_asset_refs or {}).values()]
+                    + [("video", value) for value in (video_asset_refs or {}).values()]
+                ),
             )
             semantic_proposals = self.cycle.learn_from_verified_episode(
                 episode, context_ref=semantic_scope,
