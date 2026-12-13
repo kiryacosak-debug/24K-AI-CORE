@@ -18,8 +18,8 @@ def test_controlled_learning_resolves_persisted_episode_assets_into_native_loade
     tokenizer = __import__("core24k.tokenization", fromlist=["NativeBPETokenizer"]).NativeBPETokenizer.train(
         (item.text for item in corpus.examples()), vocab_size=300,
     )
-    model = NativeCognitiveCore(vocab_size=max(300, tokenizer.vocab_size), width=32, num_layers=1,
-                                num_heads=4, max_seq_len=64, num_actions=1)
+    model = NativeCognitiveCore(vocab_size=max(300, tokenizer.vocab_size), width=32, depth=1,
+                                heads=4, max_sequence_length=64, visual_input_dims={"identity": 3}, num_actions=1)
     captured = {}
 
     def fake_promote(active_model, *, train_candidate, test_batches_factory, ontology, device, policy):
