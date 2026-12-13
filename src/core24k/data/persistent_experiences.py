@@ -543,8 +543,8 @@ class PostgresCognitiveExperienceStore:
                             """INSERT INTO core_cognitive_experiences
                             (tenant_id, example_id, group_id, text, text_sha256, action_id,
                              value_target, action_outcome_value_target, source, license_id,
-                             rights_verified, ingestion_state)
-                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'ready_for_training')""",
+                             rights_verified, counterfactual_action_values, ingestion_state)
+                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,'ready_for_training')""",
                             values,
                         )
         except Exception as exc:
@@ -566,8 +566,9 @@ class PostgresCognitiveExperienceStore:
                             cursor.execute(
                                 """INSERT INTO core_cognitive_experiences
                                 (tenant_id, example_id, group_id, text, text_sha256, action_id,
-                                 value_target, action_outcome_value_target, source, license_id, rights_verified)
-                                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                                 value_target, action_outcome_value_target, source, license_id, rights_verified,
+                                 counterfactual_action_values)
+                                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)""",
                                 row,
                             )
         except Exception as exc:
@@ -585,7 +586,8 @@ class PostgresCognitiveExperienceStore:
                     self._install_tenant(cursor, context)
                     cursor.execute(
                         """SELECT example_id, group_id, text, action_id, value_target,
-                                  action_outcome_value_target, source, license_id, rights_verified
+                                  action_outcome_value_target, source, license_id, rights_verified,
+                                  counterfactual_action_values
                         FROM core_cognitive_experiences
                         WHERE tenant_id=%s AND ingestion_state='ready_for_training' ORDER BY example_id""",
                         (tenant_id,),

@@ -24,3 +24,9 @@ def test_postgres_migration_persists_immutable_counterfactual_action_values():
     sql = migration.read_text()
     assert "ADD COLUMN IF NOT EXISTS counterfactual_action_values JSONB" in sql
     assert "NEW.counterfactual_action_values IS NOT DISTINCT FROM OLD.counterfactual_action_values" in sql
+
+def test_postgres_migration_persists_immutable_counterfactual_action_values():
+    migration = Path(__file__).parents[1] / "migrations/postgres/0019_counterfactual_action_values.sql"
+    sql = migration.read_text()
+    assert "ADD COLUMN IF NOT EXISTS counterfactual_action_values JSONB" in sql
+    assert "NEW.counterfactual_action_values IS NOT DISTINCT FROM OLD.counterfactual_action_values" in sql
