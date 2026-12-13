@@ -9,6 +9,10 @@ from typing import Iterator
 
 from core24k.auth.session import PrincipalContext, require_same_tenant
 from core24k.memory.cognitive import CognitiveMemory
+from datetime import datetime
+
+from core24k.cognition.beliefs import Evidence, Proposition
+from core24k.memory.episodic import Episode
 from core24k.memory.semantic import Concept, SemanticRelation
 
 
@@ -84,11 +88,30 @@ class SQLiteSemanticMemoryStore:
             }
             for item in memory.semantic.relations(context_ref=context_ref)
         ]
+        evidence = [
+            {
+                "evidence_id": item.evidence_id,
+                "proposition": {"subject": item.proposition.subject, "attribute": item.proposition.attribute, "value": item.proposition.value},
+                "source": item.source, "confidence": item.confidence,
+                "observed_at": item.observed_at.isoformat(), "supports": item.supports,
+                "provenance": item.provenance,
+            }
+            for item in memory.beliefs.all_evidence()
+        ]
+        verified_ids = set(memory.verified_episode_ids(context_ref=context_ref))
+        episodes = [
+            {
+                "event_id": item.event_id, "occurred_at": item.occurred_at.isoformat(),
+                "event_type": item.event_type, "subject": item.subject,
+                "actors": list(item.actors), "outcome": item.outcome,
+                "source": item.source, "provenance": item.provenance,
+            }
+            for item in memory.episodic.all() if item.event_id in verified_ids
+        ]
         return {
-            "schema_version": 1,
-            "concepts": concepts,
-            "relations": relations,
-            "verified_episode_ids": list(memory.verified_episode_ids(context_ref=context_ref)),
+            "schema_version": 1, "concepts": concepts, "relations": relations,
+            "evidence": evidence, "episodes": episodes,
+            "verified_episode_ids": sorted(verified_ids),
         }
 
     def save(self, memory: CognitiveMemory, *, context: PrincipalContext,
@@ -133,6 +156,18 @@ class SQLiteSemanticMemoryStore:
             raise ValueError("unsupported semantic memory snapshot schema")
         concepts = tuple(Concept(**item) for item in state.get("concepts", ()))
         relations = tuple(SemanticRelation(**item) for item in state.get("relations", ()))
+        evidence = tuple(Evidence(
+            evidence_id=item["evidence_id"], proposition=Proposition(**item["proposition"]),
+            source=item["source"], confidence=item["confidence"],
+            observed_at=datetime.fromisoformat(item["observed_at"]),
+            supports=item["supports"], provenance=item["provenance"],
+        ) for item in state.get("evidence", ()))
+        episodes = tuple(Episode(
+            event_id=item["event_id"], occurred_at=datetime.fromisoformat(item["occurred_at"]),
+            event_type=item["event_type"], subject=item["subject"],
+            actors=tuple(item["actors"]), outcome=item["outcome"],
+            source=item["source"], provenance=item["provenance"],
+        ) for item in state.get("episodes", ()))
         # Validate the complete graph in an isolated candidate before mutating live memory.
         from core24k.memory.semantic import SemanticMemory
         candidate = SemanticMemory()
@@ -141,10 +176,14 @@ class SQLiteSemanticMemoryStore:
         candidate.extend_relations(relations)
         for concept in candidate.concepts():
             memory.semantic.add_concept(concept)
+        existing_evidence_ids = {item.evidence_id for item in memory.beliefs.all_evidence()}
+        memory.beliefs.extend(item for item in evidence if item.evidence_id not in existing_evidence_ids)
         memory.semantic.extend_relations(
             item for item in candidate.relations()
             if not any(existing.assertion_id == item.assertion_id
                        for existing in memory.semantic.relations())
         )
+        existing_episode_ids = {item.event_id for item in memory.episodic.all()}
+        memory.episodic.extend(item for item in episodes if item.event_id not in existing_episode_ids)
         memory._verified_episode_ids[scope] = set(state.get("verified_episode_ids", ()))
         return int(row[1])
