@@ -89,7 +89,8 @@ class CognitiveMemory:
         self.beliefs = beliefs if beliefs is not None else BeliefLedger()
         self.provenance = provenance if provenance is not None else ProvenanceMemory()
         self.error_tracker = error_tracker if error_tracker is not None else RepeatedErrorTracker()
-        self._verified_episode_ids: dict[str, set[str]] = {}\n        self._decision_forecasts: dict[str, DecisionForecastRecord] = {}
+        self._verified_episode_ids: dict[str, set[str]] = {}
+        self._decision_forecasts: dict[str, DecisionForecastRecord] = {}
 
     def record_episode(self, episode: Episode) -> None:
         self.episodic.add(episode)
