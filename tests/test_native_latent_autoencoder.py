@@ -29,7 +29,26 @@ def test_native_autoencoder_training_updates_encoder_and_decoder():
     assert torch.isfinite(losses.total)
     assert losses.reconstruction.item() >= 0
     assert losses.kl.item() >= 0
+    assert losses.multiscale.item() >= 0
+    assert losses.detail.item() >= 0
     assert not torch.equal(before, model.to_statistics.weight)
+
+
+def test_multiscale_detail_loss_supports_full_body_and_closeup_sized_inputs():
+    model = make_model()
+    for height, width in ((64, 64), (128, 64), (64, 128)):
+        images = torch.rand(1, 3, height, width) * 2 - 1
+        losses = latent_autoencoder_loss(model, images, sample=False)
+        assert all(torch.isfinite(value) for value in (
+            losses.total, losses.reconstruction, losses.multiscale, losses.detail
+        ))
+
+
+def test_multiscale_loss_rejects_invalid_weights():
+    model = make_model()
+    images = torch.rand(1, 3, 64, 64) * 2 - 1
+    with pytest.raises(ValueError, match="scale_weights"):
+        latent_autoencoder_loss(model, images, scale_weights=(1.0, 0.0))
 
 
 def test_autoencoder_rejects_non_multiple_of_eight_image_dimensions():
