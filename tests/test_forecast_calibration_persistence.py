@@ -79,7 +79,7 @@ def test_verified_error_reason_survives_restart_and_guides_strategy(tmp_path):
 
 def test_pairwise_strategy_comparisons_persist_and_change_action_cost(tmp_path):
     store = SQLiteActionForecastStore(tmp_path / "pairwise.sqlite3")
-    context = _context()
+    context = make_context("tenant-pairwise")
     calibrator = ActionForecastCalibrator(store=store, context=context)
     calibrator.observe_alternative_outcomes(
         "comparison-1", observed_values={"slow": -0.8, "safe": 0.8},
