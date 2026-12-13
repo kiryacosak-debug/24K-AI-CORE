@@ -1,7 +1,8 @@
 """Full-model training utilities for native 24K architectures."""
 
+from .native_image_generation import NativeImageTrainingResult, native_image_training_loss, train_native_image_step
 from .latent_autoencoder import AutoencoderLoss, latent_autoencoder_loss, train_latent_autoencoder_step
 from .text_pretraining import TextPretrainingLoss, causal_text_loss, train_text_step
 from .knowledge_integration import KnowledgeIntegrationEngine, KnowledgeIntegrationReport, ValidatedKnowledge
 
-__all__ = ["AutoencoderLoss", "latent_autoencoder_loss", "train_latent_autoencoder_step", "TextPretrainingLoss", "causal_text_loss", "train_text_step", "KnowledgeIntegrationEngine", "KnowledgeIntegrationReport", "ValidatedKnowledge"]
+__all__ = ["NativeImageTrainingResult", "native_image_training_loss", "train_native_image_step", "AutoencoderLoss", "latent_autoencoder_loss", "train_latent_autoencoder_step", "TextPretrainingLoss", "causal_text_loss", "train_text_step", "KnowledgeIntegrationEngine", "KnowledgeIntegrationReport", "ValidatedKnowledge"]
