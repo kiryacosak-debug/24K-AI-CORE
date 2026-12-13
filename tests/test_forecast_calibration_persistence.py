@@ -113,3 +113,37 @@ def test_pairwise_strategy_learning_rejects_unverified_or_duplicate_feedback():
             "good", observed_values={"a": 0.8, "b": 0.1},
             verified=True, provenance="signed",
         )
+
+
+def test_recent_strategy_regression_is_detected_and_penalized(tmp_path):
+    store = SQLiteActionForecastStore(tmp_path / "strategy-drift.sqlite3")
+    context = make_context("tenant-drift")
+    calibrator = ActionForecastCalibrator(store=store, context=context)
+    for index in range(4):
+        calibrator.observe_alternative_outcomes(
+            f"good-{index}", observed_values={"candidate": 0.9, "alternative": -0.5},
+            verified=True, provenance=f"signed-good-{index}",
+        )
+    for index in range(4):
+        calibrator.observe_alternative_outcomes(
+            f"bad-{index}", observed_values={"candidate": -0.9, "alternative": 0.6},
+            verified=True, provenance=f"signed-bad-{index}",
+        )
+    restored = ActionForecastCalibrator(store=store, context=context)
+    drift = restored.strategy_drift("candidate", recent_window=4, minimum_comparisons=3)
+    assert drift.detected is True
+    assert drift.prior_preference > drift.recent_preference
+    assert restored.strategy_cost("candidate") > restored.strategy_cost("alternative")
+
+
+def test_strategy_drift_requires_enough_recent_and_prior_evidence():
+    calibrator = ActionForecastCalibrator()
+    for index in range(3):
+        calibrator.observe_alternative_outcomes(
+            f"only-{index}", observed_values={"a": -0.5, "b": 0.5},
+            verified=True, provenance=f"signed-{index}",
+        )
+    drift = calibrator.strategy_drift("a", recent_window=2, minimum_comparisons=2)
+    assert drift.detected is False
+    assert drift.prior_comparisons == 1
+    assert drift.recent_comparisons == 2

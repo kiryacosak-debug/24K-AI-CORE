@@ -39,6 +39,16 @@ class StrategyComparisonRecord:
 
 
 @dataclass(frozen=True)
+class StrategyDrift:
+    action_id: str
+    detected: bool
+    prior_preference: float
+    recent_preference: float
+    prior_comparisons: int
+    recent_comparisons: int
+
+
+@dataclass(frozen=True)
 class ForecastRecord:
     forecast_id: str
     action_id: str
@@ -285,6 +295,49 @@ class ActionForecastCalibrator:
             return 0.5, count
         return (wins + 1.0) / (count + 2.0), count
 
+    def strategy_drift(
+        self, action_id: str, *, recent_window: int = 5,
+        minimum_comparisons: int = 3, decline_threshold: float = 0.20,
+    ) -> StrategyDrift:
+        """Detect a meaningful recent decline against the action's earlier outcomes."""
+        if not isinstance(action_id, str) or not action_id.strip():
+            raise ValueError("action_id must be a non-empty string")
+        if isinstance(recent_window, bool) or not isinstance(recent_window, int) or recent_window < 1:
+            raise ValueError("recent_window must be a positive integer")
+        if isinstance(minimum_comparisons, bool) or not isinstance(minimum_comparisons, int) or minimum_comparisons < 1:
+            raise ValueError("minimum_comparisons must be a positive integer")
+        if isinstance(decline_threshold, bool) or not isinstance(decline_threshold, (int, float)) or not math.isfinite(float(decline_threshold)) or not 0.0 < float(decline_threshold) <= 1.0:
+            raise ValueError("decline_threshold must be finite and in (0, 1]")
+        grouped: dict[str, list[StrategyComparisonRecord]] = {}
+        for item in self._comparisons:
+            if item.left_action == action_id or item.right_action == action_id:
+                grouped.setdefault(item.comparison_id, []).append(item)
+        observations = []
+        for records in grouped.values():
+            wins = losses = 0
+            for item in records:
+                own = item.left_value if item.left_action == action_id else item.right_value
+                other = item.right_value if item.left_action == action_id else item.left_value
+                wins += own > other
+                losses += own < other
+            count = wins + losses
+            if count:
+                observations.append(wins / count)
+        recent = observations[-recent_window:]
+        prior = observations[:-recent_window]
+        prior_mean = sum(prior) / len(prior) if prior else 0.5
+        recent_mean = sum(recent) / len(recent) if recent else 0.5
+        detected = (
+            len(prior) >= minimum_comparisons
+            and len(recent) >= minimum_comparisons
+            and prior_mean - recent_mean >= float(decline_threshold)
+        )
+        return StrategyDrift(
+            action_id=action_id, detected=detected,
+            prior_preference=prior_mean, recent_preference=recent_mean,
+            prior_comparisons=len(prior), recent_comparisons=len(recent),
+        )
+
     def strategy_cost(self, action_id: str) -> float:
         """Return a bounded planning penalty from verified errors and pairwise losses."""
         history = [item for item in self._records if item.action_id == action_id]
@@ -304,8 +357,10 @@ class ActionForecastCalibrator:
         )
         forecast_penalty = min(0.35, max(0.0, shrinkage * empirical_penalty))
         preference, comparisons = self.pairwise_preference(action_id)
+        drift = self.strategy_drift(action_id)
         pairwise_penalty = 0.20 * (1.0 - preference) if comparisons >= 2 else 0.0
-        return min(0.5, forecast_penalty + pairwise_penalty)
+        drift_penalty = 0.15 if drift.detected else 0.0
+        return min(0.65, forecast_penalty + pairwise_penalty + drift_penalty)
 
     def diagnose(self, action_id: str, *, minimum_samples: int = 3) -> ForecastDiagnosis | None:
         """Explain the dominant forecast error and quantify a conservative correction."""
