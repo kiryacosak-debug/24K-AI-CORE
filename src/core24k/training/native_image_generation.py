@@ -1,7 +1,8 @@
-"""Joint native text-conditioned image-flow training path."""
+"""Joint native text and visual-conditioned image-flow training path."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Mapping
 
 import torch
 from torch import Tensor
@@ -18,18 +19,20 @@ class NativeImageTrainingResult:
 
 def native_image_training_loss(
     model: NativeImageGenerator, images: Tensor, input_ids: Tensor, *,
-    attention_mask: Tensor | None = None, train_autoencoder: bool = False,
+    attention_mask: Tensor | None = None,
+    visual_inputs: Mapping[str, Tensor] | None = None,
+    train_autoencoder: bool = False,
     generator: torch.Generator | None = None,
 ) -> NativeImageTrainingResult:
-    """Train prompt understanding and image flow jointly in the same latent space.
-
-    The VAE is frozen by default and should first be trained with its reconstruction
-    objective. Set train_autoencoder=True only when deliberately fine-tuning all parts.
-    """
+    """Train prompt/visual understanding and image flow in one shared latent space."""
     if images.ndim != 4 or images.shape[1] != 3:
         raise ValueError("images must have shape [batch,3,height,width]")
     if images.shape[0] != input_ids.shape[0]:
         raise ValueError("image and prompt batch sizes must match")
+    if visual_inputs is not None:
+        visual_inputs = {
+            name: value.to(device=images.device) for name, value in visual_inputs.items()
+        }
     if train_autoencoder:
         latents, _, _ = model.autoencoder.encode(images, sample=False)
     else:
@@ -38,7 +41,8 @@ def native_image_training_loss(
     text = model.encode_prompts(input_ids, attention_mask)
     flow_losses = image_flow_matching_loss(
         model.flow, latents, context=text.context_states,
-        context_mask=text.attention_mask, generator=generator,
+        context_mask=text.attention_mask, visual_inputs=visual_inputs,
+        generator=generator,
     )
     return NativeImageTrainingResult(flow_losses, tuple(latents.shape))
 
@@ -46,6 +50,7 @@ def native_image_training_loss(
 def train_native_image_step(
     model: NativeImageGenerator, optimizer: torch.optim.Optimizer,
     images: Tensor, input_ids: Tensor, *, attention_mask: Tensor | None = None,
+    visual_inputs: Mapping[str, Tensor] | None = None,
     train_autoencoder: bool = False, gradient_clip_norm: float = 1.0,
     generator: torch.Generator | None = None,
 ) -> NativeImageTrainingResult:
@@ -57,7 +62,8 @@ def train_native_image_step(
     optimizer.zero_grad(set_to_none=True)
     result = native_image_training_loss(
         model, images, input_ids, attention_mask=attention_mask,
-        train_autoencoder=train_autoencoder, generator=generator,
+        visual_inputs=visual_inputs, train_autoencoder=train_autoencoder,
+        generator=generator,
     )
     if not bool(torch.isfinite(result.flow.total)):
         raise RuntimeError("native image training loss is not finite")

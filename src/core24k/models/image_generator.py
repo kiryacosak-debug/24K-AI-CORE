@@ -1,5 +1,7 @@
-"""End-to-end native text-conditioned image generation stack for 24K."""
+"""End-to-end native text and visual-conditioned image generation stack."""
 from __future__ import annotations
+
+from typing import Mapping
 
 import torch
 from torch import Tensor, nn
@@ -10,14 +12,15 @@ from .text_encoder import NativeTextEncoder
 
 
 class NativeImageGenerator(nn.Module):
-    """Owns the native text encoder, latent autoencoder, and rectified-flow backbone.
+    """Owns native text, shared latent autoencoding, and visual-conditioned flow.
 
-    All three components initialize from scratch. This class supplies the actual
-    shared inference path; useful image quality still requires substantial training.
+    Optional identity, pose, depth, edit, and RGB image branches are tokenized
+    inside FlowDiT and cross-attended at every denoising block. Components are
+    initialized from scratch; quality requires training on licensed data.
     """
 
     architecture_id = "24k-native-image-generator"
-    architecture_revision = "1"
+    architecture_revision = "2"
 
     def __init__(
         self, *, vocab_size: int, latent_channels: int = 16,
@@ -26,6 +29,9 @@ class NativeImageGenerator(nn.Module):
         flow_width: int = 512, flow_depth: int = 8, flow_heads: int = 8,
         flow_patch_size: int = 2, vae_base_channels: int = 64,
         pad_token_id: int = 256,
+        visual_context_dims: Mapping[str, int] | None = None,
+        visual_input_dims: Mapping[str, int] | None = None,
+        visual_spatial_patch_size: int = 8,
     ) -> None:
         super().__init__()
         self.text_encoder = NativeTextEncoder(
@@ -39,10 +45,12 @@ class NativeImageGenerator(nn.Module):
         self.flow = FlowDiT(
             latent_channels=latent_channels, width=flow_width, depth=flow_depth,
             heads=flow_heads, patch_size=flow_patch_size, context_dim=context_dim,
+            visual_context_dims=visual_context_dims,
+            visual_input_dims=visual_input_dims,
+            visual_spatial_patch_size=visual_spatial_patch_size,
         )
 
     def encode_prompts(self, input_ids: Tensor, attention_mask: Tensor | None = None):
-        """Return native text token states in the exact context space used by FlowDiT."""
         return self.text_encoder(input_ids, attention_mask)
 
     def encode_images(self, images: Tensor) -> Tensor:
@@ -58,8 +66,9 @@ class NativeImageGenerator(nn.Module):
         self, input_ids: Tensor, *, attention_mask: Tensor | None = None,
         height: int = 512, width: int = 512, steps: int = 30,
         generator: torch.Generator | None = None,
+        visual_inputs: Mapping[str, Tensor] | None = None,
     ) -> Tensor:
-        """Generate RGB images from prompt tokens using only native model components."""
+        """Generate RGB images; visual_inputs may carry identity/pose/depth/edit cues."""
         if type(height) is not int or type(width) is not int or height < 16 or width < 16:
             raise ValueError("height and width must be integers of at least 16")
         if height % 16 or width % 16:
@@ -70,6 +79,10 @@ class NativeImageGenerator(nn.Module):
         input_ids = input_ids.to(device=parameter.device, dtype=torch.long)
         if attention_mask is not None:
             attention_mask = attention_mask.to(device=parameter.device, dtype=torch.bool)
+        if visual_inputs is not None:
+            visual_inputs = {
+                name: value.to(device=parameter.device) for name, value in visual_inputs.items()
+            }
         text = self.encode_prompts(input_ids, attention_mask)
         latent_height = height // self.autoencoder.spatial_downsample_factor
         latent_width = width // self.autoencoder.spatial_downsample_factor
@@ -77,6 +90,7 @@ class NativeImageGenerator(nn.Module):
             self.flow, shape=(input_ids.shape[0], self.flow.latent_channels,
                               latent_height, latent_width),
             context=text.context_states, context_mask=text.attention_mask,
+            visual_inputs=visual_inputs,
             steps=steps, device=parameter.device, generator=generator,
         )
         return self.decode_latents(latents)

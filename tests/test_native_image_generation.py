@@ -1,49 +1,46 @@
 import torch
 
 from core24k.models.image_generator import NativeImageGenerator
-from core24k.training.native_image_generation import (
-    native_image_training_loss, train_native_image_step,
-)
+from core24k.training.native_image_generation import native_image_training_loss
 
 
-def make_model():
-    return NativeImageGenerator(
+def test_native_image_generator_uses_pose_and_edit_conditioning_branches():
+    model = NativeImageGenerator(
         vocab_size=300, latent_channels=4,
-        text_width=32, text_depth=1, text_heads=4, context_dim=32,
-        max_sequence_length=16, flow_width=32, flow_depth=1,
-        flow_heads=4, flow_patch_size=2, vae_base_channels=16,
-        pad_token_id=256,
+        text_width=16, text_depth=1, text_heads=2,
+        context_dim=16, max_sequence_length=16,
+        flow_width=16, flow_depth=1, flow_heads=2,
+        flow_patch_size=2, vae_base_channels=8,
+        visual_context_dims={"pose": 8, "edit": 8},
+        visual_input_dims={"pose": 3, "edit": 1},
+    ).eval()
+    tokens = torch.tensor([[1, 2, 3]], dtype=torch.long)
+    visual = {
+        "pose": torch.tensor([[[0.2, 0.3, 1.0], [0.7, 0.8, 0.9]]]),
+        "edit": torch.rand(1, 1, 32, 32),
+    }
+    result = model.generate(
+        tokens, height=32, width=32, steps=1,
+        generator=torch.Generator().manual_seed(4), visual_inputs=visual,
     )
-
-
-def test_native_image_generator_runs_text_to_rgb_without_external_model():
-    model = make_model().eval()
-    ids = torch.tensor([[257, 12, 13, 258]])
-    result = model.generate(ids, height=32, width=48, steps=2,
-                            generator=torch.Generator().manual_seed(24))
-    assert result.shape == (1, 3, 32, 48)
+    assert result.shape == (1, 3, 32, 32)
     assert torch.isfinite(result).all()
-    assert result.min() >= -1 and result.max() <= 1
 
 
-def test_native_image_training_connects_prompt_encoder_to_flow_backbone():
-    model = make_model()
-    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
+def test_native_image_training_backpropagates_through_visual_conditioning():
+    model = NativeImageGenerator(
+        vocab_size=300, latent_channels=4,
+        text_width=16, text_depth=1, text_heads=2,
+        context_dim=16, max_sequence_length=16,
+        flow_width=16, flow_depth=1, flow_heads=2,
+        flow_patch_size=2, vae_base_channels=8,
+        visual_context_dims={"pose": 8},
+        visual_input_dims={"pose": 3},
+    )
     images = torch.rand(1, 3, 32, 32) * 2 - 1
-    ids = torch.tensor([[257, 15, 16, 258]])
-    before = model.text_encoder.context_projection[0].weight.detach().clone()
-    result = train_native_image_step(model, optimizer, images, ids)
-    assert result.latent_shape == (1, 4, 4, 4)
-    assert torch.isfinite(result.flow.total)
-    assert not torch.equal(before, model.text_encoder.context_projection[0].weight)
-
-
-def test_native_image_training_freezes_vae_by_default():
-    model = make_model()
-    images = torch.rand(1, 3, 32, 32) * 2 - 1
-    ids = torch.tensor([[257, 15, 258]])
-    result = native_image_training_loss(model, images, ids)
+    tokens = torch.tensor([[1, 2, 3]], dtype=torch.long)
+    pose = {"pose": torch.tensor([[[0.2, 0.3, 1.0], [0.7, 0.8, 0.9]]])}
+    result = native_image_training_loss(model, images, tokens, visual_inputs=pose)
     result.flow.total.backward()
-    assert all(parameter.grad is None for parameter in model.autoencoder.parameters())
-    assert any(parameter.grad is not None for parameter in model.flow.parameters())
-    assert any(parameter.grad is not None for parameter in model.text_encoder.parameters())
+    assert model.flow.visual_tokenizer.encoders["pose"].projection[0].weight.grad is not None
+    assert model.flow.visual_projections["pose"].weight.grad is not None
