@@ -450,3 +450,52 @@ def test_unverified_experience_cycle_is_audited_but_never_learned(monkeypatch):
     assert result.memory_result is None
     assert result.replanned is None
     assert not result.learned
+
+
+def test_converse_keeps_bounded_tenant_scoped_working_context(monkeypatch):
+    system = make_system()
+    captured = []
+
+    def fake_generate(prompt, *, context, max_new_tokens=128, **kwargs):
+        captured.append((prompt, context.tenant.tenant_id, max_new_tokens))
+        return SimpleNamespace(text=f"native answer {len(captured)}")
+
+    monkeypatch.setattr(system, "generate", fake_generate)
+    first = system.converse(
+        "Remember this request context.",
+        context=ctx(), conversation_id="dialogue-a", max_new_tokens=3,
+    )
+    second = system.converse(
+        "Continue from before.",
+        context=ctx(), conversation_id="dialogue-a", max_new_tokens=3,
+    )
+    assert first.history_turns == 1
+    assert second.history_turns == 2
+    assert "user: Remember this request context." in captured[1][0]
+    assert "assistant: native answer 1" in captured[1][0]
+    assert captured[1][1:] == ("tenant-x", 3)
+    system.converse(
+        "Separate context.", context=ctx("tenant-y"),
+        conversation_id="dialogue-a",
+    )
+    assert "Remember this request context." not in captured[2][0]
+
+
+def test_converse_clear_is_tenant_scoped_and_validates_input(monkeypatch):
+    system = make_system()
+    monkeypatch.setattr(
+        system, "generate",
+        lambda prompt, **kwargs: SimpleNamespace(text="answer"),
+    )
+    system.converse("hello", context=ctx(), conversation_id="clear-me")
+    assert not system.clear_conversation(
+        context=ctx("tenant-y"), conversation_id="clear-me",
+    )
+    assert system.clear_conversation(
+        context=ctx(), conversation_id="clear-me",
+    )
+    assert not system.clear_conversation(
+        context=ctx(), conversation_id="clear-me",
+    )
+    with pytest.raises(ValueError, match="message must be non-empty"):
+        system.converse(" ", context=ctx(), conversation_id="bad")

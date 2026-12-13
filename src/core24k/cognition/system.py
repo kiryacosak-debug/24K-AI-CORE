@@ -56,6 +56,22 @@ class VerifiedExperienceCycle:
 
 
 @dataclass(frozen=True)
+class CognitiveConversationTurn:
+    """One turn held in the bounded, tenant-scoped working context."""
+    role: str
+    content: str
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class CognitiveConversationResult:
+    """Native response plus the conversation context used to produce it."""
+    conversation_id: str
+    response: Any
+    history_turns: int
+
+
+@dataclass(frozen=True)
 class CognitiveSystemStatus:
     model_id: str
     active_version: str
@@ -130,6 +146,9 @@ class NativeCognitiveSystem:
         )
         self.tokenizer = tokenizer
         self.ontology = ontology
+        # Temporary working memory is separate from durable verified memory.
+        # It is tenant-scoped and never silently promoted into training data.
+        self._conversations: dict[tuple[str, str], list[CognitiveConversationTurn]] = {}
 
     @classmethod
     def with_postgres_memory(
@@ -216,6 +235,79 @@ class NativeCognitiveSystem:
             self.cycle.memory, context=context,
             context_ref=self._semantic_context_ref(context),
         )
+
+    def converse(
+        self,
+        message: str,
+        *,
+        context: PrincipalContext,
+        conversation_id: str,
+        max_new_tokens: int = 128,
+        max_history_turns: int = 12,
+        max_turn_characters: int = 4000,
+        **generation_options: Any,
+    ) -> CognitiveConversationResult:
+        """Run bounded dialogue through native generation and tenant memory.
+
+        Recent turns form temporary working context; durable semantic and
+        associative memory is still retrieved by generate under this tenant.
+        Conversation text is not treated as verified fact or training data.
+        """
+        self._authorize(context)
+        if not isinstance(message, str) or not message.strip():
+            raise ValueError("message must be non-empty")
+        if not isinstance(conversation_id, str) or not conversation_id.strip():
+            raise ValueError("conversation_id must be non-empty")
+        if type(max_history_turns) is not int or max_history_turns < 0:
+            raise ValueError("max_history_turns must be a non-negative integer")
+        if type(max_turn_characters) is not int or max_turn_characters < 1:
+            raise ValueError("max_turn_characters must be a positive integer")
+        key = (context.tenant.tenant_id, conversation_id.strip())
+        history = self._conversations.setdefault(key, [])
+        bounded_message = message.strip()[-max_turn_characters:]
+        transcript = [
+            f"{turn.role}: {turn.content}"
+            for turn in history[-max_history_turns:]
+        ]
+        transcript.append(f"user: {bounded_message}")
+        prompt = (
+            "Continue this conversation. Use prior turns as context, but do not "
+            "treat unverified statements as established facts.\n\n"
+            + "\n".join(transcript)
+            + "\nassistant:"
+        )
+        response = self.generate(
+            prompt,
+            context=context,
+            max_new_tokens=max_new_tokens,
+            **generation_options,
+        )
+        now = datetime.now(timezone.utc)
+        history.extend((
+            CognitiveConversationTurn("user", bounded_message, now),
+            CognitiveConversationTurn(
+                "assistant", response.text[-max_turn_characters:], now,
+            ),
+        ))
+        keep = max(2, max_history_turns * 2)
+        if len(history) > keep:
+            del history[:-keep]
+        return CognitiveConversationResult(
+            conversation_id=conversation_id.strip(),
+            response=response,
+            history_turns=len(history) // 2,
+        )
+
+    def clear_conversation(
+        self, *, context: PrincipalContext, conversation_id: str,
+    ) -> bool:
+        """Clear only this tenant's temporary dialogue context."""
+        self._authorize(context)
+        if not isinstance(conversation_id, str) or not conversation_id.strip():
+            raise ValueError("conversation_id must be non-empty")
+        return self._conversations.pop(
+            (context.tenant.tenant_id, conversation_id.strip()), None,
+        ) is not None
 
     def reason(
         self,
