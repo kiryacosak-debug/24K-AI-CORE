@@ -149,3 +149,98 @@ def analyze_microdetail_regions(
         )
         for name, crop in regions.items()
     }
+
+
+@dataclass(frozen=True)
+class TextureBandSignature:
+    """Signal-level texture fingerprint for a caller-identified semantic crop.
+
+    Frequencies are image-signal measurements, not proof of semantic detail.
+    The region label is supplied by a trusted cropper/detector; this function
+    never claims to recognize skin, hair, fabric, eyes or nails by itself.
+    """
+    region_kind: str
+    low_frequency_energy: float
+    mid_frequency_energy: float
+    high_frequency_energy: float
+    high_frequency_share: float
+    directional_coherence: float
+
+
+def analyze_texture_signature(
+    image_rgb: Any,
+    *,
+    region_kind: str,
+) -> TextureBandSignature:
+    """Measure frequency bands and directional structure in one semantic crop.
+
+    Useful for tracking whether skin/hair/fabric crops retain their own
+    high-frequency structure across generation and refinement. Compare like
+    crop types at similar resolution; do not use as a standalone realism score.
+    """
+    allowed = {"skin", "hair", "fabric", "eye", "nail", "leather", "metal", "generic"}
+    if not isinstance(region_kind, str) or region_kind not in allowed:
+        raise ValueError(f"region_kind must be one of {sorted(allowed)}")
+    rgb = _to_float_rgb(image_rgb)
+    import numpy as np
+
+    gray = rgb[..., 0] * 0.2126 + rgb[..., 1] * 0.7152 + rgb[..., 2] * 0.0722
+    # Remove DC brightness and use a Hann window to reduce crop-boundary leakage.
+    centered = gray - float(np.mean(gray))
+    wy = np.hanning(gray.shape[0]) if gray.shape[0] > 2 else np.ones(gray.shape[0])
+    wx = np.hanning(gray.shape[1]) if gray.shape[1] > 2 else np.ones(gray.shape[1])
+    spectrum = np.fft.fftshift(np.fft.fft2(centered * wy[:, None] * wx[None, :]))
+    power = np.abs(spectrum) ** 2
+    height, width = gray.shape
+    fy = np.fft.fftshift(np.fft.fftfreq(height))
+    fx = np.fft.fftshift(np.fft.fftfreq(width))
+    yy, xx = np.meshgrid(fy, fx, indexing="ij")
+    radius = np.sqrt(xx * xx + yy * yy)
+    # Radial Nyquist-normalized bands: broad structure, texture, fine detail.
+    low = radius < 0.08
+    mid = (radius >= 0.08) & (radius < 0.25)
+    high = radius >= 0.25
+    energies = [float(np.sum(power[mask])) for mask in (low, mid, high)]
+    total = sum(energies)
+    if total <= 1e-20:
+        shares = (0.0, 0.0, 0.0)
+    else:
+        shares = tuple(value / total for value in energies)
+
+    gx = np.diff(gray, axis=1)
+    gy = np.diff(gray, axis=0)
+    # Structure tensor: coherence approaches 1 for strongly directional
+    # textures (e.g. aligned strands/weave) and 0 for isotropic structure.
+    jxx = float(np.mean(gx * gx)) if gx.size else 0.0
+    jyy = float(np.mean(gy * gy)) if gy.size else 0.0
+    common_h = min(gx.shape[0], gy.shape[0])
+    common_w = min(gx.shape[1], gy.shape[1])
+    jxy = float(np.mean(gx[:common_h, :common_w] * gy[:common_h, :common_w])) if common_h and common_w else 0.0
+    trace = jxx + jyy
+    discriminant = max(0.0, (jxx - jyy) ** 2 + 4.0 * jxy * jxy) ** 0.5
+    coherence = discriminant / max(trace, 1e-12)
+    return TextureBandSignature(
+        region_kind=region_kind,
+        low_frequency_energy=shares[0],
+        mid_frequency_energy=shares[1],
+        high_frequency_energy=shares[2],
+        high_frequency_share=shares[2],
+        directional_coherence=float(min(1.0, max(0.0, coherence))),
+    )
+
+
+def compare_texture_signatures(
+    reference: TextureBandSignature,
+    candidate: TextureBandSignature,
+) -> dict[str, float]:
+    """Return bounded signal-level deviations for matched semantic crop types."""
+    if reference.region_kind != candidate.region_kind:
+        raise ValueError("texture signatures must use the same region_kind")
+    fields = (
+        "low_frequency_energy", "mid_frequency_energy",
+        "high_frequency_energy", "directional_coherence",
+    )
+    return {
+        name: abs(getattr(reference, name) - getattr(candidate, name))
+        for name in fields
+    }
