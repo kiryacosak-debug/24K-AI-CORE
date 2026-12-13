@@ -160,18 +160,36 @@ def _select_incremental_training_examples(
 
 
 class _SemanticGraphBatches:
-    """Attach one verified semantic graph to every batch without detaching embeddings."""
-    def __init__(self, loader, graph, pad_token_id):
+    """Attach an evidence-grounded graph and its native associative memory bank."""
+    def __init__(self, loader, graph, pad_token_id, memory_keys, memory_values):
+        if memory_keys.ndim != 3 or memory_values.shape != memory_keys.shape:
+            raise ValueError("semantic memory bank keys and values must match [1, slots, width]")
+        if memory_keys.shape[0] != 1 or memory_keys.shape[1] == 0:
+            raise ValueError("semantic memory bank must contain at least one slot")
         self.loader = loader
         self.graph = graph
         self.pad_token_id = pad_token_id
+        self.memory_keys = memory_keys.detach()
+        self.memory_values = memory_values.detach()
 
     def __iter__(self):
         for batch in self.loader:
             size = batch["input_ids"].shape[0]
             enriched = dict(batch)
             for name, value in self.graph.items():
+                if name in {"semantic_memory_token_ids", "semantic_memory_target_indices"}:
+                    continue
                 enriched[name] = value.unsqueeze(0).expand(size, *value.shape).contiguous()
+            enriched["memory_keys"] = self.memory_keys.expand(size, -1, -1).contiguous()
+            enriched["memory_values"] = self.memory_values.expand(size, -1, -1).contiguous()
+            enriched["memory_mask"] = torch.ones(
+                (size, self.memory_keys.shape[1]), dtype=torch.bool,
+                device=batch["input_ids"].device,
+            )
+            enriched["semantic_memory_target_indices"] = (
+                self.graph["semantic_memory_target_indices"]
+                .unsqueeze(0).expand(size, -1).contiguous()
+            )
             # Weakly supervise concept grounding only when the native tokenizer
             # finds the complete concept label in that example's text.
             token_ids = batch["input_ids"]
@@ -222,14 +240,14 @@ def _build_verified_semantic_graph(memory, context_ref, tokenizer, relation_capa
                 or proposition.attribute != relation.predicate
                 or proposition.value != object_.label):
             continue
-        accepted.append(relation)
+        accepted.append((relation, subject, object_))
     if not accepted:
         return None
     # Keep only endpoints of accepted, same-context relations: unused concepts
     # from another tenant/context must never enter this training graph.
     used_ids = sorted({
         concept_id
-        for relation in accepted
+        for relation, _, _ in accepted
         for concept_id in (relation.subject_id, relation.object_id)
     })
     concepts = tuple(
@@ -237,7 +255,7 @@ def _build_verified_semantic_graph(memory, context_ref, tokenizer, relation_capa
         if (concept := memory.semantic.concept(concept_id)) is not None
     )
     concept_index = {item.concept_id: index for index, item in enumerate(concepts)}
-    predicates = sorted({item.predicate for item in accepted})
+    predicates = sorted({item.predicate for item, _, _ in accepted})
     predicate_ids = {
         name: int.from_bytes(sha256(name.encode("utf-8")).digest()[:4], "big") % relation_capacity
         for name in predicates
@@ -252,15 +270,41 @@ def _build_verified_semantic_graph(memory, context_ref, tokenizer, relation_capa
             padded[index, :len(tokens)] = torch.tensor(tokens, dtype=torch.long)
     edges = torch.tensor([
         [concept_index[item.subject_id], concept_index[item.object_id]]
-        for item in accepted
+        for item, _, _ in accepted
     ], dtype=torch.long)
-    relation_ids = torch.tensor([predicate_ids[item.predicate] for item in accepted], dtype=torch.long)
+    relation_ids = torch.tensor([predicate_ids[item.predicate] for item, _, _ in accepted], dtype=torch.long)
+
+    # Every memory slot is one proposition whose evidence assessment is
+    # SUPPORTED and uncontested. Graph nodes supervise attention toward a
+    # supporting proposition; unverified dialogue and contested claims never
+    # become retrieval targets.
+    relation_texts = [
+        f"{subject.label} {relation.predicate} {object_.label}"
+        for relation, subject, object_ in accepted
+    ]
+    encoded_relations = [tokenizer.encode(item)[:64] for item in relation_texts]
+    relation_width = max(1, max(map(len, encoded_relations)))
+    memory_tokens = torch.full(
+        (len(encoded_relations), relation_width), tokenizer.PAD_ID, dtype=torch.long,
+    )
+    for index, tokens in enumerate(encoded_relations):
+        if tokens:
+            memory_tokens[index, :len(tokens)] = torch.tensor(tokens, dtype=torch.long)
+    memory_targets = torch.full((len(concepts),), -100, dtype=torch.long)
+    for relation_index, (relation, _, _) in enumerate(accepted):
+        for concept_id in (relation.subject_id, relation.object_id):
+            node_index = concept_index[concept_id]
+            if memory_targets[node_index] == -100:
+                memory_targets[node_index] = relation_index
+
     return {
         "semantic_node_token_ids": padded,
         "semantic_edge_index": edges,
         "semantic_relation_ids": relation_ids,
         "semantic_node_mask": torch.ones(len(concepts), dtype=torch.bool),
         "semantic_edge_mask": torch.ones(len(accepted), dtype=torch.bool),
+        "semantic_memory_token_ids": memory_tokens,
+        "semantic_memory_target_indices": memory_targets,
     }
 
 def learn_and_promote(
@@ -421,16 +465,35 @@ def learn_and_promote(
             semantic_memory, semantic_context_ref, tokenizer,
             active_model.semantic_graph_encoder.num_relations,
         )
-        if semantic_graph is not None:
-            train_loader = _SemanticGraphBatches(train_loader, semantic_graph, tokenizer.PAD_ID)
-            validation_loader = _SemanticGraphBatches(validation_loader, semantic_graph, tokenizer.PAD_ID)
-            test_loader = _SemanticGraphBatches(test_loader, semantic_graph, tokenizer.PAD_ID)
 
     history: list[dict[str, float]] = []
     per_example_difficulty: dict[str, float] = {}
     per_example_error_components: dict[str, dict[str, float]] = {}
 
     def train_candidate(candidate: NativeCognitiveCore) -> None:
+        nonlocal train_loader, validation_loader, test_loader
+        if semantic_graph is not None:
+            # Encode the verified proposition bank once with the candidate's
+            # initial native encoder. The memory vectors are fixed for this
+            # candidate run; attention/query projections learn to select them.
+            bank_tokens = semantic_graph["semantic_memory_token_ids"].to(device)
+            bank_mask = bank_tokens.ne(tokenizer.PAD_ID)
+            candidate.eval()
+            memory_keys, memory_values = candidate.encode_memory_experience(
+                bank_tokens, attention_mask=bank_mask,
+            )
+            train_loader = _SemanticGraphBatches(
+                train_loader, semantic_graph, tokenizer.PAD_ID,
+                memory_keys, memory_values,
+            )
+            validation_loader = _SemanticGraphBatches(
+                validation_loader, semantic_graph, tokenizer.PAD_ID,
+                memory_keys, memory_values,
+            )
+            test_loader = _SemanticGraphBatches(
+                test_loader, semantic_graph, tokenizer.PAD_ID,
+                memory_keys, memory_values,
+            )
         optimizer = torch.optim.AdamW(
             candidate.parameters(), lr=config.learning_rate,
             weight_decay=config.weight_decay,
