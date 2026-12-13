@@ -17,6 +17,7 @@ from core24k.jobs.sqlite import SQLiteGenerationJobRepository
 from core24k.profiles.access import ProfileRecord, ProfileVisibility
 from core24k.profiles.store import ProfileRepository
 from core24k.storage.private_assets import AssetKind, AssetStorageError, PrivateAssetService
+from core24k.storage.factory import build_sqlite_private_asset_service
 from core24k.jobs.engine import (
     GenerationJobService, IdempotencyConflict, JobConflict, JobNotFound,
     JobOperation, JobRequest, JobStatus,
@@ -66,6 +67,8 @@ def create_app(
         raise ValueError("issuer and audience configuration are required")
     if jobs is None:
         jobs = GenerationJobService(SQLiteGenerationJobRepository(database_path))
+    if profiles is None and assets is None:
+        profiles, assets = build_sqlite_private_asset_service(database_path)
     if assets is not None and profiles is None:
         raise ValueError("profile repository is required when private asset uploads are enabled")
     app = FastAPI(title="24K AI CORE", version="0.3.0")
