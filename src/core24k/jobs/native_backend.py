@@ -137,9 +137,16 @@ class NativeImageBackend:
                         source, size=(height, width), mode="bilinear", align_corners=False
                     )
                 source_latents, _, _ = self.autoencoder.encode(source, sample=False)
-                edit_mask = torch.ones(
+                edit_strength = payload.get("edit_strength", 0.65)
+                if (
+                    isinstance(edit_strength, bool)
+                    or not isinstance(edit_strength, (int, float))
+                    or not 0.0 <= float(edit_strength) <= 1.0
+                ):
+                    raise BackendFailure("invalid_edit_strength", retryable=False)
+                edit_mask = torch.full(
                     (1, 1, latent_shape[-2], latent_shape[-1]),
-                    device=self.device, dtype=source_latents.dtype,
+                    float(edit_strength), device=self.device, dtype=source_latents.dtype,
                 )
             with torch.inference_mode():
                 latents = sample_flow(
