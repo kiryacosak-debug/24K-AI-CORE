@@ -1,6 +1,6 @@
 """Native cognitive primitives for the 24K reasoning system."""
 from .beliefs import BeliefAssessment, BeliefLedger, BeliefStatus, Evidence, Proposition
-from .decision import CandidateAudit, ClaimAudit, DecisionCandidate, DecisionEngine, DecisionResult
+from .decision import (CandidateAudit, ClaimAudit, DecisionCandidate, DecisionEngine, DecisionResult, ExperienceCandidateAudit, ExperienceDecisionCandidate, ExperienceDecisionEngine, ExperienceDecisionResult)
 from .cycle import CognitiveCycle, ReplannedExecution
 from .agent import CognitiveGenerationResult
 from .system import CognitiveLearningRelease, CognitiveSystemStatus, NativeCognitiveSystem, VerifiedExperienceCycle
@@ -14,7 +14,7 @@ __all__ = [
     "ActionOperator", "BeliefAssessment", "BeliefLedger", "BeliefProjection",
     "CandidateAudit", "ClaimAudit", "CognitiveCycle", "CognitiveGenerationResult", "CognitiveLearningRelease", "CognitiveSystemStatus",
     "NativeCognitiveSystem", "ReplannedExecution", "VerifiedExperienceCycle", "DecisionCandidate", "DecisionEngine",
-    "DecisionResult", "BeliefStatus", "Evidence", "PlanResult", "Proposition",
+    "DecisionResult", "ExperienceCandidateAudit", "ExperienceDecisionCandidate", "ExperienceDecisionEngine", "ExperienceDecisionResult", "BeliefStatus", "Evidence", "PlanResult", "Proposition",
     "ReasoningErrorKind", "ReasoningRevisionLedger", "RevisionDecision",
     "RevisionProposal", "RevisionStatus", "SymbolicPlanner", "WorldState",
     "project_supported_beliefs", "EvidenceGroundedPlanner", "GroundedPlan",

@@ -28,6 +28,8 @@ from core24k.tokenization import NativeBPETokenizer
 from core24k.training.controlled_learning import ControlledLearningConfig, ControlledLearningResult
 from core24k.training.promotion import PromotionPolicy
 from core24k.cognition.beliefs import Proposition
+from core24k.cognition.decision import ExperienceDecisionCandidate, ExperienceDecisionEngine
+from core24k.memory.episodic import Episode
 
 
 @dataclass(frozen=True)
@@ -247,6 +249,68 @@ class NativeCognitiveSystem:
         return self.semantic_store.save(
             self.cycle.memory, context=context,
             context_ref=self._semantic_context_ref(context),
+        )
+
+
+    def decide_from_verified_experience(
+        self,
+        candidates: Sequence[ExperienceDecisionCandidate],
+        *,
+        context: PrincipalContext,
+        minimum_support: int = 3,
+        minimum_margin: float = 0.05,
+    ) -> Any:
+        """Choose among actions using only verified outcomes in this tenant/model scope."""
+        self._authorize(context)
+        engine = ExperienceDecisionEngine(
+            minimum_support=minimum_support, minimum_margin=minimum_margin,
+        )
+        return engine.decide(
+            candidates,
+            memory=self.cycle.memory,
+            context_ref=self._semantic_context_ref(context),
+        )
+
+    def record_verified_decision_outcome(
+        self,
+        *,
+        context: PrincipalContext,
+        event_id: str,
+        subject: str,
+        event_type: str,
+        outcome: str,
+        occurred_at: datetime,
+        source: str,
+        provenance: str,
+        actors: tuple[str, ...] = (),
+    ) -> None:
+        """Correct future decisions with an independently verified real outcome."""
+        self._authorize(context)
+        for name, value in (
+            ("event_id", event_id), ("subject", subject),
+            ("event_type", event_type), ("outcome", outcome),
+            ("source", source), ("provenance", provenance),
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+        if not isinstance(occurred_at, datetime):
+            raise TypeError("occurred_at must be a datetime")
+        if not isinstance(actors, tuple) or not all(
+            isinstance(actor, str) and actor.strip() for actor in actors
+        ):
+            raise ValueError("actors must be a tuple of non-empty strings")
+        episode = Episode(
+            event_id=event_id.strip(),
+            occurred_at=occurred_at,
+            event_type=event_type.strip(),
+            subject=subject.strip(),
+            actors=tuple(actor.strip() for actor in actors),
+            outcome=outcome.strip(),
+            source=source.strip(),
+            provenance=provenance.strip(),
+        )
+        self.cycle.memory.record_verified_episode(
+            episode, context_ref=self._semantic_context_ref(context),
         )
 
     def predict_from_verified_experience(

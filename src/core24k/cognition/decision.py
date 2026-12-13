@@ -187,3 +187,152 @@ class DecisionEngine:
             if margin < self.minimum_margin:
                 return DecisionResult(None, "abstained", "candidate_scores_too_close", tuple(audits))
         return DecisionResult(best.candidate_id, "selected", "highest_supported_score", tuple(audits))
+
+
+@dataclass(frozen=True)
+class ExperienceDecisionCandidate:
+    """An action option valued against outcomes observed in verified experience."""
+
+    candidate_id: str
+    subject: str
+    event_type: str
+    outcome_utilities: tuple[tuple[str, float], ...]
+    risk_penalty: float = 0.0
+
+    def __post_init__(self) -> None:
+        for name in ("candidate_id", "subject", "event_type"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+            object.__setattr__(self, name, value.strip())
+        if not isinstance(self.outcome_utilities, tuple) or not self.outcome_utilities:
+            raise ValueError("outcome_utilities must be a non-empty tuple")
+        seen = set()
+        normalized = []
+        for outcome, utility in self.outcome_utilities:
+            if not isinstance(outcome, str) or not outcome.strip():
+                raise ValueError("outcome labels must be non-empty strings")
+            value = _finite(utility, "outcome utility")
+            label = outcome.strip()
+            if label in seen:
+                raise ValueError("outcome utility labels must be unique")
+            seen.add(label)
+            normalized.append((label, value))
+        object.__setattr__(self, "outcome_utilities", tuple(normalized))
+        penalty = _finite(self.risk_penalty, "risk_penalty")
+        if penalty < 0:
+            raise ValueError("risk_penalty must be non-negative")
+        object.__setattr__(self, "risk_penalty", penalty)
+
+
+@dataclass(frozen=True)
+class ExperienceCandidateAudit:
+    candidate_id: str
+    score: float | None
+    eligible: bool
+    support_count: int
+    confidence: float
+    outcome_probabilities: tuple[tuple[str, float], ...]
+    evidence_event_ids: tuple[str, ...]
+    reason: str
+
+
+@dataclass(frozen=True)
+class ExperienceDecisionResult:
+    selected_candidate_id: str | None
+    status: str
+    reason: str
+    candidates: tuple[ExperienceCandidateAudit, ...]
+
+    @property
+    def abstained(self) -> bool:
+        return self.selected_candidate_id is None
+
+
+class ExperienceDecisionEngine:
+    """Choose actions using empirical outcome probabilities from verified memory.
+
+    This is an auditable expected-utility policy, not a learned value function.
+    It abstains when any candidate lacks the configured minimum experience.
+    """
+
+    def __init__(self, *, minimum_support: int = 3, minimum_margin: float = 0.05) -> None:
+        if isinstance(minimum_support, bool) or not isinstance(minimum_support, int) or minimum_support < 1:
+            raise ValueError("minimum_support must be a positive integer")
+        margin = _finite(minimum_margin, "minimum_margin")
+        if margin < 0:
+            raise ValueError("minimum_margin must be non-negative")
+        self.minimum_support = minimum_support
+        self.minimum_margin = margin
+
+    def decide(self, candidates, *, memory, context_ref: str) -> ExperienceDecisionResult:
+        from core24k.memory.cognitive import CognitiveMemory
+
+        if not isinstance(memory, CognitiveMemory):
+            raise TypeError("memory must be CognitiveMemory")
+        if not isinstance(context_ref, str) or not context_ref.strip():
+            raise ValueError("context_ref must be non-empty")
+        options = tuple(candidates)
+        if not options:
+            return ExperienceDecisionResult(None, "abstained", "no_candidates", ())
+        if not all(isinstance(item, ExperienceDecisionCandidate) for item in options):
+            raise TypeError("all candidates must be ExperienceDecisionCandidate instances")
+        ids = [item.candidate_id for item in options]
+        if len(ids) != len(set(ids)):
+            raise ValueError("candidate_id values must be unique")
+
+        audits = []
+        for candidate in options:
+            prediction = memory.predict_episode_outcome(
+                context_ref=context_ref.strip(),
+                subject=candidate.subject,
+                event_type=candidate.event_type,
+                min_support=self.minimum_support,
+            )
+            if prediction.predicted_outcome is None:
+                audits.append(ExperienceCandidateAudit(
+                    candidate.candidate_id, None, False, prediction.support_count,
+                    prediction.confidence, prediction.probabilities,
+                    prediction.evidence_event_ids, "insufficient_verified_experience",
+                ))
+                continue
+            utilities = dict(candidate.outcome_utilities)
+            missing = tuple(
+                outcome for outcome, probability in prediction.probabilities
+                if probability > 0 and outcome not in utilities
+            )
+            if missing:
+                audits.append(ExperienceCandidateAudit(
+                    candidate.candidate_id, None, False, prediction.support_count,
+                    prediction.confidence, prediction.probabilities,
+                    prediction.evidence_event_ids, "missing_outcome_utility:" + ",".join(missing),
+                ))
+                continue
+            expected_utility = sum(
+                probability * utilities[outcome]
+                for outcome, probability in prediction.probabilities
+            )
+            score = expected_utility - candidate.risk_penalty
+            audits.append(ExperienceCandidateAudit(
+                candidate.candidate_id, score, True, prediction.support_count,
+                prediction.confidence, prediction.probabilities,
+                prediction.evidence_event_ids, "scored_from_verified_history",
+            ))
+
+        ranked = sorted(
+            (item for item in audits if item.eligible and item.score is not None),
+            key=lambda item: (-float(item.score), item.candidate_id),
+        )
+        if not ranked:
+            return ExperienceDecisionResult(
+                None, "abstained", "no_candidate_has_sufficient_verified_evidence",
+                tuple(audits),
+            )
+        if len(ranked) > 1 and ranked[0].score - ranked[1].score < self.minimum_margin:
+            return ExperienceDecisionResult(
+                None, "abstained", "candidate_scores_too_close", tuple(audits),
+            )
+        return ExperienceDecisionResult(
+            ranked[0].candidate_id, "selected", "highest_verified_expected_utility",
+            tuple(audits),
+        )
