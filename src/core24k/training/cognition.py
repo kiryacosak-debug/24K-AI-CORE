@@ -223,6 +223,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
     video_outcome_prediction_loss = language_loss.new_zeros(())
     video_action_transition_loss = language_loss.new_zeros(())
     video_action_outcome_alignment_loss = language_loss.new_zeros(())
+    counterfactual_action_value_loss = language_loss.new_zeros(())
     action_outcome_uncertainty_loss = language_loss.new_zeros(())
     action_utility_alignment_loss = language_loss.new_zeros(())
     action_confidence_calibration_loss = language_loss.new_zeros(())
@@ -234,6 +235,33 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         action_utility_alignment_loss = -(
             utility_targets * policy_log_probs
         ).sum(dim=-1).mean()
+    counterfactual_targets = batch.get("counterfactual_action_value_targets")
+    counterfactual_mask = batch.get("counterfactual_action_value_mask")
+    if (counterfactual_targets is None) != (counterfactual_mask is None):
+        raise ValueError("counterfactual action values and masks must be supplied together")
+    if counterfactual_targets is not None:
+        if output.predicted_action_values is None:
+            raise RuntimeError("native action outcome value head is missing")
+        counterfactual_targets = counterfactual_targets.to(
+            device=output.predicted_action_values.device,
+            dtype=output.predicted_action_values.dtype,
+        )
+        counterfactual_mask = counterfactual_mask.to(
+            device=output.predicted_action_values.device, dtype=torch.bool,
+        )
+        if counterfactual_targets.shape != output.predicted_action_values.shape or counterfactual_mask.shape != output.predicted_action_values.shape:
+            raise ValueError("counterfactual action targets and mask must match [batch, actions]")
+        if not bool(torch.isfinite(counterfactual_targets).all()):
+            raise ValueError("counterfactual action targets must be finite")
+        if bool(((counterfactual_targets < -1) | (counterfactual_targets > 1)).any()):
+            raise ValueError("counterfactual action targets must be in [-1, 1]")
+        if bool(counterfactual_mask.any()):
+            residual = F.smooth_l1_loss(
+                output.predicted_action_values[counterfactual_mask],
+                counterfactual_targets[counterfactual_mask].detach(),
+                reduction="none",
+            )
+            counterfactual_action_value_loss = residual.mean()
     observed_value_targets = batch.get("action_outcome_value_targets")
     if observed_value_targets is not None:
         if action_targets is None:
@@ -535,6 +563,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         + 0.2 * semantic_grounding_loss
         + 0.2 * video_action_transition_loss
         + 0.2 * video_action_outcome_alignment_loss
+        + 0.15 * counterfactual_action_value_loss
     )
     return {
         "loss": total, "language_loss": language_loss, "value_loss": value_loss,
@@ -552,6 +581,7 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         "video_outcome_prediction_loss": video_outcome_prediction_loss,
         "video_action_transition_loss": video_action_transition_loss,
         "video_action_outcome_alignment_loss": video_action_outcome_alignment_loss,
+        "counterfactual_action_value_loss": counterfactual_action_value_loss,
         "action_outcome_uncertainty_loss": action_outcome_uncertainty_loss,
         "action_utility_alignment_loss": action_utility_alignment_loss,
         "action_confidence_calibration_loss": action_confidence_calibration_loss,

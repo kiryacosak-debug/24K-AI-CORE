@@ -7,7 +7,7 @@ import math
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Literal, Sequence
+from typing import Iterable, Literal, Mapping, Sequence
 
 import torch
 from torch import Tensor
@@ -84,6 +84,7 @@ class CognitiveTrainingExample:
     license_id: str
     rights_verified: bool
     observed_action_outcome_value: float | None = None
+    counterfactual_action_values: Mapping[str, float] | None = None
 
     def __post_init__(self) -> None:
         for name in ("example_id", "group_id", "text", "action_id", "source", "license_id"):
@@ -104,6 +105,17 @@ class CognitiveTrainingExample:
                     or not math.isfinite(float(self.observed_action_outcome_value))):
                 raise ValueError("observed_action_outcome_value must be finite when supplied")
             object.__setattr__(self, "observed_action_outcome_value", float(self.observed_action_outcome_value))
+        if self.counterfactual_action_values is not None:
+            if not isinstance(self.counterfactual_action_values, Mapping) or not self.counterfactual_action_values:
+                raise ValueError("counterfactual_action_values must be a non-empty action-to-value mapping")
+            checked: dict[str, float] = {}
+            for action_id, value in self.counterfactual_action_values.items():
+                if not isinstance(action_id, str) or not action_id.strip():
+                    raise ValueError("counterfactual action IDs must be non-empty strings")
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or not -1.0 <= float(value) <= 1.0:
+                    raise ValueError("counterfactual action values must be finite and in [-1, 1]")
+                checked[action_id.strip()] = float(value)
+            object.__setattr__(self, "counterfactual_action_values", checked)
 
 
 class CognitiveExperienceCorpus:
@@ -240,6 +252,17 @@ class NativeCognitiveDataset(Dataset[dict[str, Tensor]]):
                 "action_outcome_value_mask": torch.tensor(
                     example.observed_action_outcome_value is not None, dtype=torch.bool,
                 ),
+                "counterfactual_action_values": torch.tensor([
+                    0.0 if example.counterfactual_action_values is None
+                    or action_id not in example.counterfactual_action_values
+                    else example.counterfactual_action_values[action_id]
+                    for action_id in ontology.action_ids
+                ], dtype=torch.float32),
+                "counterfactual_action_value_mask": torch.tensor([
+                    example.counterfactual_action_values is not None
+                    and action_id in example.counterfactual_action_values
+                    for action_id in ontology.action_ids
+                ], dtype=torch.bool),
                 "example_index": torch.tensor(len(self._rows), dtype=torch.long),
             })
 
@@ -272,6 +295,8 @@ def collate_cognitive_examples(rows: Sequence[dict[str, Tensor]], *, pad_token_i
         "value_targets": value_targets,
         "action_outcome_value_targets": torch.stack([row["action_outcome_value_target"] for row in rows]),
         "action_outcome_value_mask": torch.stack([row["action_outcome_value_mask"] for row in rows]),
+        "counterfactual_action_value_targets": torch.stack([row["counterfactual_action_values"] for row in rows]),
+        "counterfactual_action_value_mask": torch.stack([row["counterfactual_action_value_mask"] for row in rows]),
     }
     if all("example_index" in row for row in rows):
         result["example_indices"] = torch.stack([row["example_index"] for row in rows])
