@@ -727,6 +727,16 @@ class CognitiveCycle:
             self.forecast_calibrator.register(forecast_id, raw_forecasts)
         return routes
 
+    def record_strategy_comparison(
+        self, comparison_id: str, *, observed_values: Mapping[str, float],
+        verified: bool, provenance: str,
+    ):
+        """Persist verified outcomes for competing actions; planner costs update immediately."""
+        return self.forecast_calibrator.observe_alternative_outcomes(
+            comparison_id, observed_values=observed_values,
+            verified=verified, provenance=provenance,
+        )
+
     def record_forecast_feedback(
         self, forecast_id: str, *, observed_actions: Iterable[str],
         observed_value: float, verified: bool, provenance: str | None,

@@ -29,6 +29,16 @@ class ForecastDiagnosis:
 
 
 @dataclass(frozen=True)
+class StrategyComparisonRecord:
+    comparison_id: str
+    left_action: str
+    right_action: str
+    left_value: float
+    right_value: float
+    provenance: str
+
+
+@dataclass(frozen=True)
 class ForecastRecord:
     forecast_id: str
     action_id: str
@@ -87,7 +97,7 @@ class SQLiteActionForecastStore:
                 "SELECT state_json FROM action_forecast_state WHERE tenant_id = ?",
                 (tenant,),
             ).fetchone()
-        return json.loads(row[0]) if row else {"pending": {}, "records": [], "completed": []}
+        return json.loads(row[0]) if row else {"pending": {}, "records": [], "completed": [], "comparisons": []}
 
     def save_state(self, state: Mapping[str, Any], *, context: PrincipalContext) -> None:
         tenant = self._tenant(context)
@@ -133,6 +143,7 @@ class ActionForecastCalibrator:
         }
         self._records = [ForecastRecord(**item) for item in state.get("records", [])]
         self._completed = set(state.get("completed", []))
+        self._comparisons = [StrategyComparisonRecord(**item) for item in state.get("comparisons", [])]
 
     def _persist(self) -> None:
         if self.store is None:
@@ -142,6 +153,7 @@ class ActionForecastCalibrator:
                         for fid, actions in self._pending.items()},
             "records": [item.__dict__ for item in self._records],
             "completed": sorted(self._completed),
+            "comparisons": [item.__dict__ for item in self._comparisons],
         }, context=self.context)
 
     def register(self, forecast_id: str, forecasts: Mapping[str, tuple[float, float]]) -> None:
@@ -217,11 +229,64 @@ class ActionForecastCalibrator:
         calibrated_confidence = confidence * (1.0 - shrinkage * mae / 2.0) * (1.0 - reason_penalty)
         return max(-1.0, min(1.0, utility - shrinkage * bias)), max(0.0, min(1.0, calibrated_confidence))
 
+    def observe_alternative_outcomes(
+        self, comparison_id: str, *, observed_values: Mapping[str, float],
+        verified: bool, provenance: str,
+    ) -> tuple[StrategyComparisonRecord, ...]:
+        """Learn pairwise action preference only from verified, sourced alternatives."""
+        if not isinstance(comparison_id, str) or not comparison_id.strip():
+            raise ValueError("comparison_id must be non-empty")
+        if any(item.comparison_id == comparison_id for item in self._comparisons):
+            raise ValueError(f"duplicate comparison_id: {comparison_id}")
+        if verified is not True or not isinstance(provenance, str) or not provenance.strip():
+            raise PermissionError("alternative outcomes require verified feedback and provenance")
+        if not isinstance(observed_values, Mapping) or len(observed_values) < 2:
+            raise ValueError("at least two observed action outcomes are required")
+        checked = {}
+        for action_id, raw_value in observed_values.items():
+            if not isinstance(action_id, str) or not action_id.strip():
+                raise ValueError("action IDs must be non-empty")
+            if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)) or not math.isfinite(float(raw_value)) or not -1.0 <= float(raw_value) <= 1.0:
+                raise ValueError("observed action values must be finite and in [-1, 1]")
+            checked[action_id] = float(raw_value)
+        actions = sorted(checked)
+        created = []
+        for index, left in enumerate(actions):
+            for right in actions[index + 1:]:
+                created.append(StrategyComparisonRecord(
+                    comparison_id, left, right, checked[left], checked[right], provenance,
+                ))
+        next_records = [*self._comparisons, *created]
+        if self.store is not None:
+            self.store.save_state({
+                "pending": {fid: {a: list(pair) for a, pair in values.items()} for fid, values in self._pending.items()},
+                "records": [item.__dict__ for item in self._records],
+                "completed": sorted(self._completed),
+                "comparisons": [item.__dict__ for item in next_records],
+            }, context=self.context)
+        self._comparisons = next_records
+        return tuple(created)
+
+    def pairwise_preference(self, action_id: str, *, minimum_comparisons: int = 2) -> tuple[float, int]:
+        """Return smoothed win-rate and pair count for an action versus alternatives."""
+        if isinstance(minimum_comparisons, bool) or not isinstance(minimum_comparisons, int) or minimum_comparisons < 1:
+            raise ValueError("minimum_comparisons must be a positive integer")
+        wins = losses = 0
+        for item in self._comparisons:
+            if item.left_action == action_id:
+                wins += item.left_value > item.right_value
+                losses += item.left_value < item.right_value
+            elif item.right_action == action_id:
+                wins += item.right_value > item.left_value
+                losses += item.right_value < item.left_value
+        count = wins + losses
+        if count < minimum_comparisons:
+            return 0.5, count
+        return (wins + 1.0) / (count + 2.0), count
+
     def strategy_cost(self, action_id: str) -> float:
-        """Return a bounded action-specific planning penalty from verified failure causes."""
+        """Return a bounded planning penalty from verified errors and pairwise losses."""
         history = [item for item in self._records if item.action_id == action_id]
-        if len(history) < 2:
-            return 0.0
         penalties = {
             "risk_underestimated": 0.30,
             "unmodeled_transition": 0.24,
@@ -233,7 +298,10 @@ class ActionForecastCalibrator:
         count = len(history)
         shrinkage = count / (count + 3.0)
         empirical_penalty = sum(penalties.get(item.error_reason, 0.0) for item in history) / count
-        return min(0.35, max(0.0, shrinkage * empirical_penalty))
+        forecast_penalty = min(0.35, max(0.0, shrinkage * empirical_penalty))
+        preference, comparisons = self.pairwise_preference(action_id)
+        pairwise_penalty = 0.20 * (1.0 - preference) if comparisons >= 2 else 0.0
+        return min(0.5, forecast_penalty + pairwise_penalty)
 
     def diagnose(self, action_id: str, *, minimum_samples: int = 3) -> ForecastDiagnosis | None:
         """Explain the dominant forecast error and quantify a conservative correction."""

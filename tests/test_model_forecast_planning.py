@@ -213,3 +213,31 @@ def test_native_forecasts_are_corrected_by_persistent_intervention_history():
     )
     assert routes[0].plan.actions == ("safe",)
     assert routes[1].plan.actions == ("shortcut",)
+
+
+def test_verified_pairwise_feedback_reorders_model_forecast_plans():
+    cycle = CognitiveCycle()
+    cycle.record_strategy_comparison(
+        "pair-1", observed_values={"shortcut": -0.8, "safe": 0.8},
+        verified=True, provenance="signed-observation-1",
+    )
+    cycle.record_strategy_comparison(
+        "pair-2", observed_values={"shortcut": -0.6, "safe": 0.7},
+        verified=True, provenance="signed-observation-2",
+    )
+    ready = Proposition("task", "state", "ready")
+    done = Proposition("task", "state", "done")
+    cycle.beliefs.add(Evidence("ready-proof", ready, "verified-input", 0.96, NOW, True, "signed"))
+    actions = (
+        ActionOperator("shortcut", frozenset({proposition_fact(ready)}), frozenset({proposition_fact(done)}), cost=1),
+        ActionOperator("safe", frozenset({proposition_fact(ready)}), frozenset({proposition_fact(done)}), cost=1),
+    )
+    output = SimpleNamespace(
+        predicted_action_utilities=torch.tensor([[0.7, 0.7]]),
+        predicted_action_confidences=torch.tensor([[0.9, 0.9]]),
+    )
+    routes = cycle.compare_plans_with_model_forecasts(
+        model_output=output, action_indices={"shortcut": 0, "safe": 1},
+        known_propositions=(ready, done), goals=(done,), actions=actions, max_plans=2,
+    )
+    assert routes[0].plan.actions == ("safe",)

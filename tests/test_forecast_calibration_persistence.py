@@ -75,3 +75,40 @@ def test_verified_error_reason_survives_restart_and_guides_strategy(tmp_path):
     restored = ActionForecastCalibrator(store=store, context=context)
     assert restored.history("climb")[0].error_reason == "risk_underestimated"
     assert restored.diagnose("climb", minimum_samples=1).recommended_strategy_adjustment == "increase_risk_cost"
+
+
+def test_pairwise_strategy_comparisons_persist_and_change_action_cost(tmp_path):
+    store = SQLiteActionForecastStore(tmp_path / "pairwise.sqlite3")
+    context = _context()
+    calibrator = ActionForecastCalibrator(store=store, context=context)
+    calibrator.observe_alternative_outcomes(
+        "comparison-1", observed_values={"slow": -0.8, "safe": 0.8},
+        verified=True, provenance="signed-intervention-1",
+    )
+    calibrator.observe_alternative_outcomes(
+        "comparison-2", observed_values={"slow": -0.5, "safe": 0.6},
+        verified=True, provenance="signed-intervention-2",
+    )
+    restored = ActionForecastCalibrator(store=store, context=context)
+    preference, count = restored.pairwise_preference("safe")
+    assert count == 2
+    assert preference > 0.5
+    assert restored.strategy_cost("slow") > restored.strategy_cost("safe")
+
+
+def test_pairwise_strategy_learning_rejects_unverified_or_duplicate_feedback():
+    calibrator = ActionForecastCalibrator()
+    with pytest.raises(PermissionError):
+        calibrator.observe_alternative_outcomes(
+            "bad", observed_values={"a": 0.2, "b": 0.4},
+            verified=False, provenance="unsigned",
+        )
+    calibrator.observe_alternative_outcomes(
+        "good", observed_values={"a": 0.2, "b": 0.4},
+        verified=True, provenance="signed",
+    )
+    with pytest.raises(ValueError, match="duplicate"):
+        calibrator.observe_alternative_outcomes(
+            "good", observed_values={"a": 0.8, "b": 0.1},
+            verified=True, provenance="signed",
+        )
