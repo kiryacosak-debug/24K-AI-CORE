@@ -212,8 +212,20 @@ def create_app(
             raise HTTPException(status_code=404, detail="asset is private or unavailable") from exc
 
     @app.get("/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok", "component": "gateway"}
+    def health() -> dict[str, object]:
+        worker_configured = native_worker is not None
+        worker_alive = worker_thread is not None and worker_thread.is_alive()
+        if worker_configured and not worker_alive:
+            raise HTTPException(status_code=503, detail={
+                "status": "degraded",
+                "component": "gateway",
+                "native_worker": "not_running",
+            })
+        return {
+            "status": "ok",
+            "component": "gateway",
+            "native_worker": "running" if worker_alive else "not_configured",
+        }
 
     @app.post("/v1/jobs", status_code=202)
     def submit(body: SubmitBody, request: Request, context: PrincipalContext = Depends(principal)) -> dict[str, object]:
