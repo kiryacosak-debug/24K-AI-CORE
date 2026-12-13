@@ -565,3 +565,61 @@ def test_system_exposes_unified_memory_with_tenant_authorization():
     }
     with pytest.raises(PermissionError):
         system.retrieve_unified_memory("24K Core memory", context=ctx("tenant-y"))
+
+
+def test_system_uses_tenant_model_scope_for_reusable_strategy_learning(monkeypatch):
+    system = make_system()
+    captured = {}
+    sentinel = object()
+
+    def fake_reason(text, **kwargs):
+        captured.update(kwargs)
+        return sentinel
+
+    monkeypatch.setattr(system.agent, "reason", fake_reason)
+    result = system.reason(
+        "Plan the next task.", context=ctx(),
+        known_propositions=(), goals=(), actions=(),
+        plan_id="one-off-task-938", strategy_id="native-policy",
+    )
+    assert result is sentinel
+    assert captured["learning_context_ref"] == "tenant-x:brain"
+    assert captured["learning_context_ref"] != "one-off-task-938"
+
+
+def test_postgres_factory_restores_durable_action_learning_between_restarts(tmp_path):
+    from core24k.learning.persistent_feedback import SQLiteLearningLedgerStore
+    from datetime import timedelta
+
+    context = ctx("tenant-persistent")
+    db_path = str(tmp_path / "brain-memory.sqlite3")
+    first = NativeCognitiveSystem.with_postgres_memory(
+        runtime=make_system(context).runtime, model_id="brain",
+        tokenizer=NativeBPETokenizer(),
+        ontology=ActionOntology("actions-v1", ("wait", "continue")),
+        context=context, connection_factory=lambda: None,
+        forecast_database_path=db_path,
+    )
+    assert isinstance(first.feedback_store, SQLiteLearningLedgerStore)
+    now = datetime.now(timezone.utc)
+    first.cycle.record_action_feedback(
+        "continue", prediction_id="durable-prediction", outcome_id="durable-outcome",
+        expected_outcome="success", observed_outcome="success",
+        created_at=now, observed_at=now + timedelta(seconds=1),
+        source="verified-test", verified=True, provenance="signed-test",
+        context_ref="tenant-persistent:brain",
+        feedback_store=first.feedback_store, context=context,
+    )
+
+    restarted = NativeCognitiveSystem.with_postgres_memory(
+        runtime=make_system(context).runtime, model_id="brain",
+        tokenizer=NativeBPETokenizer(),
+        ontology=ActionOntology("actions-v1", ("wait", "continue")),
+        context=context, connection_factory=lambda: None,
+        forecast_database_path=db_path,
+    )
+    performance = restarted.cycle.learning_ledger.performance(
+        "continue", context_ref="tenant-persistent:brain",
+    )
+    assert performance.verified_count == 1
+    assert restarted.feedback_store.count(context=context) == (1, 1)

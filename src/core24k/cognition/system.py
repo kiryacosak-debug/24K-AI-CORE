@@ -120,6 +120,7 @@ class NativeCognitiveSystem:
         cycle: CognitiveCycle | None = None,
         semantic_store: Any | None = None,
         conversation_store: Any | None = None,
+        feedback_store: Any | None = None,
     ) -> None:
         if not isinstance(runtime, CognitiveModelRuntime):
             raise TypeError("runtime must be a CognitiveModelRuntime")
@@ -137,6 +138,12 @@ class NativeCognitiveSystem:
         if semantic_store is not None and not callable(getattr(semantic_store, "save", None)):
             raise TypeError("semantic_store must provide save(memory, context=..., context_ref=...)")
         self.semantic_store = semantic_store
+        if feedback_store is not None and not all(
+            callable(getattr(feedback_store, name, None))
+            for name in ("append_prediction", "append_outcome", "append_feedback", "load")
+        ):
+            raise TypeError("feedback_store must provide durable prediction/outcome operations")
+        self.feedback_store = feedback_store
         if conversation_store is not None and not all(
             callable(getattr(conversation_store, name, None))
             for name in ("load", "append", "clear")
@@ -202,7 +209,10 @@ class NativeCognitiveSystem:
                 "cycle_options cannot override tenant-bound persistence: "
                 + ", ".join(sorted(forbidden))
             )
-        cycle = CognitiveCycle(
+        from core24k.learning.persistent_feedback import SQLiteLearningLedgerStore
+        feedback_store = SQLiteLearningLedgerStore(forecast_database_path)
+        cycle = CognitiveCycle.from_persistent_feedback(
+            feedback_store, context,
             associative_memory=associative_memory,
             forecast_store=forecast_store,
             forecast_context=context,
@@ -221,7 +231,7 @@ class NativeCognitiveSystem:
         system = cls(
             runtime=runtime, model_id=model_id, tokenizer=tokenizer,
             ontology=ontology, cycle=cycle, semantic_store=semantic_store,
-            conversation_store=conversation_store,
+            conversation_store=conversation_store, feedback_store=feedback_store,
         )
         if semantic_store is not None:
             system.restore_semantic_memory(context=context)
@@ -527,7 +537,8 @@ class NativeCognitiveSystem:
             semantic_node_mask=semantic_node_mask,
             semantic_edge_mask=semantic_edge_mask,
             memory_limit=memory_limit,
-            feedback_store=feedback_store,
+            feedback_store=feedback_store or self.feedback_store,
+            learning_context_ref=self._semantic_context_ref(context),
         )
 
     def generate(
@@ -591,10 +602,11 @@ class NativeCognitiveSystem:
         provenance: str | None,
         observed_value: float | None = None,
         error_reason: str = "unspecified",
+        feedback_store: Any | None = None,
     ) -> PlanObservation:
         """Feed an execution result into audited memory and forecast calibration."""
         self._authorize(context)
-        return self.cycle.observe_plan(
+        return self.cycle.observe_plan_execution(
             plan_id,
             outcome_id=outcome_id,
             observed_actions=observed_actions,
@@ -604,7 +616,8 @@ class NativeCognitiveSystem:
             verified=verified,
             provenance=provenance,
             observed_value=observed_value,
-            error_reason=error_reason,
+            feedback_store=feedback_store or self.feedback_store,
+            context=context if (feedback_store or self.feedback_store) is not None else None,
         )
 
     def replan(

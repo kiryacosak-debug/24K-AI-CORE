@@ -91,11 +91,13 @@ class NativeCognitiveAgent:
         if not isinstance(tokenizer,NativeBPETokenizer): raise TypeError('tokenizer must be NativeBPETokenizer')
         if not isinstance(ontology,ActionOntology): raise TypeError('ontology must be ActionOntology')
         self.serving,self.cycle,self.tokenizer,self.ontology=serving,cycle,tokenizer,ontology
-    def reason(self,text:str,*,known_propositions:Sequence[Any],goals:Sequence[Any],actions:Sequence[ActionOperator],plan_id:str,strategy_id:str,created_at:datetime,context:Any=None,visual_inputs:Mapping[str,Tensor]|None=None,images:Tensor|None=None,video_clips:Tensor|None=None,semantic_node_features:Tensor|None=None,semantic_edge_index:Tensor|None=None,semantic_relation_ids:Tensor|None=None,semantic_node_mask:Tensor|None=None,semantic_edge_mask:Tensor|None=None,memory_limit:int=8,feedback_store=None)->CognitiveAgentResult:
+    def reason(self,text:str,*,known_propositions:Sequence[Any],goals:Sequence[Any],actions:Sequence[ActionOperator],plan_id:str,strategy_id:str,created_at:datetime,context:Any=None,visual_inputs:Mapping[str,Tensor]|None=None,images:Tensor|None=None,video_clips:Tensor|None=None,semantic_node_features:Tensor|None=None,semantic_edge_index:Tensor|None=None,semantic_relation_ids:Tensor|None=None,semantic_node_mask:Tensor|None=None,semantic_edge_mask:Tensor|None=None,memory_limit:int=8,feedback_store=None,learning_context_ref:str|None=None)->CognitiveAgentResult:
         if not isinstance(text,str) or not text.strip(): raise ValueError('text must be non-empty')
         if not plan_id or not strategy_id: raise ValueError('plan_id and strategy_id are required')
         if not isinstance(created_at,datetime) or created_at.tzinfo is None: raise ValueError('created_at must be timezone-aware')
         if type(memory_limit)is not int or memory_limit<1: raise ValueError('memory_limit must be positive')
+        if learning_context_ref is not None and (not isinstance(learning_context_ref, str) or not learning_context_ref.strip()): raise ValueError('learning_context_ref must be a non-empty string when supplied')
+        learning_scope = learning_context_ref.strip() if learning_context_ref is not None else plan_id
         snap=self.serving.snapshot(); model=snap.model
         if not isinstance(model,NativeCognitiveCore): raise TypeError('snapshot must contain NativeCognitiveCore')
         if model.num_actions!=self.ontology.size: raise ValueError('model action head size does not match ActionOntology')
@@ -160,7 +162,7 @@ class NativeCognitiveAgent:
             plan=self.cycle.plan(
                 known_propositions=known_propositions, goals=goals,
                 actions=permitted_actions, action_priorities={},
-                context_ref=plan_id,
+                context_ref=learning_scope,
             )
         else:
             action_indices = {
@@ -174,7 +176,7 @@ class NativeCognitiveAgent:
                 goals=goals,
                 actions=permitted_actions,
                 max_plans=3,
-                context_ref=plan_id,
+                context_ref=learning_scope,
                 forecast_id=plan_id,
                 action_priorities=dict(scores),
             )
@@ -183,13 +185,13 @@ class NativeCognitiveAgent:
                 goals=goals,
                 actions=permitted_actions,
                 action_priorities=dict(scores),
-                context_ref=plan_id,
+                context_ref=learning_scope,
             )
         recorded = plan.plan.reached_goal and not decision_deferred
         if recorded:
             self.cycle.record_plan(
                 plan_id, strategy_id, plan, created_at=created_at,
-                context_ref=plan_id, feedback_store=feedback_store,
+                context_ref=learning_scope, feedback_store=feedback_store,
                 context=context if feedback_store is not None else None,
             )
         att=None if out.memory_attention is None else tuple(float(x) for x in out.memory_attention[0].cpu().tolist())
