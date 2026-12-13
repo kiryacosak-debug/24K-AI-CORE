@@ -6,7 +6,7 @@ from .feedback import (
     persist_verified_feedback_examples,
 )
 from .persistent_feedback import SQLiteLearningLedgerStore
-from .forecast_calibration import ActionForecastCalibrator, ForecastDiagnosis, ForecastRecord, SQLiteActionForecastStore, StrategyDrift, StrategySwitchRecommendation, StrategySwitchResult
+from .forecast_calibration import ActionForecastCalibrator, ForecastDiagnosis, ForecastRecord, SQLiteActionForecastStore, StrategyDrift, StrategySwitchRecommendation, StrategySwitchResult, ExplorationDecision
 from .correction import CorrectionExample, CorrectionReplayBuffer
 from .induction import ConceptInductionEngine, InductionObservation, RelationProposal, observations_from_episodes
 from .hypothesis import HypothesisEvaluation, HypothesisEvaluator, HypothesisStatus
@@ -17,5 +17,5 @@ __all__ = [
     "HypothesisEvaluator", "HypothesisStatus", "InductionObservation",
     "LearningLedger", "Prediction", "PredictionOutcome", "RelationProposal",
     "FeedbackTrainingSpec", "SQLiteLearningLedgerStore", "persist_verified_feedback_examples",
-    "SQLiteActionForecastStore", "ForecastRecord", "StrategyDrift", "StrategySwitchRecommendation", "StrategySwitchResult", "StrategyPerformance", "observations_from_episodes",
+    "SQLiteActionForecastStore", "ForecastRecord", "StrategyDrift", "StrategySwitchRecommendation", "StrategySwitchResult", "ExplorationDecision", "StrategyPerformance", "observations_from_episodes",
 ]

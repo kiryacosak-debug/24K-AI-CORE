@@ -59,6 +59,16 @@ class StrategySwitchRecommendation:
     reason: str
 
 @dataclass(frozen=True)
+class ExplorationDecision:
+    selected_action: str
+    current_action: str
+    scores: Mapping[str, float]
+    risk_costs: Mapping[str, float]
+    explored_alternative: bool
+    reason: str
+
+
+@dataclass(frozen=True)
 class StrategySwitchResult:
     switch_id: str
     previous_action: str
@@ -447,6 +457,49 @@ class ActionForecastCalibrator:
         drift_penalty = 0.15 if drift.detected else 0.0
         return min(0.65, forecast_penalty + pairwise_penalty + drift_penalty)
 
+
+
+    def choose_exploration_action(
+        self, current_action: str, *, candidate_values: Mapping[str, float],
+        uncertainty: Mapping[str, float], risk_costs: Mapping[str, float],
+        verified_counts: Mapping[str, int], exploration_weight: float = 0.20,
+        max_risk_cost: float = 0.25, minimum_evidence: int = 2,
+    ) -> ExplorationDecision:
+        """Rank safe alternatives using bounded uncertainty bonuses and verified evidence."""
+        if not isinstance(current_action, str) or not current_action.strip():
+            raise ValueError("current_action must be non-empty")
+        if not isinstance(candidate_values, Mapping) or current_action not in candidate_values or not candidate_values:
+            raise ValueError("candidate_values must include the current action")
+        if set(uncertainty) != set(candidate_values) or set(risk_costs) != set(candidate_values) or set(verified_counts) != set(candidate_values):
+            raise ValueError("candidate statistics must cover identical actions")
+        for name, value in (("exploration_weight", exploration_weight), ("max_risk_cost", max_risk_cost)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or not 0 <= value <= 1:
+                raise ValueError(f"{name} must be finite and in [0, 1]")
+        if isinstance(minimum_evidence, bool) or not isinstance(minimum_evidence, int) or minimum_evidence < 1:
+            raise ValueError("minimum_evidence must be positive")
+        scores: dict[str, float] = {}
+        for action in candidate_values:
+            value, bonus, risk, count = candidate_values[action], uncertainty[action], risk_costs[action], verified_counts[action]
+            if any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(float(x)) for x in (value, bonus, risk)):
+                raise ValueError("candidate statistics must be finite numbers")
+            if not -1 <= value <= 1 or not 0 <= bonus <= 1 or not 0 <= risk <= 1:
+                raise ValueError("value must be [-1,1], uncertainty and risk must be [0,1]")
+            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                raise ValueError("verified counts must be non-negative integers")
+            if risk <= max_risk_cost:
+                scores[action] = float(value) + exploration_weight * float(bonus) / math.sqrt(max(1, count)) - float(risk)
+        if current_action not in scores:
+            raise ValueError("current strategy exceeds the configured exploration risk limit")
+        selected = max(scores, key=lambda action: (scores[action], action))
+        explored = selected != current_action and verified_counts[selected] >= minimum_evidence
+        if selected != current_action and not explored:
+            selected = current_action
+        return ExplorationDecision(
+            selected_action=selected, current_action=current_action, scores=scores,
+            risk_costs={action: float(risk_costs[action]) for action in scores},
+            explored_alternative=explored,
+            reason="bounded_evidence_supported_exploration" if explored else "retain_current_strategy_until_safe_evidence",
+        )
 
     def begin_strategy_switch(
         self, switch_id: str, *, previous_action: str, selected_action: str,

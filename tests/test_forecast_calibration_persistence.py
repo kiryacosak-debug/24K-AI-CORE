@@ -225,3 +225,34 @@ def test_strategy_switch_cannot_be_resolved_from_unverified_feedback(tmp_path):
             provenance="unsigned",
         )
 
+
+def test_exploration_selects_safe_alternative_with_sufficient_evidence():
+    decision = ActionForecastCalibrator().choose_exploration_action(
+        "steady", candidate_values={"steady": 0.55, "alternative": 0.52, "risky": 0.9},
+        uncertainty={"steady": 0.1, "alternative": 0.9, "risky": 0.1},
+        risk_costs={"steady": 0.05, "alternative": 0.05, "risky": 0.8},
+        verified_counts={"steady": 16, "alternative": 2, "risky": 20},
+        exploration_weight=0.3, max_risk_cost=0.2, minimum_evidence=2,
+    )
+    assert decision.selected_action == "alternative"
+    assert decision.explored_alternative is True
+    assert "risky" not in decision.scores
+
+
+def test_exploration_retains_current_action_without_minimum_evidence():
+    decision = ActionForecastCalibrator().choose_exploration_action(
+        "steady", candidate_values={"steady": 0.5, "new": 0.9},
+        uncertainty={"steady": 0.0, "new": 1.0}, risk_costs={"steady": 0.0, "new": 0.0},
+        verified_counts={"steady": 8, "new": 1}, exploration_weight=0.5, minimum_evidence=2,
+    )
+    assert decision.selected_action == "steady"
+    assert decision.explored_alternative is False
+
+
+def test_exploration_rejects_current_strategy_above_risk_limit():
+    with pytest.raises(ValueError, match="current strategy exceeds"):
+        ActionForecastCalibrator().choose_exploration_action(
+            "steady", candidate_values={"steady": 0.5, "safe": 0.4},
+            uncertainty={"steady": 0.0, "safe": 0.1}, risk_costs={"steady": 0.9, "safe": 0.1},
+            verified_counts={"steady": 5, "safe": 5}, max_risk_cost=0.2,
+        )

@@ -727,6 +727,21 @@ class CognitiveCycle:
             self.forecast_calibrator.register(forecast_id, raw_forecasts)
         return routes
 
+
+    def choose_exploration_action(
+        self, current_action: str, *, candidate_values: Mapping[str, float],
+        uncertainty: Mapping[str, float], risk_costs: Mapping[str, float],
+        verified_counts: Mapping[str, int], exploration_weight: float = 0.20,
+        max_risk_cost: float = 0.25, minimum_evidence: int = 2,
+    ):
+        """Use risk-bounded evidence-aware exploration for the next native decision."""
+        return self.forecast_calibrator.choose_exploration_action(
+            current_action, candidate_values=candidate_values, uncertainty=uncertainty,
+            risk_costs=risk_costs, verified_counts=verified_counts,
+            exploration_weight=exploration_weight, max_risk_cost=max_risk_cost,
+            minimum_evidence=minimum_evidence,
+        )
+
     def record_strategy_comparison(
         self, comparison_id: str, *, observed_values: Mapping[str, float],
         verified: bool, provenance: str,
