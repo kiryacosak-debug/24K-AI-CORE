@@ -2,6 +2,7 @@
 
 from .cognitive_core import CognitiveOutput, NativeCognitiveCore
 from .semantic_graph import NativeSemanticGraphEncoder, SemanticGraphOutput
+from .latent_autoencoder import LatentAutoencoderOutput, NativeLatentAutoencoder
 from .text_encoder import NativeTextEncoder, NativeTextOutput
 from .video_encoder import NativeVideoPerception
 from .video_flow_dit import VideoFlowDiT
@@ -9,6 +10,6 @@ from .vision_encoder import NativeVisionEncoder
 
 __all__ = [
     "CognitiveOutput", "NativeCognitiveCore", "NativeSemanticGraphEncoder",
-    "NativeTextEncoder", "NativeTextOutput", "NativeVideoFlowDiT", "NativeVideoPerception", "NativeVisionEncoder",
+    "LatentAutoencoderOutput", "NativeLatentAutoencoder", "NativeTextEncoder", "NativeTextOutput", "NativeVideoFlowDiT", "NativeVideoPerception", "NativeVisionEncoder",
     "SemanticGraphOutput",
 ]
