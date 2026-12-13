@@ -232,12 +232,14 @@ class NativeCognitiveCore(nn.Module):
             raise ValueError("each experience must contain at least one valid token")
         visual_tokens: list[Tensor] = []
         visual_masks: list[Tensor] = []
+        semantic_visual_tokens: list[Tensor] = []
         video_frame_embeddings = None
         if images is not None:
             if images.shape[0] != batch_size:
                 raise ValueError("image batch size must match input_ids")
             image_output = self.vision_encoder(images)
             image_tokens_for_alignment = image_output.tokens
+            semantic_visual_tokens.append(image_output.tokens)
             visual_tokens.append(image_output.tokens)
             visual_masks.append(torch.ones(
                 image_output.tokens.shape[:2], device=input_ids.device, dtype=torch.bool,
@@ -258,6 +260,7 @@ class NativeCognitiveCore(nn.Module):
             for name, tokens in contexts.items():
                 if tokens.shape[0] != batch_size:
                     raise ValueError(f"visual branch {name!r} batch size must match input_ids")
+                semantic_visual_tokens.append(tokens)
                 visual_tokens.append(tokens)
                 mask = masks.get(name)
                 visual_masks.append(mask.to(device=input_ids.device, dtype=torch.bool) if mask is not None
@@ -456,12 +459,13 @@ class NativeCognitiveCore(nn.Module):
             semantic_text_logits = torch.einsum(
                 "bd,bnd->bn", text_shared_embedding, semantic_nodes,
             ) / self.alignment_temperature
-            if image_tokens_for_alignment is not None:
-                image_shared = F.normalize(
-                    self.shared_modal_projection(image_tokens_for_alignment.mean(dim=1)), dim=-1,
+            if semantic_visual_tokens:
+                visual_for_semantics = torch.cat(semantic_visual_tokens, dim=1)
+                visual_shared = F.normalize(
+                    self.shared_modal_projection(visual_for_semantics.mean(dim=1)), dim=-1,
                 )
                 semantic_image_logits = torch.einsum(
-                    "bd,bnd->bn", image_shared, semantic_nodes,
+                    "bd,bnd->bn", visual_shared, semantic_nodes,
                 ) / self.alignment_temperature
             if video_frame_embeddings is not None:
                 video_shared = F.normalize(
