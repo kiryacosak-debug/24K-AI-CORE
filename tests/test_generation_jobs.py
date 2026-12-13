@@ -250,3 +250,28 @@ def test_sqlite_repository_claim_heartbeat_complete_and_tenant_isolation(tmp_pat
 def test_sqlite_repository_rejects_ephemeral_memory_database():
     with pytest.raises(ValueError):
         SQLiteGenerationJobRepository(":memory:")
+
+
+
+def test_expired_running_job_with_cancel_request_becomes_cancelled():
+    svc, repo = service()
+    job = svc.submit(request(), context(), now=1)
+    claimed = repo.claim_next(context(), "worker", 2, 5)
+    repo.cancel(job.job_id, context(), 3)
+    assert repo.claim_next(context(), "reaper", 8, 5) is None
+    final = repo.get(job.job_id, context())
+    assert final.status is JobStatus.CANCELLED
+    assert final.finished_at == 8
+
+
+def test_sqlite_expired_running_job_with_cancel_request_becomes_cancelled(tmp_path):
+    repo = SQLiteGenerationJobRepository(tmp_path / "cancel-expiry.sqlite3")
+    svc = GenerationJobService(repo)
+    job = svc.submit(request(), context(), now=1)
+    claimed = repo.claim_next(context(), "worker", 2, 5)
+    assert claimed is not None
+    repo.cancel(job.job_id, context(), 3)
+    assert repo.claim_next(context(), "reaper", 8, 5) is None
+    final = repo.get(job.job_id, context())
+    assert final.status is JobStatus.CANCELLED
+    assert final.finished_at == 8

@@ -45,7 +45,7 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
     """Durable local queue; safe for multiple processes on one shared filesystem."""
 
     def __init__(self, database_path: str | Path) -> None:
-        self.database_path = str(database_path)
+        self.database_path = str(Path(database_path).expanduser())
         if self.database_path == ":memory:":
             raise ValueError("SQLite job storage requires a durable file path")
         if self.database_path != ":memory:":
@@ -241,12 +241,13 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
             ).fetchall()
             for row in expired_rows:
                 old = _job(row)
-                status = JobStatus.QUEUED if old.attempt_count < old.max_attempts else JobStatus.FAILED
+                status = (JobStatus.CANCELLED if old.cancel_requested else
+                          JobStatus.QUEUED if old.attempt_count < old.max_attempts else JobStatus.FAILED)
                 updated = GenerationJob(
                     **{**old.__dict__, "status": status, "lease_owner": None,
                        "lease_token": None, "lease_expires_at": None,
                        "error_code": "lease_expired", "available_at": now,
-                       "updated_at": now, "finished_at": now if status is JobStatus.FAILED else None}
+                       "updated_at": now, "finished_at": now if status in (JobStatus.FAILED, JobStatus.CANCELLED) else None}
                 )
                 self._save(db, updated)
                 self._event(db, updated, worker_id, "job.lease_expired",

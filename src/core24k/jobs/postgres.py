@@ -166,12 +166,13 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                     )
                     for row in cursor.fetchall():
                         expired = _job(row)
-                        new_status = JobStatus.QUEUED if expired.attempt_count < expired.max_attempts else JobStatus.FAILED
+                        new_status = (JobStatus.CANCELLED if expired.cancel_requested else
+                                      JobStatus.QUEUED if expired.attempt_count < expired.max_attempts else JobStatus.FAILED)
                         cursor.execute(
                             """UPDATE core_generation_jobs SET status = %s, lease_owner = NULL,
                             lease_token = NULL, lease_expires_at = NULL, error_code = 'lease_expired',
                             available_at = %s, updated_at = %s, finished_at = %s WHERE job_id = %s""",
-                            (new_status.value, _dt(now), _dt(now), _dt(now) if new_status is JobStatus.FAILED else None, expired.job_id),
+                            (new_status.value, _dt(now), _dt(now), _dt(now) if new_status in (JobStatus.FAILED, JobStatus.CANCELLED) else None, expired.job_id),
                         )
                         self._event(cursor, expired, context.principal.user_id, "job.lease_expired", JobStatus.RUNNING, new_status, now, "lease_expired")
                     target_clause = " AND job_id = %s AND owner_subject = %s" if job_id is not None else ""

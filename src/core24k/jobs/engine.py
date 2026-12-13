@@ -257,11 +257,12 @@ class InMemoryGenerationJobRepository:
                 if job.tenant_id != context.tenant.tenant_id or (job_id is not None and job.job_id != job_id):
                     continue
                 if job.status is JobStatus.RUNNING and job.lease_expires_at is not None and job.lease_expires_at <= now:
-                    status = JobStatus.QUEUED if job.attempt_count < job.max_attempts else JobStatus.FAILED
+                    status = (JobStatus.CANCELLED if job.cancel_requested else
+                              JobStatus.QUEUED if job.attempt_count < job.max_attempts else JobStatus.FAILED)
                     updated = replace(
                         job, status=status, lease_owner=None, lease_token=None, lease_expires_at=None,
                         error_code="lease_expired", available_at=now, updated_at=now,
-                        finished_at=now if status is JobStatus.FAILED else None,
+                        finished_at=now if status in (JobStatus.FAILED, JobStatus.CANCELLED) else None,
                     )
                     self._jobs[job.job_id] = updated
                     self._event(updated, worker_id, "job.lease_expired", JobStatus.RUNNING, status, now, "lease_expired")
