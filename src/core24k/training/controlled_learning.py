@@ -160,9 +160,10 @@ def _select_incremental_training_examples(
 
 class _SemanticGraphBatches:
     """Attach one verified semantic graph to every batch without detaching embeddings."""
-    def __init__(self, loader, graph):
+    def __init__(self, loader, graph, pad_token_id):
         self.loader = loader
         self.graph = graph
+        self.pad_token_id = pad_token_id
 
     def __iter__(self):
         for batch in self.loader:
@@ -170,6 +171,29 @@ class _SemanticGraphBatches:
             enriched = dict(batch)
             for name, value in self.graph.items():
                 enriched[name] = value.unsqueeze(0).expand(size, *value.shape).contiguous()
+            # Weakly supervise concept grounding only when the native tokenizer
+            # finds the complete concept label in that example's text.
+            token_ids = batch["input_ids"]
+            attention = batch.get("attention_mask")
+            targets = torch.zeros(
+                (size, self.graph["semantic_node_token_ids"].shape[0]),
+                dtype=torch.float32, device=token_ids.device,
+            )
+            for row_index in range(size):
+                valid_length = (
+                    int(attention[row_index].sum().item())
+                    if attention is not None else token_ids.shape[1]
+                )
+                sequence = token_ids[row_index, :valid_length].tolist()
+                for node_index, label_tokens in enumerate(self.graph["semantic_node_token_ids"]):
+                    pattern = label_tokens[label_tokens.ne(self.pad_token_id)].tolist()
+                    if not pattern:
+                        continue
+                    width = len(pattern)
+                    if any(sequence[start:start + width] == pattern
+                           for start in range(max(0, len(sequence) - width + 1))):
+                        targets[row_index, node_index] = 1.0
+            enriched["semantic_alignment_targets"] = targets
             yield enriched
 
     def __len__(self):
@@ -337,9 +361,9 @@ def learn_and_promote(
             active_model.semantic_graph_encoder.num_relations,
         )
         if semantic_graph is not None:
-            train_loader = _SemanticGraphBatches(train_loader, semantic_graph)
-            validation_loader = _SemanticGraphBatches(validation_loader, semantic_graph)
-            test_loader = _SemanticGraphBatches(test_loader, semantic_graph)
+            train_loader = _SemanticGraphBatches(train_loader, semantic_graph, tokenizer.PAD_ID)
+            validation_loader = _SemanticGraphBatches(validation_loader, semantic_graph, tokenizer.PAD_ID)
+            test_loader = _SemanticGraphBatches(test_loader, semantic_graph, tokenizer.PAD_ID)
 
     history: list[dict[str, float]] = []
     per_example_difficulty: dict[str, float] = {}

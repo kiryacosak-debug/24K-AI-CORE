@@ -95,6 +95,7 @@ def train_cognitive_epoch(model: NativeCognitiveCore, batches: Iterable[Mapping[
               "semantic_relation_loss": 0.0,
               "semantic_event_transition_loss": 0.0,
               "semantic_memory_retrieval_loss": 0.0,
+              "semantic_grounding_loss": 0.0,
               "action_outcome_prediction_loss": 0.0,
               "action_outcome_value_loss": 0.0,
               "action_outcome_policy_loss": 0.0,
