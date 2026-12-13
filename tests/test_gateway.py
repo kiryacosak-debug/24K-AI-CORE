@@ -56,3 +56,20 @@ def test_core_dashboard_is_served_without_exposing_credentials():
     assert "24K AI CORE" in response.text
     assert "Control plane" in response.text
     assert "localStorage" not in response.text
+
+
+
+def test_gateway_uses_durable_sqlite_storage_when_service_is_not_injected(tmp_path):
+    from core24k.gateway.app import create_app
+
+    class Verifier:
+        def verify(self, token):
+            raise AssertionError("request authentication is not invoked during app construction")
+
+    database = tmp_path / "gateway.sqlite3"
+    app = create_app(
+        verifier=Verifier(), expected_issuer="issuer", expected_audience="audience",
+        database_path=database,
+    )
+    assert app.title == "24K AI CORE"
+    assert database.exists()

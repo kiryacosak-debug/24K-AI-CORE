@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from core24k.auth.session import (
     AuthenticationError, IdentityVerifier, PrincipalContext, authenticate_bearer_token,
 )
+from core24k.jobs.sqlite import SQLiteGenerationJobRepository
 from core24k.jobs.engine import (
     GenerationJobService, IdempotencyConflict, JobConflict, JobNotFound,
     JobOperation, JobRequest, JobStatus,
@@ -49,14 +50,17 @@ def _public_job(job: object) -> dict[str, object]:
 def create_app(
     *,
     verifier: IdentityVerifier,
-    jobs: GenerationJobService,
+    jobs: GenerationJobService | None = None,
     expected_issuer: str,
     expected_audience: str,
+    database_path: str | Path = "data/24k-core.sqlite3",
     clock: Callable[[], float] = time.time,
 ) -> FastAPI:
     """Create an app with dependencies supplied by the deployment, never from clients."""
     if not expected_issuer.strip() or not expected_audience.strip():
         raise ValueError("issuer and audience configuration are required")
+    if jobs is None:
+        jobs = GenerationJobService(SQLiteGenerationJobRepository(database_path))
     app = FastAPI(title="24K AI CORE", version="0.2.0")
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
