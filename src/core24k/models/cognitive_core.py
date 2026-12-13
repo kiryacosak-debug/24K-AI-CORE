@@ -340,10 +340,12 @@ class NativeCognitiveCore(nn.Module):
                                             dtype=torch.bool), diagonal=1)
         hidden = self.final_norm(self.layers(hidden, mask=causal_mask,
                                              src_key_padding_mask=~combined_valid))
+        workspace_state = self.cognitive_workspace(hidden, combined_valid)
         text_hidden = hidden[:, prefix_length:, :]
         positions = torch.arange(text_length, device=input_ids.device)[None, :]
         last_valid = positions.expand(batch_size, -1).masked_fill(~valid, -1).max(dim=1).values
         pooled = text_hidden[torch.arange(batch_size, device=input_ids.device), last_valid]
+        pooled = pooled + workspace_state
         return self.associative_memory.encode_experience(pooled)
 
     def forward(

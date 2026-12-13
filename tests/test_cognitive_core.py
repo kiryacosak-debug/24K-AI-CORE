@@ -86,10 +86,15 @@ def test_persistent_memory_prefix_conditions_causal_language_predictions():
 
 def test_memory_experience_encoder_does_not_require_retrieval_inputs():
     model = make_model().eval()
+    tokens = torch.tensor([[1, 4, 8, 2]])
     with torch.no_grad():
-        keys, values = model.encode_memory_experience(torch.tensor([[1, 4, 8, 2]]))
+        keys, values = model.encode_memory_experience(tokens)
+        model.cognitive_workspace.seed.add_(0.1)
+        changed_keys, changed_values = model.encode_memory_experience(tokens)
     assert keys.shape == (1, 32)
     assert values.shape == (1, 32)
+    assert not torch.allclose(keys, changed_keys)
+    assert not torch.allclose(values, changed_values)
 
 
 def test_memory_prefix_rejects_mask_without_memory():
