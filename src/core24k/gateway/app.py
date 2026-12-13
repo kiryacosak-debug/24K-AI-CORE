@@ -5,6 +5,8 @@ import time
 from typing import Callable
 
 from pathlib import Path
+from contextlib import asynccontextmanager
+from threading import Thread
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
@@ -61,6 +63,7 @@ def create_app(
     profiles: ProfileRepository | None = None,
     assets: PrivateAssetService | None = None,
     clock: Callable[[], float] = time.time,
+    native_worker: object | None = None,
 ) -> FastAPI:
     """Create an app with dependencies supplied by the deployment, never from clients."""
     if not expected_issuer.strip() or not expected_audience.strip():
@@ -71,7 +74,32 @@ def create_app(
         profiles, assets = build_sqlite_private_asset_service(database_path)
     if assets is not None and profiles is None:
         raise ValueError("profile repository is required when private asset uploads are enabled")
-    app = FastAPI(title="24K AI CORE", version="0.3.0")
+    worker_thread: Thread | None = None
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        nonlocal worker_thread
+        if native_worker is not None:
+            run = getattr(native_worker, "run_forever", None)
+            stop = getattr(native_worker, "stop", None)
+            if not callable(run) or not callable(stop):
+                raise TypeError("native_worker must expose run_forever() and stop()")
+            worker_thread = Thread(
+                target=run, name="24k-native-worker", daemon=True
+            )
+            worker_thread.start()
+        try:
+            yield
+        finally:
+            if native_worker is not None:
+                native_worker.stop()
+            if worker_thread is not None:
+                worker_thread.join(timeout=30)
+                if worker_thread.is_alive():
+                    raise RuntimeError("native worker did not stop within 30 seconds")
+
+    app = FastAPI(title="24K AI CORE", version="0.3.0", lifespan=lifespan)
+    app.state.native_worker_enabled = native_worker is not None
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def studio() -> HTMLResponse:
