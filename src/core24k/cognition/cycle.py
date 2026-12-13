@@ -585,7 +585,11 @@ class CognitiveCycle:
                 raise ValueError("native forecast utility must be in [-1, 1]")
             raw_forecasts[action_id] = (utility, confidence)
             corrected_utility, corrected_confidence = self.forecast_calibrator.correct(action_id, utility, confidence)
-            forecast_costs[action_id] = ((1.0 - corrected_utility) / 2.0 + (1.0 - corrected_confidence) * 0.25)
+            forecast_costs[action_id] = (
+                (1.0 - corrected_utility) / 2.0
+                + (1.0 - corrected_confidence) * 0.25
+                + self.forecast_calibrator.strategy_cost(action_id)
+            )
         if forecast_id is not None:
             self.forecast_calibrator.register(forecast_id, raw_forecasts)
         return self.compare_plans(

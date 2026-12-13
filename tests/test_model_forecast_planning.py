@@ -68,3 +68,39 @@ def test_native_forecast_planning_rejects_incomplete_action_mapping():
             model_output=output, action_indices={}, known_propositions=(),
             goals=(), actions=(action,),
         )
+
+
+def test_verified_failure_cause_changes_future_native_route_choice():
+    cycle = CognitiveCycle()
+    ready = Proposition("task", "state", "ready")
+    done = Proposition("task", "state", "done")
+    cycle.beliefs.add(
+        Evidence("ready-proof", ready, "verified-input", 0.96, NOW, True, "signed")
+    )
+    for index in range(4):
+        forecast_id = f"climb-failure-{index}"
+        cycle.forecast_calibrator.register(forecast_id, {
+            "climb": (0.8, 0.9), "walk": (0.8, 0.9),
+        })
+        cycle.record_forecast_feedback(
+            forecast_id, observed_actions=("climb",), observed_value=0.1,
+            verified=True, provenance=f"signed-risk-{index}",
+            error_reason="risk_underestimated",
+        )
+    actions = (
+        ActionOperator("climb", frozenset({proposition_fact(ready)}),
+                       frozenset({proposition_fact(done)}), cost=1),
+        ActionOperator("walk", frozenset({proposition_fact(ready)}),
+                       frozenset({proposition_fact(done)}), cost=1),
+    )
+    output = SimpleNamespace(
+        predicted_action_utilities=torch.tensor([[0.8, 0.8]]),
+        predicted_action_confidences=torch.tensor([[0.9, 0.9]]),
+    )
+    routes = cycle.compare_plans_with_model_forecasts(
+        model_output=output, action_indices={"climb": 0, "walk": 1},
+        known_propositions=(ready, done), goals=(done,), actions=actions,
+        max_plans=2,
+    )
+    assert routes[0].plan.actions == ("walk",)
+    assert routes[1].plan.actions == ("climb",)

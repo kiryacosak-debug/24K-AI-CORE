@@ -78,3 +78,18 @@ def test_unknown_error_reason_is_rejected_without_consuming_forecast():
             verified=True, provenance="signed", error_reason="guess",
         )
     assert calibrator.has_pending("bad-reason")
+
+
+def test_verified_failure_reasons_create_bounded_action_strategy_cost():
+    calibrator = ActionForecastCalibrator()
+    assert calibrator.strategy_cost("climb") == 0.0
+    for index in range(4):
+        forecast_id = f"risk-cost-{index}"
+        calibrator.register(forecast_id, {"climb": (0.8, 0.9)})
+        calibrator.observe(
+            forecast_id, observed_actions=("climb",), observed_value=0.1,
+            verified=True, provenance=f"signed-{index}",
+            error_reason="risk_underestimated",
+        )
+    penalty = calibrator.strategy_cost("climb")
+    assert 0.0 < penalty <= 0.35

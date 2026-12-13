@@ -217,6 +217,24 @@ class ActionForecastCalibrator:
         calibrated_confidence = confidence * (1.0 - shrinkage * mae / 2.0) * (1.0 - reason_penalty)
         return max(-1.0, min(1.0, utility - shrinkage * bias)), max(0.0, min(1.0, calibrated_confidence))
 
+    def strategy_cost(self, action_id: str) -> float:
+        """Return a bounded action-specific planning penalty from verified failure causes."""
+        history = [item for item in self._records if item.action_id == action_id]
+        if len(history) < 2:
+            return 0.0
+        penalties = {
+            "risk_underestimated": 0.30,
+            "unmodeled_transition": 0.24,
+            "state_mismatch": 0.20,
+            "resource_cost": 0.16,
+            "observation_incomplete": 0.12,
+            "outcome_bias": 0.08,
+        }
+        count = len(history)
+        shrinkage = count / (count + 3.0)
+        empirical_penalty = sum(penalties.get(item.error_reason, 0.0) for item in history) / count
+        return min(0.35, max(0.0, shrinkage * empirical_penalty))
+
     def diagnose(self, action_id: str, *, minimum_samples: int = 3) -> ForecastDiagnosis | None:
         """Explain the dominant forecast error and quantify a conservative correction."""
         if not isinstance(action_id, str) or not action_id.strip():
@@ -241,7 +259,7 @@ class ActionForecastCalibrator:
             calibration = "overestimated_and_overconfident"
         elif bias > 0.05:
             calibration = "utility_overestimated"
-        elif bias < -0.05 and confidence_gap < -0.05:
+        elif bias < -0.05 and confidence_gap <= -0.05:
             calibration = "underestimated_and_underconfident"
         elif bias < -0.05:
             calibration = "utility_underestimated"
