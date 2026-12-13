@@ -43,6 +43,20 @@ class UnifiedMemoryHit:
     links: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class EpisodeOutcomePrediction:
+    """Frequency-based forecast grounded only in verified scoped episodes."""
+
+    context_ref: str
+    subject: str
+    event_type: str
+    predicted_outcome: str | None
+    probabilities: tuple[tuple[str, float], ...]
+    support_count: int
+    confidence: float
+    evidence_event_ids: tuple[str, ...]
+
+
 class CognitiveMemory:
     """Coordinate memory stores without silently inferring or promoting knowledge."""
 
@@ -98,6 +112,50 @@ class CognitiveMemory:
             verified_event_ids=verified_ids,
         )
         return ConceptInductionEngine(min_support=min_support).induce(observations)
+
+    def predict_episode_outcome(
+        self, *, context_ref: str, subject: str, event_type: str,
+        min_support: int = 3,
+    ) -> EpisodeOutcomePrediction:
+        """Forecast a future episode from repeated verified outcomes.
+
+        Uses only verified episodes in the exact context and matching subject
+        and event type. It reports empirical probabilities, never promotes a
+        forecast to a fact; newly verified counterexamples automatically
+        change the next prediction.
+        """
+        from collections import Counter
+
+        for name, value in (("context_ref", context_ref), ("subject", subject),
+                            ("event_type", event_type)):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be non-empty")
+        if isinstance(min_support, bool) or not isinstance(min_support, int) or min_support < 1:
+            raise ValueError("min_support must be a positive integer")
+        scoped_ids = set(self.verified_episode_ids(context_ref=context_ref))
+        rows = tuple(
+            item for item in self.episodic.all()
+            if item.event_id in scoped_ids
+            and item.subject.casefold() == subject.strip().casefold()
+            and item.event_type.casefold() == event_type.strip().casefold()
+        )
+        counts = Counter(item.outcome for item in rows)
+        total = sum(counts.values())
+        ranked = tuple(sorted(
+            ((outcome, count / total) for outcome, count in counts.items()),
+            key=lambda item: (-item[1], item[0]),
+        )) if total else ()
+        ready = total >= min_support
+        return EpisodeOutcomePrediction(
+            context_ref=context_ref.strip(),
+            subject=subject.strip(),
+            event_type=event_type.strip(),
+            predicted_outcome=ranked[0][0] if ready and ranked else None,
+            probabilities=ranked,
+            support_count=total,
+            confidence=ranked[0][1] if ready and ranked else 0.0,
+            evidence_event_ids=tuple(sorted(item.event_id for item in rows)),
+        )
 
     def add_concept(self, concept: Concept) -> None:
         self.semantic.add_concept(concept)

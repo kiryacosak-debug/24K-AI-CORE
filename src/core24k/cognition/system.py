@@ -249,6 +249,19 @@ class NativeCognitiveSystem:
             context_ref=self._semantic_context_ref(context),
         )
 
+    def predict_from_verified_experience(
+        self, *, context: PrincipalContext, subject: str, event_type: str,
+        min_support: int = 3,
+    ) -> Any:
+        """Expose memory-grounded outcome prediction under tenant authorization."""
+        self._authorize(context)
+        return self.cycle.memory.predict_episode_outcome(
+            context_ref=self._semantic_context_ref(context),
+            subject=subject,
+            event_type=event_type,
+            min_support=min_support,
+        )
+
     def retrieve_unified_memory(
         self, query: str, *, context: PrincipalContext, limit: int = 8,
     ) -> tuple[Any, ...]:
