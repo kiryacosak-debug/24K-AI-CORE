@@ -233,3 +233,23 @@ def test_gateway_lifecycle_starts_and_stops_injected_native_worker():
         assert client.get("/health").status_code == 200
         assert worker.started.wait(timeout=2)
     assert worker.stopped.is_set()
+
+
+def test_gateway_health_reports_worker_that_exits_unexpectedly():
+    class ExitedWorker:
+        def run_forever(self):
+            return None
+
+        def stop(self):
+            return None
+
+    app = create_app(
+        verifier=MultiAccountVerifier(),
+        expected_issuer="issuer",
+        expected_audience="audience",
+        native_worker=ExitedWorker(),
+    )
+    with TestClient(app) as client:
+        response = client.get("/health")
+        assert response.status_code == 503
+        assert response.json()["detail"]["native_worker"] == "not_running"
