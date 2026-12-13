@@ -316,6 +316,7 @@ class NativeCognitiveCore(nn.Module):
             raise ValueError("each sequence must contain at least one valid token")
         visual_tokens: list[Tensor] = []
         visual_masks: list[Tensor] = []
+        semantic_visual_tokens: list[Tensor] = []
         video_frame_embeddings = None
         predicted_video_next_states = None
         image_tokens_for_alignment = None
@@ -323,6 +324,8 @@ class NativeCognitiveCore(nn.Module):
             if images.shape[0] != batch_size:
                 raise ValueError("image batch size must match input_ids")
             image_output = self.vision_encoder(images)
+            image_tokens_for_alignment = image_output.tokens
+            semantic_visual_tokens.append(image_output.tokens)
             visual_tokens.append(image_output.tokens)
             visual_masks.append(torch.ones(
                 image_output.tokens.shape[:2], device=input_ids.device, dtype=torch.bool,
@@ -344,6 +347,7 @@ class NativeCognitiveCore(nn.Module):
             for name, tokens in contexts.items():
                 if tokens.shape[0] != batch_size:
                     raise ValueError(f"visual branch {name!r} batch size must match input_ids")
+                semantic_visual_tokens.append(tokens)
                 visual_tokens.append(tokens)
                 mask = masks.get(name)
                 visual_masks.append(
