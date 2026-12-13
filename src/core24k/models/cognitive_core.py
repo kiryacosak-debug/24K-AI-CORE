@@ -237,15 +237,6 @@ class NativeCognitiveCore(nn.Module):
         if input_ids.dtype not in (torch.int32, torch.int64):
             raise ValueError("input_ids must use an integer token dtype")
         batch_size, text_length = input_ids.shape
-        if strategy_features is not None:
-            if strategy_features.shape != (batch_size, self.num_actions, 3):
-                raise ValueError("strategy_features must have shape [batch, num_actions, 3]")
-            if strategy_features.device != input_ids.device:
-                raise ValueError("strategy_features must be on the same device as input_ids")
-            if not bool(torch.isfinite(strategy_features).all()):
-                raise ValueError("strategy_features must be finite")
-            if bool(((strategy_features < 0.0) | (strategy_features > 1.0)).any()):
-                raise ValueError("strategy_features values must be in [0, 1]")
         valid = torch.ones_like(input_ids, dtype=torch.bool) if attention_mask is None else attention_mask.to(
             device=input_ids.device, dtype=torch.bool
         )
@@ -331,6 +322,15 @@ class NativeCognitiveCore(nn.Module):
         if input_ids.dtype not in (torch.int32, torch.int64):
             raise ValueError("input_ids must use an integer token dtype")
         batch_size, text_length = input_ids.shape
+        if strategy_features is not None:
+            if strategy_features.shape != (batch_size, self.num_actions, 3):
+                raise ValueError("strategy_features must have shape [batch, num_actions, 3]")
+            if strategy_features.device != input_ids.device:
+                raise ValueError("strategy_features must be on the same device as input_ids")
+            if not bool(torch.isfinite(strategy_features).all()):
+                raise ValueError("strategy_features must be finite")
+            if bool(((strategy_features < 0.0) | (strategy_features > 1.0)).any()):
+                raise ValueError("strategy_features values must be in [0, 1]")
         valid = torch.ones_like(input_ids, dtype=torch.bool) if attention_mask is None else attention_mask.to(
             device=input_ids.device, dtype=torch.bool
         )
