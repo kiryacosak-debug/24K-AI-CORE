@@ -1,4 +1,5 @@
 from io import BytesIO
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -31,6 +32,7 @@ def configured_client():
         expected_audience="audience",
         profiles=profiles,
         assets=assets,
+        database_path=f"data/test-private-assets-{uuid4().hex}.sqlite3",
         clock=lambda: 1_800_000_000,
     )
     return TestClient(app)
@@ -88,7 +90,7 @@ def test_private_reference_is_not_visible_to_another_account():
     assert other.status_code == 404
 
 
-def test_private_asset_routes_fail_closed_when_storage_is_not_configured():
+def test_private_profile_storage_is_enabled_by_default():
     from core24k.gateway.app import create_app
     app = create_app(
         verifier=MultiAccountVerifier(),
@@ -99,7 +101,8 @@ def test_private_asset_routes_fail_closed_when_storage_is_not_configured():
     response = TestClient(app).get(
         "/v1/profiles", headers={"Authorization": "Bearer valid"}
     )
-    assert response.status_code == 503
+    assert response.status_code == 200
+    assert response.json() == {"items": []}
 
 
 def test_sqlite_profiles_and_reference_assets_survive_app_recreation(tmp_path):
