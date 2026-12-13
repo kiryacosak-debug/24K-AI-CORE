@@ -1,6 +1,9 @@
 from core24k.auth.session import PrincipalContext, TenantScope
 from core24k.profiles.access import ProfilePrincipal
 from core24k.memory.cognitive import CognitiveMemory
+from datetime import datetime, timezone
+
+from core24k.cognition.beliefs import Evidence, Proposition
 from core24k.memory.semantic import Concept, SemanticRelation
 from core24k.memory.semantic_persistence import SQLiteSemanticMemoryStore
 
@@ -19,6 +22,10 @@ def test_semantic_graph_and_verified_episode_scope_survive_restart(tmp_path):
     memory = CognitiveMemory()
     memory.add_concept(Concept("core", "24K Core", "system"))
     memory.add_concept(Concept("memory", "Memory", "module"))
+    memory.add_evidence(Evidence(
+        "evidence-1", Proposition("24K Core", "contains", "Memory"),
+        "verified-source", 0.9, datetime.now(timezone.utc),
+    ))
     memory.add_relation(SemanticRelation(
         "assertion-1", "core", "contains", "memory", "verified-source",
         "evidence-1", True, "tenant-a:model-a",
