@@ -198,7 +198,8 @@ class CognitiveCycle:
                           replay_action_priority: Any = None,
                           replay_example_priority: Any = None,
                           visual_records: Any = None, visual_input_dims: Any = None,
-                          video_records: Any = None, tokenizer: Any = None):
+                          video_records: Any = None, tokenizer: Any = None,
+                          semantic_memory: Any = None, semantic_context_ref: str | None = None):
         from core24k.training.controlled_learning import (
             ControlledLearningConfig, learn_and_promote,
         )
@@ -215,6 +216,7 @@ class CognitiveCycle:
             replay_example_priority=replay_example_priority,
             visual_records=visual_records, visual_input_dims=visual_input_dims,
             video_records=video_records, tokenizer=tokenizer,
+            semantic_memory=semantic_memory, semantic_context_ref=semantic_context_ref,
         )
 
     def ingest_verified_training_feedback(self, corpus: Any, *, prediction_id: str, example: Any):

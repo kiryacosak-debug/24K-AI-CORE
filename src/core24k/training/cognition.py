@@ -144,13 +144,27 @@ def cognitive_training_loss(model: NativeCognitiveCore, batch: Mapping[str, Tens
         raise ValueError("loss weights must be non-negative")
     input_ids = batch["input_ids"]
     attention_mask = batch.get("attention_mask")
+    semantic_node_features = batch.get("semantic_node_features")
+    semantic_node_token_ids = batch.get("semantic_node_token_ids")
+    if semantic_node_token_ids is not None:
+        token_ids = semantic_node_token_ids.to(device=input_ids.device, dtype=torch.long)
+        if token_ids.ndim != 3 or token_ids.shape[0] != input_ids.shape[0]:
+            raise ValueError("semantic_node_token_ids must have shape [batch, nodes, tokens]")
+        if bool(((token_ids < 0) | (token_ids >= model.vocab_size)).any()):
+            raise ValueError("semantic node token IDs must be inside the native vocabulary")
+        token_mask = token_ids.ne(model.pad_token_id)
+        embedded = model.token_embedding(token_ids)
+        semantic_node_features = (
+            embedded * token_mask.unsqueeze(-1).to(embedded.dtype)
+        ).sum(dim=2) / token_mask.sum(dim=2, keepdim=True).clamp_min(1).to(embedded.dtype)
+        semantic_node_features = semantic_node_features * token_mask.any(dim=2).unsqueeze(-1).to(embedded.dtype)
     output = model(
         input_ids, attention_mask=attention_mask, visual_inputs=_visual_inputs(batch),
         images=batch.get("visual_image"),
         video_clips=batch.get("video_clip"),
         memory_keys=batch.get("memory_keys"), memory_values=batch.get("memory_values"),
         memory_mask=batch.get("memory_mask"),
-        semantic_node_features=batch.get("semantic_node_features"),
+        semantic_node_features=semantic_node_features,
         semantic_edge_index=batch.get("semantic_edge_index"),
         semantic_relation_ids=batch.get("semantic_relation_ids"),
         semantic_node_mask=batch.get("semantic_node_mask"),

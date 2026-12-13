@@ -587,6 +587,8 @@ class NativeCognitiveSystem:
             visual_input_dims=visual_input_dims,
             video_records=video_records,
             tokenizer=self.tokenizer,
+            semantic_memory=self.cycle.memory,
+            semantic_context_ref=self._semantic_context_ref(context),
         )
         if not isinstance(training, ControlledLearningResult):
             raise TypeError("native learning pipeline returned an invalid result")

@@ -157,6 +157,76 @@ def _select_incremental_training_examples(
     return new_examples + replay, len(replay)
 
 
+
+class _SemanticGraphBatches:
+    """Attach one verified semantic graph to every batch without detaching embeddings."""
+    def __init__(self, loader, graph):
+        self.loader = loader
+        self.graph = graph
+
+    def __iter__(self):
+        for batch in self.loader:
+            size = batch["input_ids"].shape[0]
+            enriched = dict(batch)
+            for name, value in self.graph.items():
+                enriched[name] = value.unsqueeze(0).expand(size, *value.shape).contiguous()
+            yield enriched
+
+    def __len__(self):
+        return len(self.loader)
+
+
+def _build_verified_semantic_graph(memory, context_ref, tokenizer, relation_capacity):
+    if memory is None:
+        return None
+    if not isinstance(context_ref, str) or not context_ref.strip():
+        raise ValueError("semantic graph training requires an explicit context_ref")
+    concepts = tuple(memory.semantic.concepts())
+    if not concepts:
+        return None
+    relations = memory.semantic.relations(context_ref=context_ref)
+    concept_index = {item.concept_id: index for index, item in enumerate(concepts)}
+    accepted = []
+    for relation in relations:
+        if not relation.polarity or relation.evidence_id is None:
+            continue
+        assessment = memory.assess_relation_evidence(relation)
+        if assessment is None or getattr(assessment.status, "value", None) != "supported":
+            continue
+        subject = memory.semantic.concept(relation.subject_id)
+        object_ = memory.semantic.concept(relation.object_id)
+        proposition = assessment.proposition
+        if (subject is None or object_ is None
+                or proposition.subject != subject.label
+                or proposition.attribute != relation.predicate
+                or proposition.value != object_.label):
+            continue
+        accepted.append(relation)
+    if not accepted:
+        return None
+    predicates = sorted({item.predicate for item in accepted})
+    if len(predicates) > relation_capacity:
+        raise ValueError("verified semantic predicates exceed the model relation vocabulary")
+    predicate_ids = {name: index for index, name in enumerate(predicates)}
+    node_tokens = [tokenizer.encode(item.label)[:64] for item in concepts]
+    max_tokens = max(1, max(map(len, node_tokens)))
+    padded = torch.full((len(concepts), max_tokens), tokenizer.PAD_ID, dtype=torch.long)
+    for index, tokens in enumerate(node_tokens):
+        if tokens:
+            padded[index, :len(tokens)] = torch.tensor(tokens, dtype=torch.long)
+    edges = torch.tensor([
+        [concept_index[item.subject_id], concept_index[item.object_id]]
+        for item in accepted
+    ], dtype=torch.long)
+    relation_ids = torch.tensor([predicate_ids[item.predicate] for item in accepted], dtype=torch.long)
+    return {
+        "semantic_node_token_ids": padded,
+        "semantic_edge_index": edges,
+        "semantic_relation_ids": relation_ids,
+        "semantic_node_mask": torch.ones(len(concepts), dtype=torch.bool),
+        "semantic_edge_mask": torch.ones(len(accepted), dtype=torch.bool),
+    }
+
 def learn_and_promote(
     active_model: NativeCognitiveCore,
     corpus: CognitiveExperienceCorpus,
@@ -172,6 +242,8 @@ def learn_and_promote(
     visual_input_dims: Mapping[str, int] | None = None,
     video_records: Sequence[VideoFeatureRecord] | None = None,
     tokenizer: NativeBPETokenizer | None = None,
+    semantic_memory: Any | None = None,
+    semantic_context_ref: str | None = None,
 ) -> ControlledLearningResult:
     """Train a private candidate with optional incremental replay, then gate it."""
     if not isinstance(corpus, CognitiveExperienceCorpus):
@@ -256,6 +328,19 @@ def learn_and_promote(
         test_loader = multimodal_loader(
             splits["test"], seed=config.loader_seed, shuffle=False,
         )
+    semantic_graph = None
+    if semantic_memory is not None:
+        if tokenizer is None:
+            raise ValueError("semantic memory training requires the native tokenizer")
+        semantic_graph = _build_verified_semantic_graph(
+            semantic_memory, semantic_context_ref, tokenizer,
+            active_model.semantic_graph_encoder.num_relations,
+        )
+        if semantic_graph is not None:
+            train_loader = _SemanticGraphBatches(train_loader, semantic_graph)
+            validation_loader = _SemanticGraphBatches(validation_loader, semantic_graph)
+            test_loader = _SemanticGraphBatches(test_loader, semantic_graph)
+
     history: list[dict[str, float]] = []
     per_example_difficulty: dict[str, float] = {}
     per_example_error_components: dict[str, dict[str, float]] = {}
