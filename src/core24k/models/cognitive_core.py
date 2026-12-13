@@ -185,6 +185,11 @@ class NativeCognitiveCore(nn.Module):
         )
         # Predict a distinct next latent state for every candidate action.
         self.action_embeddings = nn.Embedding(num_actions, width)
+        # Predict the next video latent conditioned on the action actually taken.
+        self.video_action_transition_head = nn.Sequential(
+            nn.Linear(width * 2, width * 2), nn.GELU(),
+            nn.Linear(width * 2, width), nn.LayerNorm(width),
+        )
         self.action_outcome_predictor = nn.Sequential(
             nn.Linear(width * 2, width * 2), nn.GELU(),
             nn.Linear(width * 2, width), nn.LayerNorm(width),
