@@ -232,3 +232,24 @@ def test_training_candidate_isolated_from_active_model_when_promotion_is_rejecte
     assert captured["candidate"] is not active
     assert state_dict_sha256(active) == before
     assert system.status().active_version == "1.0.0"
+
+
+def test_postgres_factory_wires_durable_memory_and_tenant_bound_forecast_store(tmp_path):
+    from core24k.memory.persistent import PersistentAssociativeMemory
+    from core24k.memory.postgres import PostgresNeuralMemoryRepository
+
+    system = NativeCognitiveSystem.with_postgres_memory(
+        runtime=make_system().runtime,
+        model_id="brain",
+        tokenizer=NativeBPETokenizer(),
+        ontology=ActionOntology("actions-v1", ("wait", "continue")),
+        context=ctx(),
+        connection_factory=lambda: None,
+        forecast_database_path=str(tmp_path / "forecasts.sqlite3"),
+    )
+    assert isinstance(system.cycle.associative_memory, PersistentAssociativeMemory)
+    assert isinstance(system.cycle.associative_memory.repository, PostgresNeuralMemoryRepository)
+    assert system.cycle.associative_memory.width == 8
+    assert system.cycle.forecast_calibrator.store.database_path.endswith("forecasts.sqlite3")
+    assert system.cycle.forecast_calibrator.context.tenant.tenant_id == "tenant-x"
+    assert system.status().durable_associative_memory

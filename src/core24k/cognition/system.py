@@ -109,6 +109,58 @@ class NativeCognitiveSystem:
         self.tokenizer = tokenizer
         self.ontology = ontology
 
+    @classmethod
+    def with_postgres_memory(
+        cls,
+        *,
+        runtime: CognitiveModelRuntime,
+        model_id: str,
+        tokenizer: NativeBPETokenizer,
+        ontology: ActionOntology,
+        context: PrincipalContext,
+        connection_factory: Any,
+        forecast_database_path: str,
+        cycle_options: Mapping[str, Any] | None = None,
+    ) -> "NativeCognitiveSystem":
+        """Build the integrated system with durable tenant-scoped memory + calibration.
+
+        PostgreSQL stores neural episodic vectors; SQLite stores the durable
+        forecast calibration snapshot. Both are bound to the same authenticated
+        tenant context before the cycle is exposed to reasoning.
+        """
+        if not isinstance(runtime, CognitiveModelRuntime):
+            raise TypeError("runtime must be a CognitiveModelRuntime")
+        require_same_tenant(runtime.context.tenant.tenant_id, context)
+        active = runtime.resolve_active(model_id)
+        from core24k.memory.persistent import PersistentAssociativeMemory
+        from core24k.memory.postgres import PostgresNeuralMemoryRepository
+        from core24k.learning.forecast_calibration import SQLiteActionForecastStore
+
+        repository = PostgresNeuralMemoryRepository(
+            connection_factory, width=active.model.width,
+        )
+        associative_memory = PersistentAssociativeMemory(
+            repository, width=active.model.width,
+        )
+        forecast_store = SQLiteActionForecastStore(forecast_database_path)
+        options = dict(cycle_options or {})
+        forbidden = {"associative_memory", "forecast_store", "forecast_context"} & set(options)
+        if forbidden:
+            raise ValueError(
+                "cycle_options cannot override tenant-bound persistence: "
+                + ", ".join(sorted(forbidden))
+            )
+        cycle = CognitiveCycle(
+            associative_memory=associative_memory,
+            forecast_store=forecast_store,
+            forecast_context=context,
+            **options,
+        )
+        return cls(
+            runtime=runtime, model_id=model_id, tokenizer=tokenizer,
+            ontology=ontology, cycle=cycle,
+        )
+
     def _authorize(self, context: PrincipalContext) -> None:
         if not isinstance(context, PrincipalContext):
             raise TypeError("authenticated PrincipalContext is required")
