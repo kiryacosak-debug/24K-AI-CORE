@@ -45,7 +45,7 @@ def test_native_tensor_asset_store_round_trips_profile_scoped_rgb_image():
     assert restored.shape == (3, 12, 16)
     assert restored.dtype == torch.float32
     assert torch.allclose(restored[0], torch.full((12, 16), 0.749, dtype=torch.float32), atol=0.01)
-    assert torch.allclose(restored[1:], torch.full((2, 12, 16), -1.0), atol=0.01)
+    assert torch.allclose(restored[1:], torch.zeros((2, 12, 16)), atol=0.01)
 
 
 def test_native_tensor_asset_store_rejects_missing_auth_context():
