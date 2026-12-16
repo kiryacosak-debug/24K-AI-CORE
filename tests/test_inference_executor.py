@@ -31,7 +31,7 @@ def test_executes_dependencies_in_order_and_returns_requested_output():
         assert inputs["encode"]["latent"] == 8
         return {"image": b"PNG:" + parameters["format"].encode()}
     executor = ExecutionGraphExecutor({"encoder": encode, "renderer": render})
-    result = executor.execute(_graph())
+    result = executor.execute(_graph(), cache_namespace="tenant-a")
     assert calls == ["encode", "render"]
     assert result.outputs == {"render": {"image": b"PNG:png"}}
     assert result.executed_stages == 2
@@ -52,14 +52,14 @@ def test_reuses_cache_only_when_dependency_outputs_match():
         {"encoder": encode, "renderer": render}, cache=cache
     )
     graph = _graph(encoder_cacheable=False)
-    first = executor.execute(graph)
-    second = executor.execute(graph)
+    first = executor.execute(graph, cache_namespace="tenant-a")
+    second = executor.execute(graph, cache_namespace="tenant-a")
     assert first.outputs == second.outputs
     assert calls == {"encode": 2, "render": 1}
     assert second.cache_hits == 1
 
     scale["value"] = 9
-    third = executor.execute(graph)
+    third = executor.execute(graph, cache_namespace="tenant-a")
     assert third.outputs["render"]["image"] == "18"
     assert calls == {"encode": 3, "render": 2}
     assert third.cache_hits == 0
@@ -71,8 +71,8 @@ def test_non_cacheable_stage_executes_every_time():
         "encoder": lambda inputs, params: {"x": 1},
         "renderer": lambda inputs, params: calls.append("render") or {"x": 2},
     }, cache=InMemoryStageCache())
-    executor.execute(_graph(downstream_cacheable=False))
-    result = executor.execute(_graph(downstream_cacheable=False))
+    executor.execute(_graph(downstream_cacheable=False), cache_namespace="tenant-a")
+    result = executor.execute(_graph(downstream_cacheable=False), cache_namespace="tenant-a")
     assert calls == ["render", "render"]
     assert result.cache_hits == 1
 
@@ -83,7 +83,7 @@ def test_rejects_missing_component_handler_before_running_any_stage():
         "encoder": lambda inputs, params: calls.append("encode") or {"x": 1},
     })
     with pytest.raises(ValueError, match="no handlers registered"):
-        executor.execute(_graph())
+        executor.execute(_graph(), cache_namespace="tenant-a")
     assert calls == []
 
 
@@ -95,7 +95,7 @@ def test_cancellation_stops_before_first_stage():
         "renderer": lambda inputs, params: {"x": 2},
     })
     with pytest.raises(ExecutionCancelled):
-        executor.execute(_graph(), cancel=cancel)
+        executor.execute(_graph(), cache_namespace="tenant-a", cancel=cancel)
 
 
 def test_stage_failure_identifies_stage_and_preserves_cause():
@@ -106,7 +106,7 @@ def test_stage_failure_identifies_stage_and_preserves_cause():
         "renderer": lambda inputs, params: {"x": 2},
     })
     with pytest.raises(StageExecutionError, match="encode") as error:
-        executor.execute(_graph())
+        executor.execute(_graph(), cache_namespace="tenant-a")
     assert isinstance(error.value.__cause__, RuntimeError)
 
 
@@ -116,11 +116,11 @@ def test_rejects_non_deterministic_artifact_types_and_non_finite_values():
         "renderer": lambda inputs, params: {"x": 2},
     })
     with pytest.raises(StageExecutionError, match="unsupported stage artifact type"):
-        executor.execute(_graph())
+        executor.execute(_graph(), cache_namespace="tenant-a")
 
     executor = ExecutionGraphExecutor({
         "encoder": lambda inputs, params: {"bad": float("nan")},
         "renderer": lambda inputs, params: {"x": 2},
     })
     with pytest.raises(StageExecutionError, match="non-finite"):
-        executor.execute(_graph())
+        executor.execute(_graph(), cache_namespace="tenant-a")

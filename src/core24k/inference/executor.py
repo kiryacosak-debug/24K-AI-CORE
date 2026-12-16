@@ -162,8 +162,11 @@ class ExecutionGraphExecutor:
         self,
         graph: CompiledExecutionGraph,
         *,
+        cache_namespace: str,
         cancel: Event | None = None,
     ) -> GraphExecutionResult:
+        if not isinstance(cache_namespace, str) or not cache_namespace.strip():
+            raise ValueError("cache_namespace must be a non-empty tenant or data-scope identifier")
         required_components = {item.spec.component_id for item in graph.stages}
         missing = required_components - self._handlers.keys()
         if missing:
@@ -182,17 +185,20 @@ class ExecutionGraphExecutor:
                 (dependency, output_digests[dependency])
                 for dependency in sorted(spec.depends_on)
             )
-            cache_key = self._cache_key(planned, dependency_digests)
+            scoped_key = self._cache_key(planned, dependency_digests)
+            cache_key = hashlib.sha256(
+                (cache_namespace.strip() + ":" + scoped_key).encode("utf-8")
+            ).hexdigest()
             cached = self._cache.get(cache_key) if spec.cacheable and self._cache else None
 
             if cached is not None:
                 outputs = cached
                 cache_hit = True
             else:
-                dependency_outputs = {
+                dependency_outputs = deepcopy({
                     dependency: stage_outputs[dependency]
                     for dependency in spec.depends_on
-                }
+                })
                 try:
                     outputs = self._handlers[spec.component_id](
                         dependency_outputs, spec.parameters

@@ -28,13 +28,13 @@ integration work. Model handlers must return deterministic named artifacts
 
 ## API sketch
 
-Register handlers by component ID and execute a compiled graph:
+Register handlers by component ID and execute a compiled graph. Pass a tenant/data-scope namespace on every execution; the cache key is isolated by this namespace:
 
 ```python
 executor = ExecutionGraphExecutor(
     {"text_encoder": encode_text, "image_backbone": denoise},
     cache=InMemoryStageCache(),
 )
-result = executor.execute(compiled_graph)
+result = executor.execute(compiled_graph, cache_namespace="tenant-id")
 image_bytes = result.outputs["final_image"]["png"]
 ```
