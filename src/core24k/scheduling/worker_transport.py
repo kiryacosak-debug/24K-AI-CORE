@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import asdict
 from typing import Any, Callable, Protocol
 
 try:
@@ -17,7 +18,7 @@ except ImportError:  # API dependencies are optional until the router is constru
 
 from core24k.scheduling.resources import WorkerCapacity
 from core24k.scheduling.worker_protocol import (
-    LeaseCompletion, LeaseFailure, LeaseHeartbeat, WorkerHello,
+    LeaseCommand, LeaseCompletion, LeaseFailure, LeaseHeartbeat, WorkerHello,
     WorkerMessageKind, WorkerProtocolError, envelope_from_dict,
     envelope_to_dict, sign_worker_message, verify_worker_message,
 )
@@ -25,6 +26,8 @@ from core24k.scheduling.worker_protocol import (
 
 class WorkerTransportScheduler(Protocol):
     def register_worker(self, worker: WorkerCapacity, *, now: float = ...) -> None: ...
+    def schedule(self, *, now: float, worker_id: str | None = None): ...
+    def get_request(self, request_id: str): ...
     def heartbeat_worker(self, worker_id: str, *, healthy: bool, now: float = ...) -> None: ...
     def renew(self, lease_id: str, *, tenant_id: str, worker_id: str,
               fencing_token: int, now: float): ...
@@ -165,5 +168,66 @@ def create_worker_router(
             raise
         except (WorkerProtocolError, KeyError, TypeError, ValueError, LookupError) as exc:
             raise HTTPException(status_code=401, detail="worker message rejected") from exc
+
+
+    @router.post("/internal/workers/claim")
+    async def claim_worker_tasks(request: Request):
+        raw = await request.body()
+        if len(raw) > max_body_bytes:
+            raise HTTPException(status_code=413, detail="worker message too large")
+        try:
+            value = json.loads(raw)
+            if not isinstance(value, dict):
+                raise WorkerProtocolError("worker envelope must be an object")
+            envelope = envelope_from_dict(value)
+            secret = secret_resolver(envelope.worker_id)
+            if not isinstance(secret, bytes) or len(secret) < 32:
+                raise WorkerProtocolError("worker credential unavailable")
+            now = int(clock())
+            verify_worker_message(
+                envelope, secret=secret, nonce_store=nonce_store, now=now,
+            )
+            if envelope.kind is not WorkerMessageKind.WORKER_CLAIM or envelope.payload:
+                raise WorkerProtocolError("claim endpoint accepts only an empty worker.claim message")
+
+            leases = scheduler.schedule(now=float(now), worker_id=envelope.worker_id)
+            assignments = []
+            for lease in leases:
+                task = scheduler.get_request(lease.request_id)
+                command = LeaseCommand(
+                    lease_id=lease.lease_id,
+                    request_id=lease.request_id,
+                    tenant_id=lease.tenant_id,
+                    fencing_token=lease.fencing_token,
+                    expires_at=int(lease.expires_at),
+                    operation=task.operation,
+                    input_refs=task.input_refs,
+                    parameters=task.parameters,
+                )
+                assignment = sign_worker_message(
+                    worker_id=envelope.worker_id,
+                    kind=WorkerMessageKind.LEASE_ASSIGN,
+                    payload=asdict(command),
+                    secret=secret,
+                    now=now,
+                )
+                assignments.append(envelope_to_dict(assignment))
+
+            acknowledgement = sign_worker_message(
+                worker_id=envelope.worker_id,
+                kind=WorkerMessageKind.SERVER_ACK,
+                payload={
+                    "acknowledged_message_id": envelope.message_id,
+                    "server_time": now,
+                    "assignments": assignments,
+                },
+                secret=secret,
+                now=now,
+            )
+            return envelope_to_dict(acknowledgement)
+        except HTTPException:
+            raise
+        except (WorkerProtocolError, KeyError, TypeError, ValueError, LookupError) as exc:
+            raise HTTPException(status_code=401, detail="worker claim rejected") from exc
 
     return router
