@@ -45,6 +45,8 @@ class RevisionDecision:
     status: RevisionStatus
     rationale: str
     decided_at: datetime
+    evaluation_id: str | None = None
+    evaluation_risk: str | None = None
 
 class ReasoningRevisionLedger:
     """Append-only proposals/decisions; never edits beliefs, policies, or model weights."""
@@ -124,7 +126,7 @@ class ReasoningRevisionLedger:
             supporting_evidence_ids=(outcome.outcome_id,), created_at=created_at)
 
     def decide(self, proposal_id: str, *, decision_id: str, accept: bool,
-                rationale: str, decided_at: datetime) -> RevisionDecision:
+                rationale: str, decided_at: datetime, evaluation: Any | None = None) -> RevisionDecision:
         if proposal_id not in self._proposals: raise KeyError(f"unknown proposal_id: {proposal_id}")
         if not isinstance(decision_id, str) or not decision_id.strip(): raise ValueError("decision_id must be a non-empty string")
         if not isinstance(rationale, str) or not rationale.strip(): raise ValueError("rationale must be a non-empty string")
@@ -135,8 +137,17 @@ class ReasoningRevisionLedger:
         if proposal_id in self._decision_by_proposal: raise ValueError("a proposal can have only one final decision")
         if decided_at < proposal.created_at: raise ValueError("decision cannot precede its proposal")
         if accept and proposal.status is RevisionStatus.CONTESTED: raise ValueError("contested proposals cannot be accepted")
+        if accept:
+            from core24k.cognition.revision_evaluation import RevisionEvaluation, EvaluationDisposition
+            if not isinstance(evaluation, RevisionEvaluation):
+                raise PermissionError("acceptance requires a completed proposal evaluation")
+            if evaluation.proposal_id != proposal_id:
+                raise PermissionError("evaluation belongs to a different proposal")
+            if evaluation.disposition is not EvaluationDisposition.READY:
+                raise PermissionError("proposal evaluation is not ready for acceptance")
         decision = RevisionDecision(decision_id, proposal_id,
-            RevisionStatus.ACCEPTED if accept else RevisionStatus.REJECTED, rationale.strip(), decided_at)
+            RevisionStatus.ACCEPTED if accept else RevisionStatus.REJECTED, rationale.strip(), decided_at,
+            evaluation.evaluation_id if accept else None, evaluation.risk.value if accept else None)
         if self.store is not None: self.store.append_decision(decision, context=self.context)
         self._decisions[decision_id] = decision; self._decision_by_proposal[proposal_id] = decision_id
         return decision
@@ -160,7 +171,8 @@ def _proposal_from_record(item: dict[str, Any]) -> RevisionProposal:
 
 def _decision_from_record(item: dict[str, Any]) -> RevisionDecision:
     return RevisionDecision(item["decision_id"], item["proposal_id"], RevisionStatus(item["status"]),
-        item["rationale"], datetime.fromisoformat(item["decided_at"]))
+        item["rationale"], datetime.fromisoformat(item["decided_at"]),
+        item.get("evaluation_id"), item.get("evaluation_risk"))
 
 def _evidence_ids(values: tuple[str, ...], field: str, *, allow_empty: bool = False) -> tuple[str, ...]:
     if not isinstance(values, tuple) or (not values and not allow_empty): raise ValueError(f"{field} must be a non-empty tuple of evidence IDs")

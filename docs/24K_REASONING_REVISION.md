@@ -51,3 +51,25 @@ This bridge does not change planner behavior. It creates a reviewable proposal o
 Apply migration `0026_reasoning_revision_ledger.sql` after the cognitive feedback migrations. Create `PostgresReasoningRevisionStore(connection_factory)` and pass it with the authenticated tenant context to `ReasoningRevisionLedger(store=..., context=...)`. The ledger restores that tenant's proposals and final decisions on construction. New proposals and decisions are persisted before they become visible in the in-process ledger.
 
 The proposal table references the tenant's canonical prediction. The decision table references its proposal and enforces one final decision per proposal with a unique constraint. Both tables use forced row-level security keyed by `app.tenant_id`, and database triggers reject UPDATE/DELETE attempts. The store is append-only through its public API; accepted/rejected decisions do not rewrite proposal records, and acceptance still does not activate a planner or model change.
+
+
+## Deterministic proposal evaluation and promotion gate
+
+`RevisionProposalEvaluator` audits each proposal against the current canonical
+prediction/outcome and an explicit set of provenance-bearing evidence records.
+It detects stale prediction context, unresolved evidence references, unchanged
+conclusions, and declared contradictions. It counts distinct supporting source
+identifiers rather than treating repeated records from one source as independent.
+
+The evaluator returns a structured risk, disposition, reason codes, and the
+resolved evidence references. One or two distinct sources require further
+review; three or more allow a low-risk result. Any stale record, unresolved
+reference, or declared contradiction blocks acceptance. This is an evidence
+coverage and provenance audit—not semantic proof that evidence entails a
+free-text conclusion.
+
+`ReasoningRevisionLedger.decide(..., accept=True)` now requires a matching
+`RevisionEvaluation` with a READY disposition. The resulting immutable
+decision stores the evaluation ID and risk in its JSON audit record. Rejection
+remains available without an evaluation. No evaluation or decision changes
+planner behavior, policy, memory, or model weights.
