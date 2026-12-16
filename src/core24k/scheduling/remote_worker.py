@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Protocol
@@ -40,16 +41,18 @@ class RemoteWorkerOutcome:
 class RemoteWorkerExecutionContext:
     """Lease-scoped progress and renewal interface passed into task executors."""
 
-    def __init__(self, client: RemoteWorkerClient, command: LeaseCommand) -> None:
+    def __init__(self, client: RemoteWorkerClient, command: LeaseCommand,
+                 clock: Callable[[], float] = time.time) -> None:
         self.client = client
         self.command = command
+        self.clock = clock
         self.last_progress = 0.0
         self.last_renewal_at = 0.0
 
     def heartbeat(self, progress: float, detail_code: str = "running") -> None:
         self.client.renew(self.command, progress, detail_code)
         self.last_progress = progress
-        self.last_renewal_at = time.time()
+        self.last_renewal_at = self.clock()
 
 
 class RemoteWorkerProcess:
@@ -93,27 +96,28 @@ class RemoteWorkerProcess:
             self.client.heartbeat(hello)
         self._last_heartbeat = self.clock()
 
+    def _execute_one(self, command: LeaseCommand) -> RemoteWorkerOutcome:
+        context = RemoteWorkerExecutionContext(self.client, command, self.clock)
+        try:
+            self.client.accept(command)
+            result_refs, metadata = self.executor.execute(command, context)
+            self.client.complete(command, result_refs, metadata)
+            return RemoteWorkerOutcome(command.request_id, "completed")
+        except RemoteExecutionFailure as exc:
+            self.client.fail(command, exc.error_code, retryable=exc.retryable)
+            return RemoteWorkerOutcome(command.request_id, "failed", exc.error_code)
+        except Exception:
+            self.client.fail(command, "worker_execution_error", retryable=True)
+            return RemoteWorkerOutcome(command.request_id, "failed", "worker_execution_error")
+
     def run_once(self) -> tuple[RemoteWorkerOutcome, ...]:
         commands = self.client.claim()
-        outcomes: list[RemoteWorkerOutcome] = []
-        for command in commands:
-            context = RemoteWorkerExecutionContext(self.client, command)
-            try:
-                self.client.accept(command)
-                result_refs, metadata = self.executor.execute(command, context)
-                self.client.complete(command, result_refs, metadata)
-                outcomes.append(RemoteWorkerOutcome(command.request_id, "completed"))
-            except RemoteExecutionFailure as exc:
-                self.client.fail(command, exc.error_code, retryable=exc.retryable)
-                outcomes.append(RemoteWorkerOutcome(
-                    command.request_id, "failed", exc.error_code,
-                ))
-            except Exception:
-                self.client.fail(command, "worker_execution_error", retryable=True)
-                outcomes.append(RemoteWorkerOutcome(
-                    command.request_id, "failed", "worker_execution_error",
-                ))
-        return tuple(outcomes)
+        if not commands:
+            return ()
+        max_workers = self.hello_provider().max_concurrent
+        with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="24k-worker") as pool:
+            futures = [pool.submit(self._execute_one, command) for command in commands]
+            return tuple(future.result() for future in futures)
 
     def run_forever(self) -> None:
         """Register once, refresh capacity, then continuously claim and execute work."""
