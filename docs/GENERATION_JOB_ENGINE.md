@@ -71,3 +71,24 @@ resource outbox implementation. It does not by itself prove deployment,
 runtime correctness, object-store result ownership, or end-to-end multi-host
 operation; those require explicit deployment configuration and later
 verification.
+
+
+## PostgreSQL cognitive memory adapters
+
+The native cognitive system can now persist semantic graph snapshots through
+`PostgresSemanticMemoryStore` and bounded conversation working memory through
+`PostgresConversationStore`. Supply `semantic_connection_factory` and
+`conversation_connection_factory` to `NativeCognitiveSystem.with_postgres_memory`
+to select these adapters. The existing SQLite adapters remain available for
+local development.
+
+Apply migrations `0022_cognitive_semantic_memory.sql` and
+`0023_cognitive_conversation_memory.sql` before enabling these adapters.
+Both tables enforce tenant row-level security and install the authenticated
+tenant setting within each transaction. Conversation turns remain working
+context, not verified facts or training examples.
+
+The forecast calibration and learning-feedback ledger in this builder still
+use SQLite via `forecast_database_path`; PostgreSQL persistence for those
+components remains unfinished. Conversation and semantic PostgreSQL support
+does not by itself establish a fully PostgreSQL-backed cognitive deployment.
