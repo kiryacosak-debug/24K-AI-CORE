@@ -146,7 +146,7 @@ class SymbolicPlanner:
         while frontier and explored < self.max_expansions and len(results) < max_plans:
             cost, neg_priority, depth, path, _, state, visited = heapq.heappop(frontier)
             if monotonic and depth > 0 and any(
-                facts.issubset(state.facts) and known_cost <= cost
+                (facts < state.facts or (facts == state.facts and known_cost < cost)) and known_cost <= cost
                 for facts, known_cost in labels
             ):
                 continue
