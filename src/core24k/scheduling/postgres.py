@@ -91,6 +91,7 @@ class PostgresResourceScheduler:
         requests = self._table("resource_requests")
         leases = self._table("resource_leases")
         events = self._table("resource_events")
+        nonces = self._table("resource_worker_nonces")
         with self._transaction() as db:
             db.execute(f'CREATE SCHEMA IF NOT EXISTS "{self.schema}"')
             db.execute(f"""CREATE TABLE IF NOT EXISTS {lock_table} (
@@ -125,6 +126,11 @@ class PostgresResourceScheduler:
                 event_type TEXT NOT NULL, worker_id TEXT, fencing_token BIGINT NOT NULL,
                 occurred_at DOUBLE PRECISION NOT NULL, detail TEXT
             )""")
+            db.execute(f"""CREATE TABLE IF NOT EXISTS {nonces} (
+                worker_id TEXT NOT NULL, nonce TEXT NOT NULL,
+                expires_at BIGINT NOT NULL, PRIMARY KEY(worker_id, nonce)
+            )""")
+            db.execute(f"CREATE INDEX IF NOT EXISTS resource_worker_nonces_expiry ON {nonces}(expires_at)")
 
     @staticmethod
     def _worker(row: dict[str, Any]) -> WorkerCapacity:
@@ -385,6 +391,22 @@ class PostgresResourceScheduler:
                 f"SELECT payload FROM {self._table('resource_requests')} WHERE state='failed' ORDER BY request_id"
             ).fetchall()
             return tuple(_request_from_json(row["payload"]) for row in rows)
+
+
+    def consume(self, worker_id: str, nonce: str, expires_at: int, now: int) -> bool:
+        """Atomically persist a signed-message nonce; safe across CORE hosts."""
+        if not worker_id or not nonce or expires_at <= now:
+            return False
+        with self._transaction() as db:
+            table = self._table("resource_worker_nonces")
+            db.execute(f"DELETE FROM {table} WHERE expires_at<=%s", (now,))
+            row = db.execute(
+                f"""INSERT INTO {table}(worker_id,nonce,expires_at)
+                VALUES(%s,%s,%s) ON CONFLICT(worker_id,nonce) DO NOTHING
+                RETURNING nonce""",
+                (worker_id, nonce, expires_at),
+            ).fetchone()
+            return row is not None
 
     def snapshot(self, *, now: float) -> dict[str, int]:
         with self._transaction() as db:
