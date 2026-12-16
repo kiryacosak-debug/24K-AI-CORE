@@ -7,3 +7,6 @@ __all__ += ["WorkerAgent", "WorkerAgentConfig", "WorkerHeartbeat", "WorkerSchedu
 
 from .sqlite import DurableResourceLease, SQLiteResourceScheduler
 __all__ += ["DurableResourceLease", "SQLiteResourceScheduler"]
+
+from .postgres import PostgresResourceScheduler
+__all__ += ["PostgresResourceScheduler"]
