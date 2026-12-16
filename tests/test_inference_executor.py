@@ -124,3 +124,28 @@ def test_rejects_non_deterministic_artifact_types_and_non_finite_values():
     })
     with pytest.raises(StageExecutionError, match="non-finite"):
         executor.execute(_graph(), cache_namespace="tenant-a")
+
+
+def test_cache_isolated_between_tenant_namespaces():
+    calls = []
+    cache = InMemoryStageCache()
+    executor = ExecutionGraphExecutor({
+        "encoder": lambda inputs, params: calls.append("encode") or {"x": len(calls)},
+        "renderer": lambda inputs, params: {"x": inputs["encode"]["x"]},
+    }, cache=cache)
+    graph = _graph()
+    tenant_a_first = executor.execute(graph, cache_namespace="tenant-a")
+    tenant_b = executor.execute(graph, cache_namespace="tenant-b")
+    tenant_a_again = executor.execute(graph, cache_namespace="tenant-a")
+    assert tenant_a_first.outputs == tenant_a_again.outputs
+    assert tenant_b.outputs != tenant_a_first.outputs
+    assert calls == ["encode", "encode"]
+
+
+def test_cache_namespace_must_be_explicit_and_non_empty():
+    executor = ExecutionGraphExecutor({
+        "encoder": lambda inputs, params: {"x": 1},
+        "renderer": lambda inputs, params: {"x": 2},
+    })
+    with pytest.raises(ValueError, match="cache_namespace"):
+        executor.execute(_graph(), cache_namespace=" ")
