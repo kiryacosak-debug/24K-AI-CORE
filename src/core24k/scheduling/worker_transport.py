@@ -24,7 +24,8 @@ class WorkerTransportScheduler(Protocol):
     def renew(self, lease_id: str, *, tenant_id: str, worker_id: str,
               fencing_token: int, now: float): ...
     def complete(self, lease_id: str, *, tenant_id: str, worker_id: str,
-                 fencing_token: int, now: float) -> None: ...
+                 fencing_token: int, now: float, result_refs: tuple[str, ...] = (),
+                 metadata: dict | None = None) -> None: ...
     def fail(self, lease_id: str, *, tenant_id: str, worker_id: str,
              fencing_token: int, now: float, retryable: bool = True) -> None: ...
 
@@ -123,6 +124,7 @@ def create_worker_router(
                     completion.lease_id, tenant_id=str(payload["tenant_id"]),
                     worker_id=envelope.worker_id,
                     fencing_token=completion.fencing_token, now=float(now),
+                    result_refs=completion.result_refs, metadata=dict(completion.metadata),
                 )
                 result["lease_id"] = completion.lease_id
             elif kind == WorkerMessageKind.LEASE_FAILED:
