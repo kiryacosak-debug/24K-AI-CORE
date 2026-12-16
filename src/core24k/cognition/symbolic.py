@@ -136,8 +136,20 @@ class SymbolicPlanner:
         frontier = [(0.0, 0.0, 0, (), counter, initial, frozenset({initial.facts}))]
         explored = 0
         results: list[PlanResult] = []
+        # In a monotonic STRIPS problem (no delete effects), a cheaper state
+        # containing fewer facts dominates a more expensive superset: every
+        # action applicable to the superset is also applicable to the subset.
+        # Keep incomparable route states so genuinely different alternatives
+        # (for example, two distinct branches) remain available.
+        monotonic = all(not operator.delete_effects for operator in operators)
+        labels: list[tuple[frozenset[str], float]] = []
         while frontier and explored < self.max_expansions and len(results) < max_plans:
             cost, neg_priority, depth, path, _, state, visited = heapq.heappop(frontier)
+            if monotonic and depth > 0 and any(
+                facts.issubset(state.facts) and known_cost <= cost
+                for facts, known_cost in labels
+            ):
+                continue
             if state.satisfies(target):
                 results.append(PlanResult(path, True, explored, "goal_reached", cost))
                 continue
@@ -154,6 +166,17 @@ class SymbolicPlanner:
                              + float(risks.get(operator.action_id, 0.0))
                              + float(forecasts.get(operator.action_id, 0.0)))
                 next_priority = neg_priority - float(priorities.get(operator.action_id, 0.0))
+                if monotonic and depth + 1 > 1 and any(
+                    facts.issubset(next_state.facts) and known_cost <= next_cost
+                    for facts, known_cost in labels
+                ):
+                    continue
+                if monotonic and depth + 1 > 1:
+                    labels = [
+                        (facts, known_cost) for facts, known_cost in labels
+                        if not (next_state.facts.issubset(facts) and next_cost <= known_cost)
+                    ]
+                labels.append((next_state.facts, next_cost))
                 counter += 1
                 heapq.heappush(frontier, (
                     next_cost, next_priority, depth + 1,
