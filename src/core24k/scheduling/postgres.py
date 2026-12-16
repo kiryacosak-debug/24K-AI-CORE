@@ -48,9 +48,10 @@ class PostgresResourceScheduler:
 
     def __init__(
         self, dsn: str, *, lease_seconds: int = 120, max_active_per_tenant: int = 2,
-        schema: str = "public",
+        worker_ttl_seconds: int = 90, schema: str = "public",
     ) -> None:
-        if not dsn.strip() or not 1 <= lease_seconds <= 3600 or max_active_per_tenant < 1:
+        if (not dsn.strip() or not 1 <= lease_seconds <= 3600
+                or max_active_per_tenant < 1 or not 5 <= worker_ttl_seconds <= 3600):
             raise ValueError("DSN and valid scheduler limits are required")
         if not schema.replace("_", "").isalnum():
             raise ValueError("schema must be a simple SQL identifier")
@@ -58,6 +59,7 @@ class PostgresResourceScheduler:
         self.schema = schema
         self.lease_seconds = lease_seconds
         self.max_active_per_tenant = max_active_per_tenant
+        self.worker_ttl_seconds = worker_ttl_seconds
         self._initialize()
 
     def _connect(self):
@@ -229,9 +231,15 @@ class PostgresResourceScheduler:
         with self._transaction() as db:
             db.execute(f"SELECT lock_id FROM {self._table('resource_scheduler_lock')} WHERE lock_id=1 FOR UPDATE")
             self._recover_expired(db, now)
-            workers = [self._worker(row) for row in db.execute(
-                f"SELECT payload FROM {workers_table} ORDER BY worker_id"
-            ).fetchall()]
+            worker_rows = db.execute(
+                f"SELECT payload,updated_at FROM {workers_table} ORDER BY worker_id"
+            ).fetchall()
+            # A worker that stopped heartbeating must not receive new work.
+            # Existing leases remain fenced and expire through normal recovery.
+            workers = [
+                self._worker(row) for row in worker_rows
+                if 0 <= now - float(row["updated_at"]) <= self.worker_ttl_seconds
+            ]
             active = db.execute(
                 f"SELECT * FROM {leases_table} WHERE expires_at>%s FOR UPDATE", (now,)
             ).fetchall()
