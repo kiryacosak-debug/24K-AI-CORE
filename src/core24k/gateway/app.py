@@ -95,7 +95,9 @@ def create_app(
         repository = jobs.repository
         required_repository_methods = (
             "claim_resource_outbox", "mark_resource_outbox_dispatched",
-            "retry_resource_outbox",
+            "retry_resource_outbox", "list_dispatched_resource_outbox",
+            "reconcile_resource_success", "reconcile_resource_failure",
+            "mark_resource_result_synced",
         )
         if (not callable(getattr(resource_scheduler, "submit", None))
                 or any(not callable(getattr(repository, name, None))

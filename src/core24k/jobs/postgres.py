@@ -51,7 +51,7 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
     def __init__(self, connection_factory: ConnectionFactory, *, outbox_connection_factory: ConnectionFactory | None = None) -> None:
         self._connection_factory = connection_factory
         # Configure a dedicated internal DB role for cross-tenant outbox relay operations.
-        self._outbox_connection_factory = outbox_connection_factory or connection_factory
+        self._outbox_connection_factory = outbox_connection_factory
 
     @staticmethod
     def _tenant(cursor: Any, context: PrincipalContext) -> None:
@@ -332,6 +332,8 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
 
 
     def _outbox_factory(self) -> ConnectionFactory:
+        if self._outbox_connection_factory is None:
+            raise RuntimeError("a dedicated internal outbox connection factory is required")
         return self._outbox_connection_factory
 
     def claim_resource_outbox(self, *, now: float, lease_seconds: int = 30, limit: int = 20) -> tuple[dict[str, object], ...]:
