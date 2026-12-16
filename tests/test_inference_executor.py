@@ -11,9 +11,9 @@ from core24k.inference.executor import (
 )
 
 
-def _graph(*, downstream_cacheable=True):
+def _graph(*, downstream_cacheable=True, encoder_cacheable=True):
     return ExecutionGraph([
-        StageSpec("encode", "encoder", "v1", parameters={"scale": 2}),
+        StageSpec("encode", "encoder", "v1", parameters={"scale": 2}, cacheable=encoder_cacheable),
         StageSpec(
             "render", "renderer", "v3", ("encode",),
             parameters={"format": "png"}, cacheable=downstream_cacheable,
@@ -51,16 +51,18 @@ def test_reuses_cache_only_when_dependency_outputs_match():
     executor = ExecutionGraphExecutor(
         {"encoder": encode, "renderer": render}, cache=cache
     )
-    first = executor.execute(_graph())
-    second = executor.execute(_graph())
+    graph = _graph(encoder_cacheable=False)
+    first = executor.execute(graph)
+    second = executor.execute(graph)
     assert first.outputs == second.outputs
-    assert calls == {"encode": 1, "render": 1}
-    assert second.cache_hits == 2
+    assert calls == {"encode": 2, "render": 1}
+    assert second.cache_hits == 1
 
     scale["value"] = 9
-    third = executor.execute(_graph())
+    third = executor.execute(graph)
     assert third.outputs["render"]["image"] == "18"
-    assert calls == {"encode": 2, "render": 2}
+    assert calls == {"encode": 3, "render": 2}
+    assert third.cache_hits == 0
 
 
 def test_non_cacheable_stage_executes_every_time():
