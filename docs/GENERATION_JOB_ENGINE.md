@@ -111,3 +111,13 @@ Prediction and outcome records use normalized append-only tables with tenant
 RLS and a one-canonical-outcome constraint. Verified feedback informs
 calibration and planning; it does not silently mutate model weights. Training
 still requires the explicit rights-cleared corpus ingestion path.
+
+
+## Atomic action-level feedback
+
+Verified action-level prediction/outcome pairs are committed through the
+feedback adapter's append_feedback operation when available. PostgreSQL and
+SQLite adapters perform this pair in one transaction, so a failed outcome
+write cannot leave an orphan prediction that blocks replay. The in-memory
+learning ledger is updated only after the durable write succeeds. External
+legacy adapters without append_feedback retain the two-call compatibility path.

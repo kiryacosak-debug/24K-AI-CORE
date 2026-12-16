@@ -483,10 +483,22 @@ class CognitiveCycle:
                         ),
                     )
                     if feedback_store is not None:
-                        feedback_store.append_prediction(
-                            action_prediction, context=context,
-                        )
-                        feedback_store.append_outcome(action_outcome, context=context)
+                        append_atomic = getattr(feedback_store, "append_feedback", None)
+                        if callable(append_atomic):
+                            # Persist the pair in one transaction. A crash or
+                            # constraint failure cannot leave an orphan prediction.
+                            append_atomic(
+                                action_prediction, action_outcome, context=context,
+                            )
+                        else:
+                            # Compatibility for older external adapters.
+                            feedback_store.append_prediction(
+                                action_prediction, context=context,
+                            )
+                            feedback_store.append_outcome(
+                                action_outcome, context=context,
+                            )
+                    # Update the in-memory planner only after durable persistence.
                     self.learning_ledger.record_prediction(action_prediction)
                     self.learning_ledger.record_outcome(action_outcome)
         if (verified and provenance and observed_value is not None
