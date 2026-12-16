@@ -128,12 +128,61 @@ class GenerationResourceOutboxDispatcher:
         return dispatched
 
 
+class GenerationResourceReconciler:
+    """Mirror durable scheduler outcomes into the user-visible generation history."""
+
+    def __init__(
+        self,
+        repository: GenerationOutboxRepository,
+        scheduler: ResourceScheduler,
+        *,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.repository = repository
+        self.scheduler = scheduler
+        self.clock = clock
+
+    def reconcile_once(self, *, limit: int = 100) -> int:
+        rows = self.repository.list_dispatched_resource_outbox(limit=limit)
+        reconciled = 0
+        for row in rows:
+            try:
+                event_id = str(row["event_id"])
+                job_id = str(row["job_id"])
+                tenant_id = str(row["tenant_id"])
+                state = self.scheduler.get_status(job_id, tenant_id=tenant_id)
+                now = float(self.clock())
+                if state == "completed":
+                    result = self.scheduler.get_result(job_id, tenant_id=tenant_id)
+                    refs = result.get("result_refs", ())
+                    if not refs or not isinstance(refs[0], str):
+                        continue
+                    applied = self.repository.reconcile_resource_success(
+                        job_id, tenant_id, refs[0], now=now,
+                    )
+                elif state == "failed":
+                    applied = self.repository.reconcile_resource_failure(
+                        job_id, tenant_id, now=now,
+                    )
+                else:
+                    continue
+                if applied:
+                    self.repository.mark_resource_result_synced(event_id, now=float(self.clock()))
+                    reconciled += 1
+            except Exception:
+                # A transient database/network error leaves the outbox row eligible
+                # for the next reconciliation pass; it is never marked synced early.
+                continue
+        return reconciled
+
+
 class GenerationOutboxWorker:
-    """Long-running gateway companion that drains the transactional outbox."""
+    """Long-running gateway companion that dispatches and reconciles resource jobs."""
 
     def __init__(
         self,
         dispatcher: GenerationResourceOutboxDispatcher,
+        reconciler: GenerationResourceReconciler | None = None,
         *,
         poll_interval_seconds: float = 0.5,
         batch_size: int = 20,
@@ -141,6 +190,7 @@ class GenerationOutboxWorker:
         if not 0.05 <= poll_interval_seconds <= 30 or not 1 <= batch_size <= 100:
             raise ValueError("invalid outbox worker polling configuration")
         self.dispatcher = dispatcher
+        self.reconciler = reconciler
         self.poll_interval_seconds = poll_interval_seconds
         self.batch_size = batch_size
         self._stop = Event()
@@ -150,9 +200,13 @@ class GenerationOutboxWorker:
         while not self._stop.is_set():
             try:
                 dispatched = self.dispatcher.dispatch_once(limit=self.batch_size)
+                reconciled = (
+                    self.reconciler.reconcile_once(limit=self.batch_size)
+                    if self.reconciler is not None else 0
+                )
             except Exception:
-                dispatched = 0
-            if dispatched == 0:
+                dispatched = reconciled = 0
+            if dispatched + reconciled == 0:
                 self._stop.wait(self.poll_interval_seconds)
 
     def stop(self) -> None:
