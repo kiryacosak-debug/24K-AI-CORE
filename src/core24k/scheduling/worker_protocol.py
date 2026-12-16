@@ -11,7 +11,9 @@ import hmac
 import json
 import re
 import secrets
+import sqlite3
 import time
+from pathlib import Path
 from dataclasses import asdict, dataclass
 from enum import Enum
 from typing import Any, Mapping, Protocol
@@ -160,6 +162,45 @@ class LeaseFailure:
             raise ValueError("invalid failure lease identity")
         if not re.fullmatch(r"[a-z0-9_.-]{1,96}", self.error_code):
             raise ValueError("error_code must be a sanitized identifier")
+
+
+
+class SQLiteNonceStore:
+    """Process-safe persistent nonce store for remote workers and local control planes."""
+
+    def __init__(self, database_path: str | Path) -> None:
+        self.database_path = str(Path(database_path).expanduser())
+        if self.database_path == ":memory:":
+            raise ValueError("nonce replay protection requires file-backed SQLite")
+        Path(self.database_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.database_path, timeout=30) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("""CREATE TABLE IF NOT EXISTS worker_protocol_nonces (
+                worker_id TEXT NOT NULL, nonce TEXT NOT NULL, expires_at INTEGER NOT NULL,
+                PRIMARY KEY(worker_id, nonce)
+            )""")
+            db.execute("CREATE INDEX IF NOT EXISTS worker_protocol_nonce_expiry "
+                       "ON worker_protocol_nonces(expires_at)")
+
+    def consume(self, worker_id: str, nonce: str, expires_at: int, now: int) -> bool:
+        if not worker_id or not nonce or expires_at <= now:
+            return False
+        with sqlite3.connect(self.database_path, timeout=30, isolation_level=None) as db:
+            db.execute("PRAGMA busy_timeout=30000")
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                db.execute("DELETE FROM worker_protocol_nonces WHERE expires_at<=?", (now,))
+                cursor = db.execute(
+                    "INSERT OR IGNORE INTO worker_protocol_nonces(worker_id,nonce,expires_at) "
+                    "VALUES(?,?,?)",
+                    (worker_id, nonce, expires_at),
+                )
+                accepted = cursor.rowcount == 1
+                db.commit()
+                return accepted
+            except Exception:
+                db.rollback()
+                raise
 
 
 def _canonical(value: Mapping[str, Any]) -> bytes:
