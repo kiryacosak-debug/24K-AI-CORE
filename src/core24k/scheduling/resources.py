@@ -6,6 +6,7 @@ backend is a separate adapter and is required for multi-process/multi-host use.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 from threading import RLock
 from uuid import uuid4
 
@@ -72,8 +73,9 @@ class ResourceRequest:
             raise ValueError("invalid request priority")
         if self.max_attempts < 1:
             raise ValueError("max_attempts must be positive")
-        if any(not item or item.strip() != item for item in self.input_refs):
-            raise ValueError("input_refs must be non-empty opaque identifiers")
+        if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,255}", item)
+               for item in self.input_refs):
+            raise ValueError("input_refs must be opaque asset identifiers")
         if not self.supported_devices or any(
             device not in {"cpu", "cuda", "mps"} for device in self.supported_devices
         ):
