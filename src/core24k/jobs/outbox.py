@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any, Callable, Protocol
+from threading import Event
+from typing import Callable, Protocol
 
 from core24k.jobs.engine import GenerationJob
 from core24k.scheduling.resources import ResourceRequest
@@ -125,3 +126,34 @@ class GenerationResourceOutboxDispatcher:
                     max_attempts=self.max_attempts,
                 )
         return dispatched
+
+
+class GenerationOutboxWorker:
+    """Long-running gateway companion that drains the transactional outbox."""
+
+    def __init__(
+        self,
+        dispatcher: GenerationResourceOutboxDispatcher,
+        *,
+        poll_interval_seconds: float = 0.5,
+        batch_size: int = 20,
+    ) -> None:
+        if not 0.05 <= poll_interval_seconds <= 30 or not 1 <= batch_size <= 100:
+            raise ValueError("invalid outbox worker polling configuration")
+        self.dispatcher = dispatcher
+        self.poll_interval_seconds = poll_interval_seconds
+        self.batch_size = batch_size
+        self._stop = Event()
+
+    def run_forever(self) -> None:
+        self._stop.clear()
+        while not self._stop.is_set():
+            try:
+                dispatched = self.dispatcher.dispatch_once(limit=self.batch_size)
+            except Exception:
+                dispatched = 0
+            if dispatched == 0:
+                self._stop.wait(self.poll_interval_seconds)
+
+    def stop(self) -> None:
+        self._stop.set()
