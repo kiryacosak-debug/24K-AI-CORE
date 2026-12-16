@@ -403,3 +403,50 @@ class PostgresResourceScheduler:
             return _request_from_json(row["payload"])
 
 
+
+    def failed_requests(self) -> tuple[ResourceRequest, ...]:
+        with self._connection() as db:
+            rows = db.execute(
+                f"SELECT payload FROM {self._table('resource_requests')} "
+                "WHERE state='failed' ORDER BY request_id"
+            ).fetchall()
+            return tuple(_request_from_json(row["payload"]) for row in rows)
+
+    def consume(self, worker_id: str, nonce: str, expires_at: int, now: int) -> bool:
+        """Atomically persist a signed-message nonce; safe across CORE hosts."""
+        if not worker_id or not nonce or expires_at <= now:
+            return False
+        with self._transaction() as db:
+            table = self._table("resource_worker_nonces")
+            db.execute(f"DELETE FROM {table} WHERE expires_at<=%s", (now,))
+            row = db.execute(
+                f"""INSERT INTO {table}(worker_id,nonce,expires_at)
+                VALUES(%s,%s,%s) ON CONFLICT(worker_id,nonce) DO NOTHING
+                RETURNING nonce""",
+                (worker_id, nonce, expires_at),
+            ).fetchone()
+            return row is not None
+
+    def snapshot(self, *, now: float) -> dict[str, int]:
+        with self._transaction() as db:
+            db.execute(
+                f"SELECT lock_id FROM {self._table('resource_scheduler_lock')} "
+                "WHERE lock_id=1 FOR UPDATE"
+            )
+            self._recover_expired(db, now)
+            counts = {row["state"]: row["count"] for row in db.execute(
+                f"SELECT state,COUNT(*) AS count FROM {self._table('resource_requests')} GROUP BY state"
+            ).fetchall()}
+            workers = [self._worker(row) for row in db.execute(
+                f"SELECT payload FROM {self._table('resource_workers')}"
+            ).fetchall()]
+            active = db.execute(
+                f"SELECT COUNT(*) AS count FROM {self._table('resource_leases')} WHERE expires_at>%s",
+                (now,),
+            ).fetchone()["count"]
+            return {
+                "queued": counts.get("queued", 0), "active_leases": active,
+                "healthy_workers": sum(worker.healthy for worker in workers),
+                "registered_workers": len(workers), "failed": counts.get("failed", 0),
+                "completed": counts.get("completed", 0),
+            }
