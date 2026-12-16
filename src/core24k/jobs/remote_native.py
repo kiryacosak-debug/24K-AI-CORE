@@ -9,11 +9,11 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from typing import Callable, Mapping
+from typing import Callable, Mapping, cast
 
 from core24k.auth.session import PrincipalContext, require_same_tenant
 from core24k.jobs.engine import GenerationJob, JobOperation, JobStatus
-from core24k.jobs.worker import GenerationBackend
+from core24k.jobs.worker import GenerationBackend, WorkerExecutionContext
 from core24k.scheduling.remote_worker import (
     RemoteExecutionFailure,
     RemoteWorkerExecutionContext,
@@ -80,6 +80,8 @@ class RemoteNativeTaskExecutor:
 
         try:
             principal = self.principal_context_resolver(command)
+            if not isinstance(principal, PrincipalContext):
+                raise PermissionError("task principal could not be authenticated")
             require_same_tenant(command.tenant_id, principal)
             now = int(self.clock())
             if principal.expires_at <= now:
@@ -125,7 +127,7 @@ class RemoteNativeTaskExecutor:
             native_context = _NativeExecutionContext(
                 context, principal, command, self.cancellation_resolver,
             )
-            result_ref = backend.execute(job, native_context)
+            result_ref = backend.execute(job, cast(WorkerExecutionContext, native_context))
             if not isinstance(result_ref, str) or not result_ref.strip():
                 raise RuntimeError("native backend returned no private result reference")
             return (result_ref,), {
