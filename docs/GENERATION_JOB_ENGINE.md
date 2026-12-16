@@ -132,3 +132,13 @@ so a restarted process can validate a later observed action trace and final
 symbolic state without needing the original in-memory GroundedPlan object.
 Completed predictions are not rehydrated as pending work; unrelated ledger
 entries are ignored.
+
+
+## Atomic cognitive observation journal
+
+PostgreSQL feedback persistence can record a plan outcome and its canonical
+observation payload in one transaction. The tenant-scoped journal uses the
+outcome ID as its idempotency key and stores a SHA-256 digest of the canonical
+payload. Replaying the same observation is a no-op; reusing the ID with a
+different payload is rejected. This closes the crash window between durable
+outcome insertion and recording the observation for later reconciliation.

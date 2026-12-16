@@ -156,9 +156,25 @@ class PlanExecutionObserver:
         if (feedback_store is None) != (context is None):
             raise ValueError("feedback_store and authenticated context must be supplied together")
         if feedback_store is not None:
-            if not callable(getattr(feedback_store, "append_outcome", None)):
-                raise TypeError("feedback_store must provide append_outcome(outcome, context=...)")
-            feedback_store.append_outcome(outcome, context=context)
+            atomic_observation = getattr(feedback_store, "append_plan_observation", None)
+            if callable(atomic_observation):
+                atomic_observation(
+                    outcome,
+                    payload={
+                        "prediction_id": plan_id,
+                        "outcome_id": outcome_id,
+                        "observed_actions": list(observed_actions),
+                        "goal_achieved": achieved,
+                        "final_state_facts": sorted(final_state.facts),
+                        "verified": verified,
+                        "provenance": provenance,
+                    },
+                    context=context,
+                )
+            else:
+                if not callable(getattr(feedback_store, "append_outcome", None)):
+                    raise TypeError("feedback_store must provide append_outcome(outcome, context=...)")
+                feedback_store.append_outcome(outcome, context=context)
         self.ledger.record_outcome(outcome)
         assessment = self.ledger.assess(plan_id)
         return PlanObservation(

@@ -61,6 +61,34 @@ class PostgresLearningLedgerStore:
                     except Exception as exc:
                         if getattr(exc,"sqlstate",None)=="23505":raise ValueError("duplicate prediction ID in tenant feedback ledger") from exc
                         raise
+    def append_plan_observation(self,outcome:PredictionOutcome,*,payload:dict[str,Any],context:PrincipalContext)->None:
+        """Atomically persist a plan outcome and its replay-safe observation journal entry."""
+        import hashlib
+        if not isinstance(outcome,PredictionOutcome):raise TypeError("outcome must be a PredictionOutcome")
+        if not isinstance(payload,dict):raise TypeError("payload must be a dictionary")
+        tenant=self._tenant(context)
+        encoded=__import__("json").dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False)
+        digest=hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        with self._connection_factory() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    self._install_tenant(cursor,context)
+                    cursor.execute("""SELECT payload_sha256 FROM core_cognitive_observation_journal
+                    WHERE tenant_id=%s AND observation_id=%s""",(tenant,outcome.outcome_id))
+                    existing=cursor.fetchone()
+                    if existing is not None:
+                        if str(existing[0])!=digest:raise ValueError("observation_id replay payload conflict")
+                        return
+                    cursor.execute("""SELECT prediction_id,strategy_id,expected_outcome,created_at,context_ref
+                    FROM core_feedback_predictions WHERE tenant_id=%s AND prediction_id=%s""",(tenant,outcome.prediction_id))
+                    row=cursor.fetchone()
+                    if row is None:raise KeyError(f"unknown prediction_id: {outcome.prediction_id}")
+                    check=LearningLedger();check.record_prediction(self._prediction(row));check.record_outcome(outcome)
+                    self._insert_outcome(cursor,tenant,outcome)
+                    cursor.execute("""INSERT INTO core_cognitive_observation_journal
+                    (tenant_id,observation_id,prediction_id,payload_sha256,payload_json)
+                    VALUES(%s,%s,%s,%s,%s::jsonb)""",(tenant,outcome.outcome_id,outcome.prediction_id,digest,encoded))
+
     def append_outcome(self,outcome:PredictionOutcome,*,context:PrincipalContext)->None:
         if not isinstance(outcome,PredictionOutcome):raise TypeError("outcome must be a PredictionOutcome")
         tenant=self._tenant(context)
