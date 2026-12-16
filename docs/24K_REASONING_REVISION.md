@@ -44,3 +44,10 @@ perception modules, and a real training/evaluation pipeline.
 The dominant measured error reason maps to a bounded reasoning category (perception, reasoning, execution, missing context, or ambiguous evidence). The proposal records sample count, calibration class, mean bias, mean absolute error, dominant reason, and the calibrator's conservative candidate adjustment. The verified outcome ID remains the supporting evidence reference.
 
 This bridge does not change planner behavior. It creates a reviewable proposal only; the existing explicit decision path remains mandatory. The revision ledger is currently process-local/in-memory, so durable cross-process proposal storage is a separate persistence step and is not implied by this integration.
+
+
+## Durable PostgreSQL revision journal
+
+Apply migration `0026_reasoning_revision_ledger.sql` after the cognitive feedback migrations. Create `PostgresReasoningRevisionStore(connection_factory)` and pass it with the authenticated tenant context to `ReasoningRevisionLedger(store=..., context=...)`. The ledger restores that tenant's proposals and final decisions on construction. New proposals and decisions are persisted before they become visible in the in-process ledger.
+
+The proposal table references the tenant's canonical prediction. The decision table references its proposal and enforces one final decision per proposal with a unique constraint. Both tables use forced row-level security keyed by `app.tenant_id`. The store is append-only through its public API; accepted/rejected decisions do not rewrite proposal records, and acceptance still does not activate a planner or model change.

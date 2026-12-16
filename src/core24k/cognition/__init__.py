@@ -10,6 +10,7 @@ from .planning import EvidenceGroundedPlanner, GroundedPlan
 from .plan_feedback import PlanExecutionObserver, PlanObservation
 from .observation_reconciliation import CognitiveObservationReconciler, InvalidCognitiveObservation
 from .revision import ReasoningErrorKind, ReasoningRevisionLedger, RevisionDecision, RevisionProposal, RevisionStatus
+from .revision_postgres import PostgresReasoningRevisionStore
 from .symbolic import ActionOperator, PlanResult, SymbolicPlanner, WorldState
 
 __all__ = [
@@ -17,7 +18,7 @@ __all__ = [
     "CandidateAudit", "ClaimAudit", "CognitiveCycle", "CognitiveGenerationResult", "CognitiveLearningRelease", "CognitiveConversationResult", "CognitiveThoughtResult", "CognitiveSystemStatus",
     "NativeCognitiveSystem", "ReplannedExecution", "VerifiedExperienceCycle", "DecisionCandidate", "DecisionEngine",
     "DecisionResult", "DecisionForecastRecord", "ForecastCalibrationSummary", "ExperienceCandidateAudit", "ExperienceDecisionCandidate", "ExperienceDecisionEngine", "ExperienceDecisionResult", "BeliefStatus", "Evidence", "PlanResult", "Proposition",
-    "ReasoningErrorKind", "ReasoningRevisionLedger", "RevisionDecision",
+    "ReasoningErrorKind", "ReasoningRevisionLedger", "PostgresReasoningRevisionStore", "RevisionDecision",
     "RevisionProposal", "RevisionStatus", "SymbolicPlanner", "WorldState",
     "project_supported_beliefs", "EvidenceGroundedPlanner", "GroundedPlan",
     "PlanExecutionObserver", "PlanObservation", "CognitiveObservationReconciler",
