@@ -340,7 +340,8 @@ class PostgresResourceScheduler:
 
     def complete(
         self, lease_id: str, *, tenant_id: str, worker_id: str,
-        fencing_token: int, now: float,
+        fencing_token: int, now: float, result_refs: tuple[str, ...] = (),
+        metadata: dict | None = None,
     ) -> None:
         with self._transaction() as db:
             row = self._owned(db, lease_id, tenant_id, worker_id, fencing_token, now)
@@ -349,7 +350,8 @@ class PostgresResourceScheduler:
                 (row["request_id"],),
             )
             db.execute(f"DELETE FROM {self._table('resource_leases')} WHERE lease_id=%s", (lease_id,))
-            self._event(db, row["request_id"], "request.completed", now, worker_id, fencing_token)
+            detail = json.dumps({"result_refs": list(result_refs), "metadata": metadata or {}}, sort_keys=True)
+            self._event(db, row["request_id"], "request.completed", now, worker_id, fencing_token, detail)
 
     def fail(
         self, lease_id: str, *, tenant_id: str, worker_id: str,
