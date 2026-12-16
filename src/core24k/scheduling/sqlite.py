@@ -298,13 +298,15 @@ class SQLiteResourceScheduler:
                                            (lease_id,)).fetchone())
 
     def complete(self, lease_id: str, *, tenant_id: str, worker_id: str,
-                 fencing_token: int, now: float) -> None:
+                 fencing_token: int, now: float, result_refs: tuple[str, ...] = (),
+                 metadata: dict | None = None) -> None:
         with self._transaction() as db:
             row = self._owned(db, lease_id, tenant_id, worker_id, fencing_token, now)
             db.execute("UPDATE resource_requests SET state='completed' WHERE request_id=?",
                        (row["request_id"],))
             db.execute("DELETE FROM resource_leases WHERE lease_id=?", (lease_id,))
-            self._event(db, row["request_id"], "request.completed", now, worker_id, fencing_token)
+            detail = json.dumps({"result_refs": list(result_refs), "metadata": metadata or {}}, sort_keys=True)
+            self._event(db, row["request_id"], "request.completed", now, worker_id, fencing_token, detail)
 
     def fail(self, lease_id: str, *, tenant_id: str, worker_id: str,
              fencing_token: int, now: float, retryable: bool = True) -> None:
