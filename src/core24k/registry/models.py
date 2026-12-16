@@ -159,3 +159,19 @@ class VerifiedModelRegistry:
             tokens.add(f"modality:{record.engine.info.modality.value}")
             tokens.update(f"task:{task.value}" for task in record.manifest.tasks)
         return frozenset(tokens)
+
+    def resource_request(
+        self, request_id: str, tenant_id: str, model_id: str, task: TaskType, *,
+        priority: int = 0, submitted_at: float = 0.0, max_attempts: int = 3,
+    ):
+        """Create placement constraints only from the registered approved manifest."""
+        record = self.get(model_id)
+        if not record.enabled:
+            raise PermissionError("model is disabled")
+        if task not in record.manifest.tasks or not record.engine.supports(task):
+            raise ValueError("model does not support requested task")
+        from core24k.scheduling.resources import ResourceRequest
+        return ResourceRequest.for_model(
+            request_id, tenant_id, model_id, task, record.manifest.resources,
+            priority=priority, submitted_at=submitted_at, max_attempts=max_attempts,
+        )

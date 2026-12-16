@@ -83,25 +83,19 @@ class ResourceRequest:
         requirements: object, *, priority: int = 0, submitted_at: float = 0.0,
         max_attempts: int = 3,
     ) -> "ResourceRequest":
-        """Build a placement request from a verified model's resource contract."""
         devices = tuple(getattr(requirements, "supported_devices", ("cpu",)))
         requires_gpu = bool(getattr(requirements, "requires_gpu", False))
         if requires_gpu:
             devices = tuple(device for device in devices if device != "cpu")
+        task_value = getattr(task, "value", task)
         return cls(
-            request_id=request_id,
-            tenant_id=tenant_id,
-            operation=str(task),
+            request_id=request_id, tenant_id=tenant_id, operation=str(task_value),
             memory_mb=0,
-            required_capabilities=frozenset({
-                f"model:{model_id}", f"task:{getattr(task, 'value', task)}"
-            }),
-            priority=priority,
-            submitted_at=submitted_at,
+            required_capabilities=frozenset({f"model:{model_id}", f"task:{task_value}"}),
+            priority=priority, submitted_at=submitted_at,
             minimum_vram_mb=int(getattr(requirements, "minimum_vram_mb", 0)),
             minimum_ram_mb=int(getattr(requirements, "minimum_ram_mb", 0)),
-            requires_gpu=requires_gpu,
-            supported_devices=devices,
+            requires_gpu=requires_gpu, supported_devices=devices,
             max_attempts=max_attempts,
         )
 
@@ -130,6 +124,7 @@ class ResourceScheduler:
         self._workers: dict[str, WorkerCapacity] = {}
         self._queue: dict[str, ResourceRequest] = {}
         self._leases: dict[str, ResourceLease] = {}
+        self._running_requests: dict[str, ResourceRequest] = {}
         self._attempts: dict[str, int] = {}
         self._failed: dict[str, ResourceRequest] = {}
         self._lock = RLock()
@@ -154,7 +149,7 @@ class ResourceScheduler:
     def submit(self, request: ResourceRequest) -> None:
         with self._lock:
             if (request.request_id in self._queue or request.request_id in self._failed
-                    or any(x.request_id == request.request_id for x in self._leases.values())):
+                    or any(item.request_id == request.request_id for item in self._leases.values())):
                 raise ValueError("duplicate resource request")
             self._attempts.setdefault(request.request_id, 0)
             self._queue[request.request_id] = request
@@ -163,7 +158,7 @@ class ResourceScheduler:
         expired = [key for key, lease in self._leases.items() if lease.expires_at <= now]
         for key in expired:
             lease = self._leases.pop(key)
-            request = self._request_for_lease(lease)
+            request = self._running_requests.pop(lease.lease_id, None)
             if request is None:
                 continue
             next_attempt = lease.attempt + 1
@@ -174,14 +169,9 @@ class ResourceScheduler:
                 self._queue[request.request_id] = request
         return list(self._leases.values())
 
-    def _request_for_lease(self, lease: ResourceLease) -> ResourceRequest | None:
-        # Keep the original request beside the lease while it is running.
-        return self._running_requests.pop(lease.lease_id, None)
-
     def schedule(self, *, now: float) -> tuple[ResourceLease, ...]:
+        """Allocate compatible requests in priority/FIFO order."""
         with self._lock:
-            if not hasattr(self, "_running_requests"):
-                self._running_requests: dict[str, ResourceRequest] = {}
             active = self._active(now)
             allocated: list[ResourceLease] = []
             ordered = sorted(
@@ -206,8 +196,7 @@ class ResourceScheduler:
                     used_generic = sum(lease.memory_mb for lease in worker_leases)
                     used_ram = sum(lease.ram_mb for lease in worker_leases)
                     used_vram = sum(lease.vram_mb for lease in worker_leases)
-                    ram_need = request.minimum_ram_mb
-                    vram_need = request.minimum_vram_mb
+                    ram_need, vram_need = request.minimum_ram_mb, request.minimum_vram_mb
                     if worker.ram_capacity_mb - used_ram < ram_need:
                         continue
                     if worker.vram_capacity_mb - used_vram < vram_need:
@@ -224,14 +213,12 @@ class ResourceScheduler:
                 if not candidates:
                     continue
                 worker = min(candidates, key=lambda item: (item[0], item[1], item[2]))[3]
-                ram_need = request.minimum_ram_mb
-                vram_need = request.minimum_vram_mb
                 lease = ResourceLease(
                     lease_id=str(uuid4()), request_id=request.request_id,
                     tenant_id=request.tenant_id, worker_id=worker.worker_id,
                     memory_mb=request.memory_mb, expires_at=now + self.lease_seconds,
                     attempt=self._attempts.get(request.request_id, 0),
-                    ram_mb=ram_need, vram_mb=vram_need,
+                    ram_mb=request.minimum_ram_mb, vram_mb=request.minimum_vram_mb,
                 )
                 self._leases[lease.lease_id] = lease
                 self._running_requests[lease.lease_id] = request
@@ -299,9 +286,7 @@ class ResourceScheduler:
         with self._lock:
             active = self._active(now)
             return {
-                "queued": len(self._queue),
-                "active_leases": len(active),
+                "queued": len(self._queue), "active_leases": len(active),
                 "healthy_workers": sum(worker.healthy for worker in self._workers.values()),
-                "registered_workers": len(self._workers),
-                "failed": len(self._failed),
+                "registered_workers": len(self._workers), "failed": len(self._failed),
             }

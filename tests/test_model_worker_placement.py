@@ -1,4 +1,5 @@
 import hashlib
+import pytest
 
 from core24k.contracts import (
     ComponentLicense, EngineCapabilities, GenerationResult, Modality,
@@ -7,9 +8,7 @@ from core24k.contracts import (
 from core24k.factory.manifest import ModelManifest
 from core24k.inference.hardware_probe import GPUDevice, HardwareSnapshot
 from core24k.registry.models import VerifiedModelRegistry
-from core24k.scheduling import (
-    ResourceRequest, ResourceScheduler, WorkerAgent, WorkerAgentConfig,
-)
+from core24k.scheduling import ResourceScheduler, WorkerAgent, WorkerAgentConfig
 
 
 class FixedProbe:
@@ -25,9 +24,7 @@ class FixedProbe:
 class FakeEngine:
     def __init__(self, info):
         self.info = info
-        self.capabilities = EngineCapabilities(
-            "test-engine", info.modality, info.tasks,
-        )
+        self.capabilities = EngineCapabilities("test-engine", info.modality, info.tasks)
 
     def supports(self, task):
         return task in self.info.tasks
@@ -62,24 +59,25 @@ def verified_registry(tmp_path):
     )
     registry = VerifiedModelRegistry()
     registry.register(manifest, checkpoint, FakeEngine(info))
-    return registry, requirements
+    return registry
 
 
 def test_registry_exports_only_enabled_models_for_compatible_device(tmp_path):
-    registry, _ = verified_registry(tmp_path)
+    registry = verified_registry(tmp_path)
     assert "model:native-image" in registry.worker_capabilities("cuda")
     assert "task:text_to_image" in registry.worker_capabilities("cuda")
     assert registry.worker_capabilities("cpu") == frozenset()
     registry.set_enabled("native-image", enabled=False)
     assert registry.worker_capabilities("cuda") == frozenset()
+    with pytest.raises(PermissionError, match="disabled"):
+        registry.resource_request("job-disabled", "tenant", "native-image", TaskType.TEXT_TO_IMAGE)
 
 
 def test_worker_heartbeat_refreshes_capabilities_from_live_registry(tmp_path):
-    registry, _ = verified_registry(tmp_path)
+    registry = verified_registry(tmp_path)
     scheduler = ResourceScheduler()
     agent = WorkerAgent(
-        WorkerAgentConfig("gpu-worker", 1),
-        FixedProbe(), scheduler,
+        WorkerAgentConfig("gpu-worker", 1), FixedProbe(), scheduler,
         capability_provider=registry.worker_capabilities,
     )
     first = agent.heartbeat()
@@ -90,17 +88,15 @@ def test_worker_heartbeat_refreshes_capabilities_from_live_registry(tmp_path):
 
 
 def test_verified_model_requirements_drive_automatic_worker_placement(tmp_path):
-    registry, requirements = verified_registry(tmp_path)
+    registry = verified_registry(tmp_path)
     scheduler = ResourceScheduler()
     agent = WorkerAgent(
-        WorkerAgentConfig("gpu-worker", 1),
-        FixedProbe(), scheduler,
+        WorkerAgentConfig("gpu-worker", 1), FixedProbe(), scheduler,
         capability_provider=registry.worker_capabilities,
     )
     agent.heartbeat()
-    request = ResourceRequest.for_model(
-        "render-1", "tenant-1", "native-image",
-        TaskType.TEXT_TO_IMAGE, requirements,
+    request = registry.resource_request(
+        "render-1", "tenant-1", "native-image", TaskType.TEXT_TO_IMAGE,
     )
     scheduler.submit(request)
     leases = scheduler.schedule(now=10)
