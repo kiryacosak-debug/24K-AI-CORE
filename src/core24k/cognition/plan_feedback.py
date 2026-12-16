@@ -207,6 +207,10 @@ class PlanExecutionObserver:
             raise PermissionError("canonical outcome payload is malformed") from None
         expected_payload = {
             "goal": self._goal_ids(plan),
+            "goal_items": [
+                {"subject": item.subject, "attribute": item.attribute, "value": item.value}
+                for item in plan.requested_goals
+            ],
             "actions": list(observation.observed_actions),
             "achieved": observation.goal_achieved,
             "final_state": sorted(observation.final_state.facts),

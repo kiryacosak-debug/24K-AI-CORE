@@ -1,1 +1,0 @@
-"""Engine adapters live here; keep vendor SDKs outside the core contracts."""

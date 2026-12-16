@@ -1,1 +1,0 @@
-"""Confidence-aware geometry and pose validation contracts."""
