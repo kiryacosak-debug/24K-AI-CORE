@@ -36,7 +36,9 @@ class WorkerLease(Protocol):
 class WorkerTransportScheduler(Protocol):
     def register_worker(self, worker: WorkerCapacity, *, now: float = ...) -> None: ...
     def schedule(self, *, now: float, worker_id: str | None = None) -> tuple[WorkerLease, ...]: ...
-    def get_request(self, request_id: str) -> ResourceRequest: ...
+    def get_request_for_lease(
+        self, lease_id: str, *, worker_id: str, fencing_token: int, now: float,
+    ) -> ResourceRequest: ...
     def heartbeat_worker(self, worker_id: str, *, healthy: bool, now: float = ...) -> None: ...
     def renew(self, lease_id: str, *, tenant_id: str, worker_id: str,
               fencing_token: int, now: float) -> WorkerLease: ...
@@ -202,7 +204,10 @@ def create_worker_router(
             leases = scheduler.schedule(now=float(now), worker_id=envelope.worker_id)
             assignments: list[dict[str, Any]] = []
             for lease in leases:
-                task = scheduler.get_request(lease.request_id)
+                task = scheduler.get_request_for_lease(
+                    lease.lease_id, worker_id=envelope.worker_id,
+                    fencing_token=lease.fencing_token, now=float(now),
+                )
                 command = LeaseCommand(
                     lease_id=lease.lease_id,
                     request_id=lease.request_id,
