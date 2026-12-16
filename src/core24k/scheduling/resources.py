@@ -5,7 +5,7 @@ backend is a separate adapter and is required for multi-process/multi-host use.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from threading import RLock
 from uuid import uuid4
 
@@ -60,6 +60,8 @@ class ResourceRequest:
     requires_gpu: bool = False
     supported_devices: tuple[str, ...] = ("cpu", "cuda", "mps")
     max_attempts: int = 3
+    input_refs: tuple[str, ...] = ()
+    parameters: dict[str, object] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.request_id.strip() or not self.tenant_id.strip() or not self.operation.strip():
@@ -70,6 +72,8 @@ class ResourceRequest:
             raise ValueError("invalid request priority")
         if self.max_attempts < 1:
             raise ValueError("max_attempts must be positive")
+        if any(not item or item.strip() != item for item in self.input_refs):
+            raise ValueError("input_refs must be non-empty opaque identifiers")
         if not self.supported_devices or any(
             device not in {"cpu", "cuda", "mps"} for device in self.supported_devices
         ):
