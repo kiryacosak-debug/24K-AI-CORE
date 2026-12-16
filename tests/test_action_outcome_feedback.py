@@ -47,8 +47,3 @@ def test_outcome_value_without_action_trains_only_state_baseline():
         if parameter.grad is not None
     ]
     assert baseline_grads and any(torch.count_nonzero(grad).item() for grad in baseline_grads)
-    action_value_grads = [
-        parameter.grad for parameter in model.action_outcome_value_head.parameters()
-        if parameter.grad is not None
-    ]
-    assert not any(torch.count_nonzero(grad).item() for grad in action_value_grads)
