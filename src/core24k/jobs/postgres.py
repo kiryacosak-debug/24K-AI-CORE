@@ -48,8 +48,10 @@ def _dt(value: float) -> datetime:
 class PostgresGenerationJobRepository(GenerationJobRepository):
     """Durable repository. The supplied DB role must be tenant-RLS constrained."""
 
-    def __init__(self, connection_factory: ConnectionFactory) -> None:
+    def __init__(self, connection_factory: ConnectionFactory, *, outbox_connection_factory: ConnectionFactory | None = None) -> None:
         self._connection_factory = connection_factory
+        # Configure a dedicated internal DB role for cross-tenant outbox relay operations.
+        self._outbox_connection_factory = outbox_connection_factory or connection_factory
 
     @staticmethod
     def _tenant(cursor: Any, context: PrincipalContext) -> None:
@@ -97,7 +99,18 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                     if row is not None:
                         created = _job(row)
                         self._event(cursor, created, context.principal.user_id, "job.queued", None, JobStatus.QUEUED, job.created_at)
-                        # Job and notification are committed atomically in this transaction.
+                        # Job, resource dispatch intent and domain notification commit atomically.
+                        from core24k.jobs.outbox import resource_request_for_job
+                        resource_payload = resource_request_for_job(created)
+                        cursor.execute(
+                            """INSERT INTO generation_resource_outbox
+                            (event_id, job_id, tenant_id, payload, state, attempts,
+                             available_at, result_synced, created_at, updated_at)
+                            VALUES (%s, %s, %s, %s::jsonb, 'pending', 0, %s, FALSE, %s, %s)""",
+                            (str(uuid4()), created.job_id, created.tenant_id,
+                             json.dumps(resource_payload), _dt(job.created_at),
+                             _dt(job.created_at), _dt(job.created_at)),
+                        )
                         cursor.execute(
                             """INSERT INTO core_outbox
                             (outbox_id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload, created_at, available_at)
@@ -316,6 +329,144 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                     updated = _job(cursor.fetchone())
                     self._event(cursor, updated, job.lease_owner or job.owner_subject, "job.cancelled", JobStatus.RUNNING, JobStatus.CANCELLED, now)
                     return updated
+
+
+    def _outbox_factory(self) -> ConnectionFactory:
+        return self._outbox_connection_factory
+
+    def claim_resource_outbox(self, *, now: float, lease_seconds: int = 30, limit: int = 20) -> tuple[dict[str, object], ...]:
+        if not 1 <= lease_seconds <= 300 or not 1 <= limit <= 100:
+            raise ValueError("invalid outbox claim limits")
+        claimed = []
+        with self._outbox_factory()() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """SELECT event_id, job_id, tenant_id, payload, attempts
+                        FROM generation_resource_outbox
+                        WHERE (state = 'pending' AND available_at <= %s)
+                           OR (state = 'dispatching' AND lease_expires_at <= %s)
+                        ORDER BY created_at, event_id LIMIT %s FOR UPDATE SKIP LOCKED""",
+                        (_dt(now), _dt(now), limit),
+                    )
+                    for row in cursor.fetchall():
+                        token = str(uuid4())
+                        cursor.execute(
+                            """UPDATE generation_resource_outbox
+                            SET state = 'dispatching', attempts = attempts + 1,
+                                lease_token = %s, lease_expires_at = %s, updated_at = %s
+                            WHERE event_id = %s RETURNING attempts""",
+                            (token, _dt(now + lease_seconds), _dt(now), row[0]),
+                        )
+                        attempt = cursor.fetchone()[0]
+                        payload = row[3] if isinstance(row[3], dict) else json.loads(row[3])
+                        claimed.append({"event_id": str(row[0]), "job_id": str(row[1]),
+                            "tenant_id": str(row[2]), "payload": payload,
+                            "attempt": int(attempt), "lease_token": token})
+        return tuple(claimed)
+
+    def mark_resource_outbox_dispatched(self, event_id: str, lease_token: str, *, now: float) -> None:
+        with self._outbox_factory()() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """UPDATE generation_resource_outbox SET state = 'dispatched',
+                        lease_token = NULL, lease_expires_at = NULL, last_error = NULL, updated_at = %s
+                        WHERE event_id = %s AND state = 'dispatching' AND lease_token = %s
+                          AND lease_expires_at > %s""",
+                        (_dt(now), event_id, lease_token, _dt(now)),
+                    )
+                    if cursor.rowcount != 1:
+                        raise LeaseLost("outbox dispatch lease was lost")
+
+    def retry_resource_outbox(self, event_id: str, lease_token: str, *, now: float,
+                              error_code: str, retry_delay: float, max_attempts: int = 12) -> None:
+        if (not re.fullmatch(r"[a-z0-9_.-]{1,96}", error_code)
+                or not 0 <= retry_delay <= 86400 or not 1 <= max_attempts <= 100):
+            raise ValueError("invalid outbox retry policy")
+        with self._outbox_factory()() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """SELECT attempts FROM generation_resource_outbox
+                        WHERE event_id = %s AND state = 'dispatching'
+                          AND lease_token = %s AND lease_expires_at > %s FOR UPDATE""",
+                        (event_id, lease_token, _dt(now)),
+                    )
+                    row = cursor.fetchone()
+                    if row is None:
+                        raise LeaseLost("outbox dispatch lease was lost")
+                    state = "dead" if int(row[0]) >= max_attempts else "pending"
+                    cursor.execute(
+                        """UPDATE generation_resource_outbox SET state = %s, available_at = %s,
+                        lease_token = NULL, lease_expires_at = NULL, last_error = %s, updated_at = %s
+                        WHERE event_id = %s""",
+                        (state, _dt(now + retry_delay), error_code, _dt(now), event_id),
+                    )
+
+    def list_dispatched_resource_outbox(self, *, limit: int = 100) -> tuple[dict[str, str], ...]:
+        if not 1 <= limit <= 500:
+            raise ValueError("outbox reconciliation limit must be between 1 and 500")
+        with self._outbox_factory()() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """SELECT event_id, job_id, tenant_id FROM generation_resource_outbox
+                        WHERE state = 'dispatched' AND result_synced = FALSE
+                        ORDER BY updated_at, event_id LIMIT %s""", (limit,))
+                    return tuple({"event_id": str(r[0]), "job_id": str(r[1]), "tenant_id": str(r[2])}
+                                 for r in cursor.fetchall())
+
+    def reconcile_resource_success(self, job_id: str, tenant_id: str, result_ref: str, *, now: float) -> bool:
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", result_ref):
+            raise ValueError("result_ref must be an opaque private asset identifier")
+        with self._outbox_factory()() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.execute(f"SELECT {_COLUMNS} FROM core_generation_jobs WHERE job_id = %s AND tenant_id = %s FOR UPDATE",
+                                   (job_id, tenant_id))
+                    row = cursor.fetchone()
+                    if row is None:
+                        return False
+                    job = _job(row)
+                    if job.status in (JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED):
+                        return True
+                    cursor.execute(f"""UPDATE core_generation_jobs SET status = 'succeeded', result_ref = %s,
+                        updated_at = %s, finished_at = %s, lease_owner = NULL, lease_token = NULL,
+                        lease_expires_at = NULL WHERE job_id = %s RETURNING {_COLUMNS}""",
+                        (result_ref, _dt(now), _dt(now), job_id))
+                    updated = _job(cursor.fetchone())
+                    self._event(cursor, updated, "resource_scheduler", "job.succeeded", job.status, JobStatus.SUCCEEDED, now)
+                    return True
+
+    def reconcile_resource_failure(self, job_id: str, tenant_id: str, *, now: float) -> bool:
+        with self._outbox_factory()() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.execute(f"SELECT {_COLUMNS} FROM core_generation_jobs WHERE job_id = %s AND tenant_id = %s FOR UPDATE",
+                                   (job_id, tenant_id))
+                    row = cursor.fetchone()
+                    if row is None:
+                        return False
+                    job = _job(row)
+                    if job.status in (JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED):
+                        return True
+                    cursor.execute(f"""UPDATE core_generation_jobs SET status = 'failed',
+                        error_code = 'resource_execution_failed', updated_at = %s, finished_at = %s,
+                        lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
+                        WHERE job_id = %s RETURNING {_COLUMNS}""", (_dt(now), _dt(now), job_id))
+                    updated = _job(cursor.fetchone())
+                    self._event(cursor, updated, "resource_scheduler", "job.failed", job.status,
+                                JobStatus.FAILED, now, "resource_execution_failed")
+                    return True
+
+    def mark_resource_result_synced(self, event_id: str, *, now: float) -> None:
+        with self._outbox_factory()() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.execute("""UPDATE generation_resource_outbox SET result_synced = TRUE,
+                        updated_at = %s WHERE event_id = %s AND state = 'dispatched'""",
+                        (_dt(now), event_id))
 
     def events_for(self, job_id: str, context: PrincipalContext) -> tuple[JobEvent, ...]:
         self.get(job_id, context)

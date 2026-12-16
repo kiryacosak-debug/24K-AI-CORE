@@ -16,6 +16,7 @@ from core24k.auth.session import (
     AuthenticationError, IdentityVerifier, PrincipalContext, authenticate_bearer_token,
 )
 from core24k.jobs.sqlite import SQLiteGenerationJobRepository
+from core24k.jobs.engine import GenerationJobRepository
 from core24k.profiles.access import ProfileRecord, ProfileVisibility
 from core24k.profiles.store import ProfileRepository
 from core24k.storage.private_assets import AssetKind, AssetStorageError, PrivateAssetService
@@ -65,6 +66,7 @@ def create_app(
     *,
     verifier: IdentityVerifier,
     jobs: GenerationJobService | None = None,
+    job_repository: GenerationJobRepository | None = None,
     expected_issuer: str,
     expected_audience: str,
     database_path: str | Path = "data/24k-core.sqlite3",
@@ -84,8 +86,11 @@ def create_app(
                          worker_nonce_store is not None)
     if any(worker_configured) and not all(worker_configured):
         raise ValueError("remote worker scheduler, secret resolver and nonce store must be configured together")
+    if jobs is not None and job_repository is not None:
+        raise ValueError('supply either jobs or job_repository, not both')
     if jobs is None:
-        jobs = GenerationJobService(SQLiteGenerationJobRepository(database_path))
+        repository = job_repository or SQLiteGenerationJobRepository(database_path)
+        jobs = GenerationJobService(repository)
     if resource_scheduler is not None and resource_outbox_worker is None:
         repository = jobs.repository
         required_repository_methods = (
