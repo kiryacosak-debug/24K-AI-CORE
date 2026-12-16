@@ -20,6 +20,10 @@ from core24k.profiles.access import ProfileRecord, ProfileVisibility
 from core24k.profiles.store import ProfileRepository
 from core24k.storage.private_assets import AssetKind, AssetStorageError, PrivateAssetService
 from core24k.storage.factory import build_sqlite_private_asset_service
+from core24k.scheduling.worker_protocol import NonceStore
+from core24k.scheduling.worker_transport import (
+    WorkerSecretResolver, WorkerTransportScheduler, create_worker_router,
+)
 from core24k.jobs.engine import (
     GenerationJobService, IdempotencyConflict, JobConflict, JobNotFound,
     JobOperation, JobRequest, JobStatus,
@@ -64,10 +68,17 @@ def create_app(
     assets: PrivateAssetService | None = None,
     clock: Callable[[], float] = time.time,
     native_worker: object | None = None,
+    resource_scheduler: WorkerTransportScheduler | None = None,
+    worker_secret_resolver: WorkerSecretResolver | None = None,
+    worker_nonce_store: NonceStore | None = None,
 ) -> FastAPI:
     """Create an app with dependencies supplied by the deployment, never from clients."""
     if not expected_issuer.strip() or not expected_audience.strip():
         raise ValueError("issuer and audience configuration are required")
+    worker_configured = (resource_scheduler is not None, worker_secret_resolver is not None,
+                         worker_nonce_store is not None)
+    if any(worker_configured) and not all(worker_configured):
+        raise ValueError("remote worker scheduler, secret resolver and nonce store must be configured together")
     if jobs is None:
         jobs = GenerationJobService(SQLiteGenerationJobRepository(database_path))
     if profiles is None and assets is None:
@@ -100,6 +111,11 @@ def create_app(
 
     app = FastAPI(title="24K AI CORE", version="0.3.0", lifespan=lifespan)
     app.state.native_worker_enabled = native_worker is not None
+    app.state.remote_worker_enabled = resource_scheduler is not None
+    if resource_scheduler is not None and worker_secret_resolver is not None and worker_nonce_store is not None:
+        app.include_router(create_worker_router(
+            resource_scheduler, worker_secret_resolver, worker_nonce_store, clock=clock,
+        ))
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def studio() -> HTMLResponse:
