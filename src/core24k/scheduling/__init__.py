@@ -25,3 +25,15 @@ __all__ += [
 
 from .worker_transport import create_worker_router
 __all__ += ["create_worker_router"]
+
+from .worker_client import RemoteWorkerClient, UrllibWorkerTransport, WorkerHTTPTransport
+from .remote_worker import (
+    RemoteExecutionFailure, RemoteTaskExecutor, RemoteWorkerExecutionContext,
+    RemoteWorkerOutcome, RemoteWorkerProcess,
+)
+from .worker_protocol import SQLiteNonceStore
+__all__ += [
+    "RemoteWorkerClient", "UrllibWorkerTransport", "WorkerHTTPTransport",
+    "RemoteExecutionFailure", "RemoteTaskExecutor", "RemoteWorkerExecutionContext",
+    "RemoteWorkerOutcome", "RemoteWorkerProcess", "SQLiteNonceStore",
+]
