@@ -142,6 +142,27 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
                 CREATE INDEX IF NOT EXISTS generation_resource_outbox_pending
                     ON generation_resource_outbox(state,available_at,created_at);
             """)
+        # Upgrade existing queued jobs into the dispatch outbox exactly once.
+        from core24k.jobs.outbox import resource_request_for_job
+        with self._transaction() as db:
+            rows = db.execute(
+                f"""SELECT {_COLUMNS} FROM generation_jobs j
+                WHERE j.status='queued' AND NOT EXISTS (
+                    SELECT 1 FROM generation_resource_outbox o WHERE o.job_id=j.job_id
+                )"""
+            ).fetchall()
+            for row in rows:
+                job = _job(row)
+                resource_request = resource_request_for_job(job)
+                db.execute(
+                    """INSERT INTO generation_resource_outbox
+                    (event_id,job_id,tenant_id,payload,state,attempts,available_at,
+                     created_at,updated_at)
+                    VALUES(?,?,?,?,'pending',0,?,?,?)""",
+                    (str(uuid4()), job.job_id, job.tenant_id,
+                     json.dumps(resource_request, sort_keys=True, separators=(",", ":")),
+                     job.created_at, job.created_at, job.created_at),
+                )
 
     @staticmethod
     def _event(
