@@ -48,11 +48,49 @@ class RemoteWorkerExecutionContext:
         self.clock = clock
         self.last_progress = 0.0
         self.last_renewal_at = 0.0
+        self.renewal_error: Exception | None = None
+        self._renewal_stop = threading.Event()
+        self._renewal_thread: threading.Thread | None = None
+        self._heartbeat_lock = threading.Lock()
 
     def heartbeat(self, progress: float, detail_code: str = "running") -> None:
-        self.client.renew(self.command, progress, detail_code)
-        self.last_progress = progress
-        self.last_renewal_at = self.clock()
+        with self._heartbeat_lock:
+            if self.renewal_error is not None:
+                raise RemoteExecutionFailure("lease_renewal_failed", retryable=True)
+            self.client.renew(self.command, progress, detail_code)
+            self.last_progress = progress
+            self.last_renewal_at = self.clock()
+
+    def start_renewal(self, interval_seconds: float) -> None:
+        """Renew a long-running lease even when an executor has no progress callbacks."""
+        if not 1 <= interval_seconds <= 120 or self._renewal_thread is not None:
+            raise ValueError("invalid or duplicate lease renewal loop")
+        self._renewal_stop.clear()
+
+        def renew_until_stopped() -> None:
+            while not self._renewal_stop.wait(interval_seconds):
+                try:
+                    self.heartbeat(self.last_progress, "running")
+                except Exception as exc:
+                    self.renewal_error = exc
+                    self._renewal_stop.set()
+                    return
+
+        self._renewal_thread = threading.Thread(
+            target=renew_until_stopped, name="24k-lease-renewal", daemon=True,
+        )
+        self._renewal_thread.start()
+
+    def stop_renewal(self) -> None:
+        self._renewal_stop.set()
+        thread = self._renewal_thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=5.0)
+        self._renewal_thread = None
+
+    def raise_if_lease_lost(self) -> None:
+        if self.renewal_error is not None:
+            raise RemoteExecutionFailure("lease_renewal_failed", retryable=True) from self.renewal_error
 
 
 class RemoteWorkerProcess:
@@ -66,6 +104,7 @@ class RemoteWorkerProcess:
         *,
         idle_poll_seconds: float = 1.0,
         heartbeat_interval_seconds: float = 20.0,
+        lease_renewal_interval_seconds: float = 20.0,
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -73,11 +112,14 @@ class RemoteWorkerProcess:
             raise ValueError("idle_poll_seconds must be between 0.05 and 60")
         if not 1 <= heartbeat_interval_seconds <= 300:
             raise ValueError("heartbeat_interval_seconds must be between 1 and 300")
+        if not 1 <= lease_renewal_interval_seconds <= 120:
+            raise ValueError("lease_renewal_interval_seconds must be between 1 and 120")
         self.client = client
         self.hello_provider = hello_provider
         self.executor = executor
         self.idle_poll_seconds = idle_poll_seconds
         self.heartbeat_interval_seconds = heartbeat_interval_seconds
+        self.lease_renewal_interval_seconds = lease_renewal_interval_seconds
         self.clock = clock
         self.sleep = sleep
         self._stop = threading.Event()
@@ -100,13 +142,18 @@ class RemoteWorkerProcess:
         context = RemoteWorkerExecutionContext(self.client, command, self.clock)
         try:
             self.client.accept(command)
+            context.start_renewal(self.lease_renewal_interval_seconds)
             result_refs, metadata = self.executor.execute(command, context)
+            context.stop_renewal()
+            context.raise_if_lease_lost()
             self.client.complete(command, result_refs, metadata)
             return RemoteWorkerOutcome(command.request_id, "completed")
         except RemoteExecutionFailure as exc:
+            context.stop_renewal()
             self.client.fail(command, exc.error_code, retryable=exc.retryable)
             return RemoteWorkerOutcome(command.request_id, "failed", exc.error_code)
         except Exception:
+            context.stop_renewal()
             self.client.fail(command, "worker_execution_error", retryable=True)
             return RemoteWorkerOutcome(command.request_id, "failed", "worker_execution_error")
 
