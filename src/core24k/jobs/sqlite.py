@@ -125,6 +125,22 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
                     created_at REAL NOT NULL,
                     UNIQUE(job_id, sequence)
                 );
+                CREATE TABLE IF NOT EXISTS generation_resource_outbox (
+                    event_id TEXT PRIMARY KEY,
+                    job_id TEXT NOT NULL UNIQUE REFERENCES generation_jobs(job_id),
+                    tenant_id TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    state TEXT NOT NULL CHECK(state IN ('pending','dispatching','dispatched','dead')),
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    available_at REAL NOT NULL,
+                    lease_token TEXT,
+                    lease_expires_at REAL,
+                    last_error TEXT,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS generation_resource_outbox_pending
+                    ON generation_resource_outbox(state,available_at,created_at);
             """)
 
     @staticmethod
@@ -210,6 +226,18 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
             except sqlite3.IntegrityError as exc:
                 raise JobConflict("job id or idempotency key already exists") from exc
             self._event(db, job, job.owner_subject, "job.queued", None, job.status, job.created_at)
+            # The user-visible job and dispatch intent commit atomically.
+            from core24k.jobs.outbox import resource_request_for_job
+            resource_request = resource_request_for_job(job)
+            db.execute(
+                """INSERT INTO generation_resource_outbox
+                (event_id,job_id,tenant_id,payload,state,attempts,available_at,
+                 created_at,updated_at)
+                VALUES(?,?,?,?, 'pending',0,?,?,?)""",
+                (str(uuid4()), job.job_id, job.tenant_id,
+                 json.dumps(resource_request, sort_keys=True, separators=(",", ":")),
+                 job.created_at, job.created_at, job.created_at),
+            )
             return job
 
     def get(self, job_id: str, context: PrincipalContext) -> GenerationJob:
@@ -351,6 +379,81 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
             self._event(db, updated, job.lease_owner or job.owner_subject, "job.cancelled",
                         JobStatus.RUNNING, JobStatus.CANCELLED, now)
             return updated
+
+    def claim_resource_outbox(
+        self, *, now: float, lease_seconds: int = 30, limit: int = 20,
+    ) -> tuple[dict[str, object], ...]:
+        if not 1 <= lease_seconds <= 300 or not 1 <= limit <= 100:
+            raise ValueError("invalid outbox claim limits")
+        claimed: list[dict[str, object]] = []
+        with self._transaction() as db:
+            rows = db.execute(
+                """SELECT event_id,job_id,tenant_id,payload,attempts
+                FROM generation_resource_outbox
+                WHERE (state='pending' AND available_at<=?)
+                   OR (state='dispatching' AND lease_expires_at<=?)
+                ORDER BY created_at,event_id LIMIT ?""",
+                (now, now, limit),
+            ).fetchall()
+            for row in rows:
+                token = str(uuid4())
+                updated = db.execute(
+                    """UPDATE generation_resource_outbox
+                    SET state='dispatching',attempts=attempts+1,lease_token=?,
+                        lease_expires_at=?,updated_at=?
+                    WHERE event_id=? AND (
+                        (state='pending' AND available_at<=?)
+                        OR (state='dispatching' AND lease_expires_at<=?)
+                    )""",
+                    (token, now + lease_seconds, now, row["event_id"], now, now),
+                )
+                if updated.rowcount != 1:
+                    continue
+                claimed.append({
+                    "event_id": row["event_id"], "job_id": row["job_id"],
+                    "tenant_id": row["tenant_id"], "payload": json.loads(row["payload"]),
+                    "attempt": int(row["attempts"]) + 1, "lease_token": token,
+                })
+        return tuple(claimed)
+
+    def mark_resource_outbox_dispatched(
+        self, event_id: str, lease_token: str, *, now: float,
+    ) -> None:
+        with self._transaction() as db:
+            changed = db.execute(
+                """UPDATE generation_resource_outbox
+                SET state='dispatched',lease_token=NULL,lease_expires_at=NULL,
+                    last_error=NULL,updated_at=?
+                WHERE event_id=? AND state='dispatching' AND lease_token=?
+                  AND lease_expires_at>?""",
+                (now, event_id, lease_token, now),
+            )
+            if changed.rowcount != 1:
+                raise LeaseLost("outbox dispatch lease was lost")
+
+    def retry_resource_outbox(
+        self, event_id: str, lease_token: str, *, now: float,
+        error_code: str, retry_delay: float, max_attempts: int = 12,
+    ) -> None:
+        if (not re.fullmatch(r"[a-z0-9_.-]{1,96}", error_code)
+                or not 0 <= retry_delay <= 86400 or not 1 <= max_attempts <= 100):
+            raise ValueError("invalid outbox retry policy")
+        with self._transaction() as db:
+            row = db.execute(
+                """SELECT attempts FROM generation_resource_outbox
+                WHERE event_id=? AND state='dispatching' AND lease_token=?
+                  AND lease_expires_at>?""",
+                (event_id, lease_token, now),
+            ).fetchone()
+            if row is None:
+                raise LeaseLost("outbox dispatch lease was lost")
+            state = "dead" if int(row["attempts"]) >= max_attempts else "pending"
+            db.execute(
+                """UPDATE generation_resource_outbox
+                SET state=?,available_at=?,lease_token=NULL,lease_expires_at=NULL,
+                    last_error=?,updated_at=? WHERE event_id=?""",
+                (state, now + retry_delay, error_code, now, event_id),
+            )
 
     def events_for(self, job_id: str, context: PrincipalContext) -> tuple[JobEvent, ...]:
         self.get(job_id, context)
