@@ -16,7 +16,7 @@ try:
 except ImportError:  # API dependencies are optional until the router is constructed.
     Request = Any  # type: ignore[misc,assignment]
 
-from core24k.scheduling.resources import WorkerCapacity
+from core24k.scheduling.resources import ResourceRequest, WorkerCapacity
 from core24k.scheduling.worker_protocol import (
     LeaseCommand, LeaseCompletion, LeaseFailure, LeaseHeartbeat, WorkerHello,
     WorkerMessageKind, WorkerProtocolError, envelope_from_dict,
@@ -36,13 +36,13 @@ class WorkerLease(Protocol):
 class WorkerTransportScheduler(Protocol):
     def register_worker(self, worker: WorkerCapacity, *, now: float = ...) -> None: ...
     def schedule(self, *, now: float, worker_id: str | None = None) -> tuple[WorkerLease, ...]: ...
-    def get_request(self, request_id: str) -> Any: ...
+    def get_request(self, request_id: str) -> ResourceRequest: ...
     def heartbeat_worker(self, worker_id: str, *, healthy: bool, now: float = ...) -> None: ...
     def renew(self, lease_id: str, *, tenant_id: str, worker_id: str,
               fencing_token: int, now: float) -> WorkerLease: ...
     def complete(self, lease_id: str, *, tenant_id: str, worker_id: str,
                  fencing_token: int, now: float, result_refs: tuple[str, ...] = (),
-                 metadata: dict | None = None) -> None: ...
+                 metadata: Mapping[str, Any] | None = None) -> None: ...
     def fail(self, lease_id: str, *, tenant_id: str, worker_id: str,
              fencing_token: int, now: float, retryable: bool = True) -> None: ...
 
@@ -91,7 +91,7 @@ def create_worker_router(
     router = APIRouter()
 
     @router.post("/internal/workers/messages")
-    async def receive_worker_message(request: Request):
+    async def receive_worker_message(request: Request) -> dict[str, Any]:
         raw = await request.body()
         if len(raw) > max_body_bytes:
             raise HTTPException(status_code=413, detail="worker message too large")
@@ -180,7 +180,7 @@ def create_worker_router(
 
 
     @router.post("/internal/workers/claim")
-    async def claim_worker_tasks(request: Request):
+    async def claim_worker_tasks(request: Request) -> dict[str, Any]:
         raw = await request.body()
         if len(raw) > max_body_bytes:
             raise HTTPException(status_code=413, detail="worker message too large")
