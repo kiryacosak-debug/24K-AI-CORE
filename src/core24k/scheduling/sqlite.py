@@ -118,6 +118,13 @@ class SQLiteResourceScheduler:
                     event_type TEXT NOT NULL, worker_id TEXT, fencing_token INTEGER NOT NULL,
                     occurred_at REAL NOT NULL, detail TEXT
                 );
+                CREATE TABLE IF NOT EXISTS resource_results (
+                    request_id TEXT PRIMARY KEY REFERENCES resource_requests(request_id),
+                    tenant_id TEXT NOT NULL, result_refs TEXT NOT NULL,
+                    metadata TEXT NOT NULL, created_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS resource_results_tenant
+                    ON resource_results(tenant_id,created_at);
             """)
 
     @staticmethod
@@ -307,7 +314,17 @@ class SQLiteResourceScheduler:
             db.execute("UPDATE resource_requests SET state='completed' WHERE request_id=?",
                        (row["request_id"],))
             db.execute("DELETE FROM resource_leases WHERE lease_id=?", (lease_id,))
-            detail = json.dumps({"result_refs": list(result_refs), "metadata": metadata or {}}, sort_keys=True)
+            normalized_refs = tuple(result_refs)
+            if not normalized_refs:
+                raise ValueError("completed resource requests require at least one result reference")
+            detail = json.dumps({"result_refs": list(normalized_refs), "metadata": metadata or {}}, sort_keys=True)
+            db.execute(
+                """INSERT INTO resource_results
+                (request_id,tenant_id,result_refs,metadata,created_at)
+                VALUES(?,?,?,?,?)""",
+                (row["request_id"], tenant_id, json.dumps(normalized_refs),
+                 json.dumps(metadata or {}, sort_keys=True), now),
+            )
             self._event(db, row["request_id"], "request.completed", now, worker_id, fencing_token, detail)
 
     def fail(self, lease_id: str, *, tenant_id: str, worker_id: str,
@@ -334,6 +351,23 @@ class SQLiteResourceScheduler:
             db.execute("DELETE FROM resource_leases WHERE lease_id=?", (lease_id,))
             self._event(db, row["request_id"], "request.cancelled", now, worker_id, fencing_token)
 
+
+    def get_result(self, request_id: str, *, tenant_id: str) -> dict[str, object]:
+        """Return persisted output references only to the owning tenant."""
+        with self._connection() as db:
+            row = db.execute(
+                """SELECT result_refs,metadata,created_at FROM resource_results
+                WHERE request_id=? AND tenant_id=?""",
+                (request_id, tenant_id),
+            ).fetchone()
+            if row is None:
+                raise LookupError("resource result unavailable")
+            return {
+                "request_id": request_id,
+                "result_refs": tuple(json.loads(row["result_refs"])),
+                "metadata": json.loads(row["metadata"]),
+                "created_at": row["created_at"],
+            }
 
     def get_request(self, request_id: str) -> ResourceRequest:
         """Return the persisted task contract for an internally claimed lease."""
