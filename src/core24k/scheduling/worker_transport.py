@@ -8,7 +8,12 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Callable, Protocol
+from typing import Any, Callable, Protocol
+
+try:
+    from starlette.requests import Request
+except ImportError:  # API dependencies are optional until the router is constructed.
+    Request = Any  # type: ignore[misc,assignment]
 
 from core24k.scheduling.resources import WorkerCapacity
 from core24k.scheduling.worker_protocol import (
@@ -66,7 +71,7 @@ def create_worker_router(
 ):
     """Create the internal worker-message router; mount it only on a private API."""
     try:
-        from fastapi import APIRouter, HTTPException, Request
+        from fastapi import APIRouter, HTTPException
     except ImportError as exc:
         raise RuntimeError("worker HTTP transport requires the optional 'api' dependencies") from exc
     if max_body_bytes < 1024:
