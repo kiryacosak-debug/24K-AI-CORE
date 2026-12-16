@@ -210,8 +210,15 @@ class SQLiteResourceScheduler:
                 active_by_worker.setdefault(lease["worker_id"], []).append(lease)
                 active_by_tenant[lease["tenant_id"]] = active_by_tenant.get(lease["tenant_id"], 0) + 1
             queued = db.execute(
-                "SELECT * FROM resource_requests WHERE state='queued' ORDER BY created_at,request_id"
+                "SELECT * FROM resource_requests WHERE state='queued'"
             ).fetchall()
+            queued = sorted(
+                queued,
+                key=lambda row: (
+                    -_request_from_json(row["payload"]).priority,
+                    row["created_at"], row["request_id"],
+                ),
+            )
             for row in queued:
                 request = _request_from_json(row["payload"])
                 if active_by_tenant.get(request.tenant_id, 0) >= self.max_active_per_tenant:
