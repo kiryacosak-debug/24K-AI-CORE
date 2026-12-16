@@ -197,7 +197,7 @@ class SQLiteResourceScheduler:
             self._event(db, request.request_id, "lease.expired", now, row["worker_id"],
                         row["fencing_token"], state)
 
-    def schedule(self, *, now: float) -> tuple[DurableResourceLease, ...]:
+    def schedule(self, *, now: float, worker_id: str | None = None) -> tuple[DurableResourceLease, ...]:
         allocated: list[DurableResourceLease] = []
         with self._transaction() as db:
             self._recover_expired(db, now)
@@ -225,6 +225,8 @@ class SQLiteResourceScheduler:
                     continue
                 candidates = []
                 for worker in workers:
+                    if worker_id is not None and worker.worker_id != worker_id:
+                        continue
                     leases = active_by_worker.get(worker.worker_id, [])
                     if not worker.healthy or len(leases) >= worker.max_concurrent:
                         continue
@@ -332,7 +334,18 @@ class SQLiteResourceScheduler:
             db.execute("DELETE FROM resource_leases WHERE lease_id=?", (lease_id,))
             self._event(db, row["request_id"], "request.cancelled", now, worker_id, fencing_token)
 
-    def failed_requests(self) -> tuple[ResourceRequest, ...]:
+
+    def get_request(self, request_id: str) -> ResourceRequest:
+        """Return the persisted task contract for an internally claimed lease."""
+        with self._connection() as db:
+            row = db.execute(
+                f"SELECT payload,state FROM {self._table("resource_requests")} WHERE request_id=?{}",
+                (request_id,),
+            ).fetchone()
+            if row is None or row["state"] != "running":
+                raise LookupError("running resource request unavailable")
+            return _request_from_json(row["payload"])
+
         with self._connection() as db:
             rows = db.execute(
                 "SELECT payload FROM resource_requests WHERE state='failed' ORDER BY request_id"
