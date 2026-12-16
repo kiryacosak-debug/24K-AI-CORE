@@ -36,7 +36,10 @@ class CognitiveObservationReconciler:
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
     @classmethod
-    def _reconcile(cls, item: dict[str, Any], ledger: LearningLedger) -> dict[str, Any]:
+    def _reconcile(
+        cls, item: dict[str, Any], ledger: LearningLedger,
+        forecast_calibrator: Any | None = None,
+    ) -> dict[str, Any]:
         prediction_id = item["prediction_id"]
         observation_id = item["observation_id"]
         payload = item["payload"]
@@ -64,6 +67,7 @@ class CognitiveObservationReconciler:
         required = {
             "prediction_id", "outcome_id", "observed_actions",
             "goal_achieved", "final_state_facts", "verified", "provenance",
+            "observed_value", "error_reason",
         }
         if not required.issubset(payload):
             raise InvalidCognitiveObservation("journal payload is missing required fields")
@@ -75,8 +79,12 @@ class CognitiveObservationReconciler:
             raise InvalidCognitiveObservation("journal goal result differs from canonical outcome")
         if payload["final_state_facts"] != observed.get("final_state"):
             raise InvalidCognitiveObservation("journal final state differs from canonical outcome")
-        if payload["verified"] is not outcome.verified or payload["provenance"] != outcome.provenance:
+        if (payload["verified"] is not outcome.verified
+                or payload["provenance"] != outcome.provenance
+                or payload["observed_value"] != outcome.observed_value):
             raise InvalidCognitiveObservation("journal verification metadata differs from canonical outcome")
+        if not isinstance(payload["error_reason"], str) or not payload["error_reason"].strip():
+            raise InvalidCognitiveObservation("journal error reason is invalid")
 
         if "goal_items" in expected:
             if observed.get("goal_items") != expected["goal_items"]:
@@ -85,6 +93,23 @@ class CognitiveObservationReconciler:
             raise InvalidCognitiveObservation("observed goal differs from the recorded plan")
 
         action_match = observed.get("actions") == expected.get("actions")
+        calibration_status = "not_configured"
+        if not outcome.verified:
+            calibration_status = "blocked_unverified"
+        elif outcome.observed_value is None or not outcome.provenance:
+            calibration_status = "skipped_incomplete_feedback"
+        elif forecast_calibrator is not None:
+            allowed_reasons = getattr(forecast_calibrator, "ERROR_REASONS", frozenset())
+            if payload["error_reason"] not in allowed_reasons:
+                raise InvalidCognitiveObservation("journal error reason is unsupported by forecast calibration")
+            applied = forecast_calibrator.apply_verified_observation(
+                prediction_id,
+                observed_actions=observed.get("actions", []),
+                observed_value=outcome.observed_value,
+                provenance=outcome.provenance,
+                error_reason=payload["error_reason"],
+            )
+            calibration_status = "applied" if applied else "no_matching_pending_forecast"
         return {
             "prediction_id": prediction_id,
             "outcome_id": observation_id,
@@ -95,12 +120,14 @@ class CognitiveObservationReconciler:
             "observed_action_count": len(observed.get("actions", [])),
             "final_state_fact_count": len(observed.get("final_state", [])),
             "reconciled": True,
+            "calibration_status": calibration_status,
         }
 
     def run_once(
         self, *, context: PrincipalContext, worker_id: str,
         limit: int = 16, lease_seconds: int = 60,
         max_attempts: int = 8,
+        forecast_calibrator: Any | None = None,
     ) -> dict[str, int]:
         """Process one bounded batch; failures remain retryable or enter dead state."""
         ledger = self.feedback_store.load(context=context)
@@ -111,7 +138,7 @@ class CognitiveObservationReconciler:
         totals = {"claimed": len(claimed), "processed": 0, "retried": 0, "dead": 0}
         for item in claimed:
             try:
-                result = self._reconcile(item, ledger)
+                result = self._reconcile(item, ledger, forecast_calibrator)
                 self.feedback_store.complete_observation(
                     item["observation_id"], lease_token=item["lease_token"],
                     result=result, context=context,

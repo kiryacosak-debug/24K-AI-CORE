@@ -225,6 +225,58 @@ class ActionForecastCalibrator:
     def has_pending(self, forecast_id: str) -> bool:
         return forecast_id in self._pending
 
+    def has_completed(self, forecast_id: str) -> bool:
+        return forecast_id in self._completed
+
+    def refresh(self) -> None:
+        """Reload the tenant snapshot after another worker advances its revision."""
+        if self.store is None:
+            return
+        state = self.store.load_state(context=self.context)
+        self._pending = {
+            str(fid): {str(action): (float(pair[0]), float(pair[1]))
+                       for action, pair in actions.items()}
+            for fid, actions in state.get("pending", {}).items()
+        }
+        self._records = [ForecastRecord(**item) for item in state.get("records", [])]
+        self._completed = set(state.get("completed", []))
+        self._comparisons = [StrategyComparisonRecord(**item) for item in state.get("comparisons", [])]
+        self._switches = {str(item["switch_id"]): dict(item) for item in state.get("switches", [])}
+        self._active_actions = {str(key): str(value) for key, value in state.get("active_actions", {}).items()}
+
+    def apply_verified_observation(
+        self, forecast_id: str, *, observed_actions: Iterable[str],
+        observed_value: float, provenance: str, error_reason: str = "unspecified",
+    ) -> tuple[ForecastRecord, ...]:
+        """Apply one reconciled outcome once, including across worker restarts."""
+        if forecast_id in self._completed:
+            return tuple(item for item in self._records if item.forecast_id == forecast_id)
+        if forecast_id not in self._pending and self.store is not None:
+            self.refresh()
+        if forecast_id in self._completed:
+            return tuple(item for item in self._records if item.forecast_id == forecast_id)
+        if forecast_id not in self._pending:
+            return ()
+        try:
+            return self.observe(
+                forecast_id, observed_actions=observed_actions,
+                observed_value=observed_value, verified=True,
+                provenance=provenance, error_reason=error_reason,
+            )
+        except RuntimeError as exc:
+            if "revision conflict" not in str(exc):
+                raise
+            self.refresh()
+            if forecast_id in self._completed:
+                return tuple(item for item in self._records if item.forecast_id == forecast_id)
+            if forecast_id not in self._pending:
+                return ()
+            return self.observe(
+                forecast_id, observed_actions=observed_actions,
+                observed_value=observed_value, verified=True,
+                provenance=provenance, error_reason=error_reason,
+            )
+
     def observe(self, forecast_id: str, *, observed_actions: Iterable[str],
                 observed_value: float, verified: bool, provenance: str | None,
                 error_reason: str = "unspecified") -> tuple[ForecastRecord, ...]:

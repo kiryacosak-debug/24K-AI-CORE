@@ -119,8 +119,8 @@ class PlanExecutionObserver:
     def observe(self, plan_id: str, *, outcome_id: str, observed_actions: tuple[str, ...],
                 final_state: WorldState, observed_at: datetime, source: str,
                 verified: bool = False, provenance: str | None = None,
-                observed_value: float | None = None, feedback_store=None,
-                context=None) -> PlanObservation:
+                observed_value: float | None = None, error_reason: str = "unspecified",
+                feedback_store=None, context=None) -> PlanObservation:
         if plan_id not in self._plans:
             raise KeyError(f"unknown plan_id: {plan_id}")
         if not isinstance(observed_actions, tuple) or any(
@@ -148,6 +148,8 @@ class PlanExecutionObserver:
             },
             ensure_ascii=False, sort_keys=True, separators=(",", ":"),
         )
+        if not isinstance(error_reason, str) or not error_reason.strip():
+            raise ValueError("error_reason must be a non-empty string")
         outcome = PredictionOutcome(
             outcome_id=outcome_id, prediction_id=plan_id, observed_outcome=observed,
             observed_at=observed_at, source=source, verified=verified,
@@ -168,6 +170,8 @@ class PlanExecutionObserver:
                         "final_state_facts": sorted(final_state.facts),
                         "verified": verified,
                         "provenance": provenance,
+                        "observed_value": observed_value,
+                        "error_reason": error_reason,
                     },
                     context=context,
                 )

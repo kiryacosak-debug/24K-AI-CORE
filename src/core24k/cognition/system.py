@@ -824,6 +824,7 @@ class NativeCognitiveSystem:
             verified=verified,
             provenance=provenance,
             observed_value=observed_value,
+            error_reason=error_reason,
             feedback_store=feedback_store or self.feedback_store,
             context=context if (feedback_store or self.feedback_store) is not None else None,
         )

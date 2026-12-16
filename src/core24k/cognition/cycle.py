@@ -436,12 +436,16 @@ class CognitiveCycle:
                                source: str, verified: bool = False,
                                provenance: str | None = None,
                                observed_value: float | None = None,
+                               error_reason: str = "unspecified",
                                feedback_store=None, context=None):
         """Feed an externally observed execution trace back into the shared ledger."""
+        if error_reason not in self.forecast_calibrator.ERROR_REASONS:
+            raise ValueError(f"error_reason must be one of {sorted(self.forecast_calibrator.ERROR_REASONS)}")
         observation = self.observer.observe(
             plan_id, outcome_id=outcome_id, observed_actions=observed_actions,
             final_state=final_state, observed_at=observed_at, source=source,
             verified=verified, provenance=provenance, observed_value=observed_value,
+            error_reason=error_reason,
             feedback_store=feedback_store, context=context,
         )
         if verified and provenance:
@@ -501,11 +505,15 @@ class CognitiveCycle:
                     # Update the in-memory planner only after durable persistence.
                     self.learning_ledger.record_prediction(action_prediction)
                     self.learning_ledger.record_outcome(action_outcome)
-        if (verified and provenance and observed_value is not None
+        durable_reconciliation = callable(
+            getattr(feedback_store, "append_plan_observation", None)
+        )
+        if (not durable_reconciliation and verified and provenance
+                and observed_value is not None
                 and self.forecast_calibrator.has_pending(plan_id)):
             self.forecast_calibrator.observe(
                 plan_id, observed_actions=observed_actions, observed_value=observed_value,
-                verified=True, provenance=provenance,
+                verified=True, provenance=provenance, error_reason=error_reason,
             )
         return observation
 
