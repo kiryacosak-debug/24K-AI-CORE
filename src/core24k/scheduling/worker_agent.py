@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Callable, Protocol
 
 from core24k.inference.hardware_probe import HardwareSnapshot
-from .resources import ResourceScheduler, WorkerCapacity
+from .resources import WorkerCapacity
 
 
 class HardwareProbe(Protocol):
@@ -13,8 +13,8 @@ class HardwareProbe(Protocol):
 
 
 class WorkerSchedulerBackend(Protocol):
-    def register_worker(self, worker: WorkerCapacity, **kwargs: object) -> None: ...
-    def heartbeat_worker(self, worker_id: str, *, healthy: bool, **kwargs: object) -> None: ...
+    def register_worker(self, worker: WorkerCapacity) -> None: ...
+    def heartbeat_worker(self, worker_id: str, *, healthy: bool) -> None: ...
 
 
 @dataclass(frozen=True)
