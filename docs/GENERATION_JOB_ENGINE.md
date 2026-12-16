@@ -103,9 +103,10 @@ use the tenant-scoped application role and psycopg-compatible transaction and
 cursor context managers. forecast_database_path remains an optional SQLite
 fallback. Apply migration 0024_cognitive_forecast_feedback.sql first.
 
-Forecast calibration is stored as a tenant-scoped JSONB snapshot. Use one
-active calibrator writer per tenant/model scope; this snapshot adapter is
-durable but does not yet provide cross-process optimistic concurrency.
+Forecast calibration is stored as a tenant-scoped JSONB snapshot with an
+optimistic revision check. Concurrent writers cannot silently overwrite one
+another: a stale calibrator receives a revision-conflict error and must reload
+the current state before continuing.
 Prediction and outcome records use normalized append-only tables with tenant
 RLS and a one-canonical-outcome constraint. Verified feedback informs
 calibration and planning; it does not silently mutate model weights. Training
