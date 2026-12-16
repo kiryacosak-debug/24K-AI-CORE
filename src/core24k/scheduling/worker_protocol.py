@@ -34,6 +34,7 @@ class WorkerMessageKind(str, Enum):
     LEASE_COMPLETED = "lease.completed"
     LEASE_FAILED = "lease.failed"
     WORKER_DRAIN = "worker.drain"
+    SERVER_ACK = "server.ack"
 
 
 class NonceStore(Protocol):
