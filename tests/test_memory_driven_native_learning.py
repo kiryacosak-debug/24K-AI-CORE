@@ -25,8 +25,10 @@ def test_controlled_learning_builds_native_memory_bank_from_supported_semantics(
 
     now = datetime(2026, 12, 13, tzinfo=timezone.utc)
     supported = Proposition("24K Core", "contains", "Memory")
+    second_supported = Proposition("Memory", "supports", "Planner")
     contested = Proposition("Planner", "uses", "Reasoning")
     memory.add_evidence(Evidence("support-1", supported, "review-a", 0.95, now))
+    memory.add_evidence(Evidence("support-3", second_supported, "review-d", 0.92, now))
     memory.add_evidence(Evidence("support-2", contested, "review-b", 0.9, now))
     memory.add_evidence(Evidence(
         "refute-2", contested, "review-c", 0.8, now, supports=False,
@@ -34,6 +36,10 @@ def test_controlled_learning_builds_native_memory_bank_from_supported_semantics(
     memory.add_relation(SemanticRelation(
         "rel-supported", "core", "contains", "memory",
         "review-a", "support-1", True, "tenant-a:model-a",
+    ))
+    memory.add_relation(SemanticRelation(
+        "rel-second-supported", "memory", "supports", "planner",
+        "review-d", "support-3", True, "tenant-a:model-a",
     ))
     memory.add_relation(SemanticRelation(
         "rel-contested", "planner", "uses", "reasoning",
@@ -51,10 +57,10 @@ def test_controlled_learning_builds_native_memory_bank_from_supported_semantics(
         memory, "tenant-a:model-a", tokenizer, relation_capacity=8,
     )
     assert graph is not None
-    assert graph["semantic_edge_index"].shape == (1, 2)
-    assert graph["semantic_memory_token_ids"].shape[0] == 1
-    assert graph["semantic_memory_target_indices"].tolist() == [0, 0]
-    assert graph["semantic_node_token_ids"].shape[0] == 2
+    assert graph["semantic_edge_index"].shape == (2, 2)
+    assert graph["semantic_memory_token_ids"].shape[0] == 2
+    assert graph["semantic_memory_target_indices"].tolist() == [0, 0, 1]
+    assert graph["semantic_node_token_ids"].shape[0] == 3
 
     model = NativeCognitiveCore(
         vocab_size=512, width=32, depth=1, heads=4,

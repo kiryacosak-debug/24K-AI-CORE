@@ -356,8 +356,10 @@ def learn_and_promote(
             "active model vocabulary is smaller than the train-only tokenizer; "
             "initialize a compatible native architecture before training"
         )
-    if (visual_records is None) != (visual_input_dims is None):
-        raise ValueError("visual_records and visual_input_dims must be supplied together")
+    if visual_records is not None and visual_input_dims is None:
+        raise ValueError("prebuilt visual_records require visual_input_dims")
+    if visual_records is None and visual_input_dims is not None and visual_asset_refs is None:
+        raise ValueError("visual_input_dims without records require visual_asset_refs")
     corpus_ids = {item.example_id for item in corpus.examples()}
     if visual_asset_refs is not None:
         if visual_records is not None or not visual_input_dims:
