@@ -518,7 +518,8 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
                 return False
             job = _job(row)
             if job.status in (JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED):
-                return job.status is JobStatus.SUCCEEDED and job.result_ref == result_ref
+                # The user-visible terminal decision wins over a late remote result.
+                return True
             updated = GenerationJob(**{
                 **job.__dict__, "status": JobStatus.SUCCEEDED, "result_ref": result_ref,
                 "updated_at": now, "finished_at": now, "lease_owner": None,
@@ -543,7 +544,7 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
                 return False
             job = _job(row)
             if job.status in (JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED):
-                return job.status is JobStatus.FAILED
+                return True
             updated = GenerationJob(**{
                 **job.__dict__, "status": JobStatus.FAILED,
                 "error_code": "resource_execution_failed", "updated_at": now,
