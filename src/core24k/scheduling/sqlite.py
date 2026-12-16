@@ -360,6 +360,17 @@ class SQLiteResourceScheduler:
             self._event(db, row["request_id"], "request.cancelled", now, worker_id, fencing_token)
 
 
+    def get_status(self, request_id: str, *, tenant_id: str) -> str:
+        """Read a task state only inside its owning tenant scope."""
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT state FROM resource_requests WHERE request_id=? AND tenant_id=?",
+                (request_id, tenant_id),
+            ).fetchone()
+            if row is None:
+                raise LookupError("resource task unavailable")
+            return str(row["state"])
+
     def get_result(self, request_id: str, *, tenant_id: str) -> dict[str, object]:
         """Return persisted output references only to the owning tenant."""
         with self._connection() as db:
