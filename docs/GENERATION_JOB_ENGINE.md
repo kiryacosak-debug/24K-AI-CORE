@@ -27,7 +27,9 @@ Workers claim jobs with \`FOR UPDATE SKIP LOCKED\`. Leases prevent two workers f
 
 Generation submission writes a resource-dispatch outbox record in the same SQLite transaction as the user-visible job and its queued event. The gateway may run `GenerationOutboxWorker`, which claims outbox rows with expiring dispatch leases and submits the immutable resource task to the configured durable scheduler. Delivery is at-least-once: the scheduler treats an identical request ID and task payload as the same submission, so a crash after scheduler acceptance but before outbox acknowledgement does not create duplicate work. Failed dispatches use bounded retry delays and eventually enter a dead state for operator review. Existing queued jobs are backfilled into the outbox when the repository initializes.
 
-This closes the job-submission-to-resource-queue handoff when the outbox worker is configured. It does not by itself make the user-visible generation-job repository multi-host: that repository is still SQLite, and completion/result-state reconciliation from the resource scheduler remains a separate integration step. Object-store result verification, queue-age/lease monitoring, and worker-side tenant ownership checks for uploaded reference assets are also still required.
+The same background worker also reconciles completed and failed scheduler tasks into the tenant-scoped generation history. It reads result references through the scheduler's tenant-scoped result API, updates the generation job and audit event transactionally, and marks the outbox row synchronized only after the user-visible state transition is persisted. A late worker result never overwrites an already terminal user-visible state.
+
+This closes dispatch and status reconciliation when the outbox worker is configured. It does not make the user-visible generation-job repository multi-host: that repository is still SQLite. Object-store result verification, queue-age/lease monitoring, worker-side tenant ownership checks for uploaded reference assets, and cancellation propagation from the user-visible queue to the resource scheduler are still required.
 
 
 ## Worker adapter boundary
