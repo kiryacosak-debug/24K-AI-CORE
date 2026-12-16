@@ -22,3 +22,6 @@ __all__ += [
     "WorkerProtocolError", "envelope_from_dict", "envelope_to_dict",
     "sign_worker_message", "verify_worker_message",
 ]
+
+from .worker_transport import create_worker_router
+__all__ += ["create_worker_router"]
