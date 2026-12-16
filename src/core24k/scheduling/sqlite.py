@@ -176,17 +176,25 @@ class SQLiteResourceScheduler:
                        (json.dumps(value, sort_keys=True), now, worker_id))
 
     def submit(self, request: ResourceRequest) -> None:
+        """Idempotent by request ID so an outbox retry cannot duplicate work."""
+        payload = _request_json(request)
         with self._transaction() as db:
-            try:
-                db.execute(
-                    """INSERT INTO resource_requests
-                    (request_id,tenant_id,payload,state,attempt,fence,created_at)
-                    VALUES(?,?,?,'queued',0,0,?)""",
-                    (request.request_id, request.tenant_id, _request_json(request),
-                     request.submitted_at),
-                )
-            except sqlite3.IntegrityError as exc:
-                raise ValueError("duplicate resource request") from exc
+            inserted = db.execute(
+                """INSERT INTO resource_requests
+                (request_id,tenant_id,payload,state,attempt,fence,created_at)
+                VALUES(?,?,?,'queued',0,0,?)
+                ON CONFLICT(request_id) DO NOTHING""",
+                (request.request_id, request.tenant_id, payload, request.submitted_at),
+            )
+            if inserted.rowcount == 1:
+                return
+            existing = db.execute(
+                "SELECT tenant_id,payload FROM resource_requests WHERE request_id=?",
+                (request.request_id,),
+            ).fetchone()
+            if (existing is None or existing["tenant_id"] != request.tenant_id
+                    or existing["payload"] != payload):
+                raise ValueError("request ID already exists with a different task contract")
 
     def _recover_expired(self, db: sqlite3.Connection, now: float) -> None:
         rows = db.execute(
