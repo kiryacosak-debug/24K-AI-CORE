@@ -30,15 +30,25 @@ def test_observed_action_feedback_corrects_predicted_outcome_value():
     assert predictor_grads and any(torch.count_nonzero(g).item() for g in predictor_grads)
 
 
-def test_outcome_value_feedback_requires_an_observed_action():
+def test_outcome_value_without_action_trains_only_state_baseline():
     model = _model()
     batch = {
         "input_ids": torch.tensor([[1, 4, 7, 2]]),
         "action_outcome_value_targets": torch.tensor([1.0]),
     }
-    try:
-        cognitive_training_loss(model, batch)
-    except ValueError as exc:
-        assert "require action_targets" in str(exc)
-    else:
-        raise AssertionError("feedback without an observed action must be rejected")
+    metrics = cognitive_training_loss(model, batch)
+    # A verified episode can supervise state value even when its executed
+    # action is unknown. It must not fabricate an action-specific label.
+    assert metrics["action_outcome_baseline_loss"].item() > 0
+    assert metrics["action_outcome_value_loss"].item() == 0
+    metrics["loss"].backward()
+    baseline_grads = [
+        parameter.grad for parameter in model.value_head.parameters()
+        if parameter.grad is not None
+    ]
+    assert baseline_grads and any(torch.count_nonzero(grad).item() for grad in baseline_grads)
+    action_value_grads = [
+        parameter.grad for parameter in model.action_outcome_value_head.parameters()
+        if parameter.grad is not None
+    ]
+    assert not any(torch.count_nonzero(grad).item() for grad in action_value_grads)
