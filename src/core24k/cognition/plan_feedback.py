@@ -11,8 +11,9 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from core24k.learning.feedback import (
-    FeedbackAssessment, LearningLedger, Prediction, PredictionOutcome,
+    FeedbackAssessment, FeedbackStatus, LearningLedger, Prediction, PredictionOutcome,
 )
+from core24k.cognition.beliefs import Proposition
 from .planning import GroundedPlan
 from .symbolic import WorldState
 
@@ -29,12 +30,51 @@ class PlanObservation:
     final_state: WorldState
 
 
+@dataclass(frozen=True)
+class _RecordedPlanResult:
+    actions: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _RecordedGroundedPlan:
+    requested_goals: tuple[Proposition, ...]
+    plan: _RecordedPlanResult
+
+
 class PlanExecutionObserver:
     """Bridge planned goals to observed outcomes; never performs the plan."""
 
     def __init__(self, ledger: LearningLedger | None = None) -> None:
         self.ledger = ledger if ledger is not None else LearningLedger()
-        self._plans: dict[str, tuple[GroundedPlan, str]] = {}
+        self._plans: dict[str, tuple[GroundedPlan | _RecordedGroundedPlan, str]] = {}
+        # Rehydrate unfinished plans from the durable prediction ledger. This
+        # allows a worker restart to reconcile an execution completed later.
+        for prediction in self.ledger.predictions():
+            if self.ledger.assess(prediction.prediction_id).status is not FeedbackStatus.PENDING:
+                continue
+            try:
+                payload = json.loads(prediction.expected_outcome)
+                actions = payload["actions"]
+                if "goal_items" in payload:
+                    goals = tuple(Proposition(**item) for item in payload["goal_items"])
+                else:
+                    # Legacy records encoded each goal as subject/attribute/value.
+                    goals = tuple(
+                        Proposition(*item.split("/", 2))
+                        for item in payload["goal"]
+                    )
+                if (payload.get("achieved") is not True or not actions
+                        or not all(isinstance(item, str) and item for item in actions)
+                        or not goals):
+                    continue
+                restored = _RecordedGroundedPlan(
+                    requested_goals=goals,
+                    plan=_RecordedPlanResult(tuple(actions)),
+                )
+                self._plans[prediction.prediction_id] = (restored, prediction.expected_outcome)
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                # Non-plan predictions share this ledger; they are not observer plans.
+                continue
 
     @staticmethod
     def _goal_ids(plan: GroundedPlan) -> list[str]:
@@ -54,7 +94,15 @@ class PlanExecutionObserver:
         if plan_id in self._plans:
             raise ValueError(f"duplicate plan_id: {plan_id}")
         expected = json.dumps(
-            {"goal": self._goal_ids(plan), "actions": list(plan.plan.actions), "achieved": True},
+            {
+                "goal": self._goal_ids(plan),
+                "goal_items": [
+                    {"subject": item.subject, "attribute": item.attribute, "value": item.value}
+                    for item in plan.requested_goals
+                ],
+                "actions": list(plan.plan.actions),
+                "achieved": True,
+            },
             ensure_ascii=False, sort_keys=True, separators=(",", ":"),
         )
         prediction = Prediction(plan_id, strategy_id, expected, created_at, context_ref)
@@ -88,8 +136,16 @@ class PlanExecutionObserver:
         )
         achieved = final_state.satisfies(goal_facts)
         observed = json.dumps(
-            {"goal": self._goal_ids(plan), "actions": list(observed_actions), "achieved": achieved,
-             "final_state": sorted(final_state.facts)},
+            {
+                "goal": self._goal_ids(plan),
+                "goal_items": [
+                    {"subject": item.subject, "attribute": item.attribute, "value": item.value}
+                    for item in plan.requested_goals
+                ],
+                "actions": list(observed_actions),
+                "achieved": achieved,
+                "final_state": sorted(final_state.facts),
+            },
             ensure_ascii=False, sort_keys=True, separators=(",", ":"),
         )
         outcome = PredictionOutcome(

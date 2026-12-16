@@ -121,3 +121,14 @@ SQLite adapters perform this pair in one transaction, so a failed outcome
 write cannot leave an orphan prediction that blocks replay. The in-memory
 learning ledger is updated only after the durable write succeeds. External
 legacy adapters without append_feedback retain the two-call compatibility path.
+
+
+## Pending plan recovery after process restart
+
+The execution observer now rebuilds unfinished plan descriptors from pending
+prediction records when its durable learning ledger is loaded. Plan records
+include structured goal propositions alongside the legacy goal representation,
+so a restarted process can validate a later observed action trace and final
+symbolic state without needing the original in-memory GroundedPlan object.
+Completed predictions are not rehydrated as pending work; unrelated ledger
+entries are ignored.
