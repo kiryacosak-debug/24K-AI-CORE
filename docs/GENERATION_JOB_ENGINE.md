@@ -25,7 +25,9 @@ Workers claim jobs with \`FOR UPDATE SKIP LOCKED\`. Leases prevent two workers f
 
 \`InMemoryGenerationJobRepository\` is a test adapter only. \`PostgresGenerationJobRepository\` expects migrations 0001, 0002 and 0003 and a trusted psycopg connection factory. The runtime DB role must have tenant RLS enforcement and the necessary table permissions. No database, worker process, GPU, inference model or provider is provisioned by this commit. The queue is infrastructure for generation, not a generator itself.
 
-For production, add a transactional outbox for external dispatch, object-store result verification, queue-age/lease monitoring, rate limits and per-tenant concurrency limits. A worker must verify that uploaded reference assets belong to the same tenant before using them.
+Generation submission writes a resource-dispatch outbox record in the same SQLite transaction as the user-visible job and its queued event. The gateway may run `GenerationOutboxWorker`, which claims outbox rows with expiring dispatch leases and submits the immutable resource task to the configured durable scheduler. Delivery is at-least-once: the scheduler treats an identical request ID and task payload as the same submission, so a crash after scheduler acceptance but before outbox acknowledgement does not create duplicate work. Failed dispatches use bounded retry delays and eventually enter a dead state for operator review. Existing queued jobs are backfilled into the outbox when the repository initializes.
+
+This closes the job-submission-to-resource-queue handoff when the outbox worker is configured. It does not by itself make the user-visible generation-job repository multi-host: that repository is still SQLite, and completion/result-state reconciliation from the resource scheduler remains a separate integration step. Object-store result verification, queue-age/lease monitoring, and worker-side tenant ownership checks for uploaded reference assets are also still required.
 
 
 ## Worker adapter boundary
