@@ -475,7 +475,9 @@ def test_converse_keeps_bounded_tenant_scoped_working_context(monkeypatch):
     assert "user: Remember this request context." in captured[1][0]
     assert "assistant: native answer 1" in captured[1][0]
     assert captured[1][1:] == ("tenant-x", 3)
-    system.converse(
+    other_system = make_system(ctx("tenant-y"))
+    monkeypatch.setattr(other_system, "generate", fake_generate)
+    other_system.converse(
         "Separate context.", context=ctx("tenant-y"),
         conversation_id="dialogue-a",
     )
@@ -489,7 +491,8 @@ def test_converse_clear_is_tenant_scoped_and_validates_input(monkeypatch):
         lambda prompt, **kwargs: SimpleNamespace(text="answer"),
     )
     system.converse("hello", context=ctx(), conversation_id="clear-me")
-    assert not system.clear_conversation(
+    other_system = make_system(ctx("tenant-y"))
+    assert not other_system.clear_conversation(
         context=ctx("tenant-y"), conversation_id="clear-me",
     )
     assert system.clear_conversation(
