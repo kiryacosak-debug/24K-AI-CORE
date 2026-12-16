@@ -28,6 +28,8 @@ class WorkerProtocolError(ValueError):
 
 class WorkerMessageKind(str, Enum):
     HELLO = "worker.hello"
+    WORKER_CLAIM = "worker.claim"
+    LEASE_ASSIGN = "lease.assign"
     HEARTBEAT = "worker.heartbeat"
     LEASE_ACCEPTED = "lease.accepted"
     LEASE_RENEW = "lease.renew"
