@@ -337,7 +337,7 @@ class SQLiteResourceScheduler:
 
     def get_request(self, request_id: str) -> ResourceRequest:
         """Return the persisted task contract for an internally claimed lease."""
-        table = self._table("resource_requests")
+        table = "resource_requests"
         with self._connection() as db:
             row = db.execute(
                 f"SELECT payload,state FROM {table} WHERE request_id=?",
