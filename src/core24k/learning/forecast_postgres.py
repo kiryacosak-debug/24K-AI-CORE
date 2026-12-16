@@ -9,7 +9,7 @@ class PostgresActionForecastStore:
     def __init__(self, connection_factory: Callable[[], ContextManager[Any]]) -> None:
         if not callable(connection_factory): raise TypeError("connection_factory must be callable")
         self._connection_factory=connection_factory
-        self._revision=0
+        self._revisions: dict[str, int] = {}
     @staticmethod
     def _tenant(context: PrincipalContext) -> str:
         if not isinstance(context,PrincipalContext): raise TypeError("authenticated PrincipalContext is required")
@@ -26,11 +26,11 @@ class PostgresActionForecastStore:
                     cursor.execute("SELECT state_json,revision FROM core_action_forecast_state WHERE tenant_id = %s",(tenant,))
                     row=cursor.fetchone()
         if row is None:
-            self._revision=0
+            self._revisions[tenant]=0
             return dict(self.EMPTY)
         state=row[0] if isinstance(row[0],dict) else json.loads(row[0])
         if not isinstance(state,dict):raise ValueError("stored forecast state must be a JSON object")
-        self._revision=int(row[1])
+        self._revisions[tenant]=int(row[1])
         return state
     def save_state(self,state:Mapping[str,Any],*,context:PrincipalContext)->None:
         tenant=self._tenant(context)
@@ -40,13 +40,14 @@ class PostgresActionForecastStore:
             with connection.transaction():
                 with connection.cursor() as cursor:
                     self._install_tenant(cursor,context)
-                    if self._revision==0:
+                    revision=self._revisions.get(tenant,0)
+                    if revision==0:
                         cursor.execute("""INSERT INTO core_action_forecast_state(tenant_id,state_json,revision,updated_at)
                         VALUES(%s,%s::jsonb,1,now()) ON CONFLICT(tenant_id) DO NOTHING RETURNING revision""",(tenant,payload))
                     else:
                         cursor.execute("""UPDATE core_action_forecast_state SET state_json=%s::jsonb,
                         revision=revision+1,updated_at=now() WHERE tenant_id=%s AND revision=%s RETURNING revision""",
-                        (payload,tenant,self._revision))
+                        (payload,tenant,revision))
                     row=cursor.fetchone()
                     if row is None:raise RuntimeError("forecast calibration revision conflict; reload before writing")
-                    self._revision=int(row[0])
+                    self._revisions[tenant]=int(row[0])
