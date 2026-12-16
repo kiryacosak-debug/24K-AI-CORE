@@ -581,7 +581,9 @@ class ActionForecastCalibrator:
             calibration = "overestimated_and_overconfident"
         elif bias > 0.05:
             calibration = "utility_overestimated"
-        elif bias < -0.05 and confidence_gap <= -0.05:
+        elif bias < -0.05 and confidence_gap <= -0.05 + 1e-12:
+            # Include the exact threshold despite binary floating-point
+            # representation (for example, 0.2 - (1 - 1.5 / 2)).
             calibration = "underestimated_and_underconfident"
         elif bias < -0.05:
             calibration = "utility_underestimated"
