@@ -35,3 +35,39 @@ This closes dispatch and status reconciliation when the outbox worker is configu
 ## Worker adapter boundary
 
 `GenerationWorker` invokes a backend registered for the job operation. The backend receives a lease-aware execution context with heartbeat and cancellation polling. Transient failures are retried with capped exponential backoff; permanent failures stop immediately. Provider exception text is never persisted—only a validated short error code is stored. The backend must upload output to private asset storage and return its opaque asset identifier. This adapter does not provide inference weights, GPU scheduling, or an active worker process.
+
+
+## PostgreSQL generation-job repository
+
+`PostgresGenerationJobRepository` implements the same user-facing repository
+contract as the SQLite adapter. Pass it to `create_app(job_repository=...)`
+or wrap it in `GenerationJobService` and pass `jobs=...`. SQLite remains the
+default local-development adapter.
+
+The PostgreSQL job insert, lifecycle event and resource-dispatch outbox record
+are committed in one database transaction. Dispatch claims use
+`FOR UPDATE SKIP LOCKED`, per-row lease tokens and bounded retries. The
+resource outbox relay and result reconciler are implemented on the repository
+contract used by the gateway.
+
+Apply migrations through `0021_generation_event_actor_policy.sql` in order.
+The repository accepts two connection factories:
+
+- `connection_factory`: tenant-scoped application role; each operation sets
+  `app.tenant_id` before reading or mutating user-visible job state.
+- `outbox_connection_factory`: required only when running the cross-tenant
+  resource relay/reconciler. It must use a dedicated internal service role
+  permitted to process the outbox across tenants. Never expose this role to
+  the gateway's user-facing request handlers or clients.
+
+The gateway can receive the repository through dependency injection; it does
+not create PostgreSQL credentials, pools or migrations implicitly. A deployment
+is not multi-host-ready until migrations are applied, both connection factories
+are configured with the intended roles, and the PostgreSQL repository is
+actually supplied to the gateway. The SQLite default is still single-host.
+
+This change provides durable PostgreSQL job state and a PostgreSQL-backed
+resource outbox implementation. It does not by itself prove deployment,
+runtime correctness, object-store result ownership, or end-to-end multi-host
+operation; those require explicit deployment configuration and later
+verification.
