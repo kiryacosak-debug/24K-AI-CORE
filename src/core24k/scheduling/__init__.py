@@ -10,3 +10,15 @@ __all__ += ["DurableResourceLease", "SQLiteResourceScheduler"]
 
 from .postgres import PostgresResourceScheduler
 __all__ += ["PostgresResourceScheduler"]
+
+from .worker_protocol import (
+    LeaseCommand, LeaseCompletion, LeaseFailure, LeaseHeartbeat, NonceStore,
+    WorkerEnvelope, WorkerHello, WorkerMessageKind, WorkerProtocolError,
+    envelope_from_dict, envelope_to_dict, sign_worker_message, verify_worker_message,
+)
+__all__ += [
+    "LeaseCommand", "LeaseCompletion", "LeaseFailure", "LeaseHeartbeat",
+    "NonceStore", "WorkerEnvelope", "WorkerHello", "WorkerMessageKind",
+    "WorkerProtocolError", "envelope_from_dict", "envelope_to_dict",
+    "sign_worker_message", "verify_worker_message",
+]
