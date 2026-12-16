@@ -92,3 +92,21 @@ The forecast calibration and learning-feedback ledger in this builder still
 use SQLite via `forecast_database_path`; PostgreSQL persistence for those
 components remains unfinished. Conversation and semantic PostgreSQL support
 does not by itself establish a fully PostgreSQL-backed cognitive deployment.
+
+
+## PostgreSQL forecast calibration and verified feedback
+
+NativeCognitiveSystem.with_postgres_memory can select PostgreSQL persistence
+for action-forecast calibration and the append-only prediction/outcome ledger.
+Supply forecast_connection_factory and feedback_connection_factory; each must
+use the tenant-scoped application role and psycopg-compatible transaction and
+cursor context managers. forecast_database_path remains an optional SQLite
+fallback. Apply migration 0024_cognitive_forecast_feedback.sql first.
+
+Forecast calibration is stored as a tenant-scoped JSONB snapshot. Use one
+active calibrator writer per tenant/model scope; this snapshot adapter is
+durable but does not yet provide cross-process optimistic concurrency.
+Prediction and outcome records use normalized append-only tables with tenant
+RLS and a one-canonical-outcome constraint. Verified feedback informs
+calibration and planning; it does not silently mutate model weights. Training
+still requires the explicit rights-cleared corpus ingestion path.

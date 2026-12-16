@@ -198,7 +198,9 @@ class NativeCognitiveSystem:
         ontology: ActionOntology,
         context: PrincipalContext,
         connection_factory: Any,
-        forecast_database_path: str,
+        forecast_database_path: str | None = None,
+        forecast_connection_factory: Any | None = None,
+        feedback_connection_factory: Any | None = None,
         semantic_database_path: str | None = None,
         semantic_connection_factory: Any | None = None,
         conversation_database_path: str | None = None,
@@ -207,9 +209,9 @@ class NativeCognitiveSystem:
     ) -> "NativeCognitiveSystem":
         """Build the integrated system with durable tenant-scoped memory + calibration.
 
-        PostgreSQL stores neural episodic vectors; SQLite stores the durable
-        forecast calibration snapshot. Both are bound to the same authenticated
-        tenant context before the cycle is exposed to reasoning.
+        PostgreSQL stores neural episodic vectors and can persist forecast
+        calibration, verified feedback, semantic memory, and conversation context.
+        SQLite remains an optional local-development fallback for forecast and feedback.
         """
         if not isinstance(runtime, CognitiveModelRuntime):
             raise TypeError("runtime must be a CognitiveModelRuntime")
@@ -218,6 +220,7 @@ class NativeCognitiveSystem:
         from core24k.memory.persistent import PersistentAssociativeMemory
         from core24k.memory.postgres import PostgresNeuralMemoryRepository
         from core24k.learning.forecast_calibration import SQLiteActionForecastStore
+        from core24k.learning.persistent_feedback import SQLiteLearningLedgerStore
 
         repository = PostgresNeuralMemoryRepository(
             connection_factory, width=active.model.width,
@@ -225,7 +228,20 @@ class NativeCognitiveSystem:
         associative_memory = PersistentAssociativeMemory(
             repository, width=active.model.width,
         )
-        forecast_store = SQLiteActionForecastStore(forecast_database_path)
+        if forecast_connection_factory is not None:
+            from core24k.learning.forecast_postgres import PostgresActionForecastStore
+            forecast_store = PostgresActionForecastStore(forecast_connection_factory)
+        elif forecast_database_path is not None:
+            forecast_store = SQLiteActionForecastStore(forecast_database_path)
+        else:
+            raise ValueError("configure forecast_connection_factory or forecast_database_path")
+        if feedback_connection_factory is not None:
+            from core24k.learning.persistent_feedback_postgres import PostgresLearningLedgerStore
+            feedback_store = PostgresLearningLedgerStore(feedback_connection_factory)
+        elif forecast_database_path is not None:
+            feedback_store = SQLiteLearningLedgerStore(forecast_database_path)
+        else:
+            raise ValueError("configure feedback_connection_factory or forecast_database_path")
         options = dict(cycle_options or {})
         forbidden = {"associative_memory", "forecast_store", "forecast_context"} & set(options)
         if forbidden:
@@ -233,8 +249,6 @@ class NativeCognitiveSystem:
                 "cycle_options cannot override tenant-bound persistence: "
                 + ", ".join(sorted(forbidden))
             )
-        from core24k.learning.persistent_feedback import SQLiteLearningLedgerStore
-        feedback_store = SQLiteLearningLedgerStore(forecast_database_path)
         cycle = CognitiveCycle.from_persistent_feedback(
             feedback_store, context,
             associative_memory=associative_memory,

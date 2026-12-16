@@ -175,8 +175,8 @@ class ActionForecastCalibrator:
                  context: PrincipalContext | None = None) -> None:
         if (store is None) != (context is None):
             raise ValueError("forecast store and authenticated context must be supplied together")
-        if store is not None and not isinstance(store, SQLiteActionForecastStore):
-            raise TypeError("store must be a SQLiteActionForecastStore")
+        if store is not None and not all(callable(getattr(store, name, None)) for name in ("load_state", "save_state")):
+            raise TypeError("store must provide load_state(context=...) and save_state(state, context=...)")
         self.store, self.context = store, context
         state = store.load_state(context=context) if store is not None else {}
         self._pending = {
