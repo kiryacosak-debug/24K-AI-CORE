@@ -12,6 +12,11 @@ class HardwareProbe(Protocol):
     def probe(self) -> HardwareSnapshot: ...
 
 
+class WorkerSchedulerBackend(Protocol):
+    def register_worker(self, worker: WorkerCapacity, **kwargs: object) -> None: ...
+    def heartbeat_worker(self, worker_id: str, *, healthy: bool, **kwargs: object) -> None: ...
+
+
 @dataclass(frozen=True)
 class WorkerAgentConfig:
     worker_id: str
@@ -52,7 +57,7 @@ class WorkerAgent:
         self,
         config: WorkerAgentConfig,
         probe: HardwareProbe,
-        scheduler: ResourceScheduler,
+        scheduler: WorkerSchedulerBackend,
         capability_provider: Callable[[str], frozenset[str]] | None = None,
     ) -> None:
         self.config = config
