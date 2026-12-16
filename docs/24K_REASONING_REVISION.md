@@ -35,3 +35,12 @@ This is a deterministic audit and governance primitive. It does not yet detect
 root causes autonomously, run counterfactual reasoning, or train the native
 neural model. Those require calibrated diagnostic tests, evidence-producing
 perception modules, and a real training/evaluation pipeline.
+
+
+## Forecast calibration → reasoning revision
+
+`ReasoningRevisionLedger.propose_from_calibration(...)` connects the action forecast calibrator to the revision ledger. It requires a verified, provenance-bearing numeric mismatch for the target prediction and a matching forecast record for the requested action. Repeated calibration history must meet the configured minimum sample count; a well-calibrated action produces no proposal.
+
+The dominant measured error reason maps to a bounded reasoning category (perception, reasoning, execution, missing context, or ambiguous evidence). The proposal records sample count, calibration class, mean bias, mean absolute error, dominant reason, and the calibrator's conservative candidate adjustment. The verified outcome ID remains the supporting evidence reference.
+
+This bridge does not change planner behavior. It creates a reviewable proposal only; the existing explicit decision path remains mandatory. The revision ledger is currently process-local/in-memory, so durable cross-process proposal storage is a separate persistence step and is not implied by this integration.

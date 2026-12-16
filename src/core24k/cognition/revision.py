@@ -124,6 +124,82 @@ class ReasoningRevisionLedger:
         self._proposals[proposal_id] = proposal
         return proposal
 
+    def propose_from_calibration(
+        self,
+        learning: LearningLedger,
+        forecast_calibrator: Any,
+        *,
+        proposal_id: str,
+        prediction_id: str,
+        action_id: str,
+        created_at: datetime,
+        minimum_samples: int = 3,
+    ) -> RevisionProposal | None:
+        """Turn a verified mismatch plus repeated calibration evidence into a proposal.
+
+        This creates an auditable candidate only. It never applies the proposed
+        adjustment to the planner, beliefs, policy, or model parameters.
+        """
+        if not callable(getattr(forecast_calibrator, "diagnose", None)) or not callable(
+            getattr(forecast_calibrator, "history", None)
+        ):
+            raise TypeError("forecast_calibrator must provide diagnose() and history()")
+        if not isinstance(action_id, str) or not action_id.strip():
+            raise ValueError("action_id must be a non-empty action identifier")
+        if isinstance(minimum_samples, bool) or not isinstance(minimum_samples, int) or minimum_samples < 2:
+            raise ValueError("minimum_samples must be an integer of at least two")
+
+        assessment = learning.assess(prediction_id)
+        outcome = assessment.outcome
+        if assessment.status is not FeedbackStatus.MISMATCH or outcome is None:
+            raise ValueError("calibration revisions require a verified prediction mismatch")
+        if not outcome.verified or not outcome.provenance or outcome.observed_value is None:
+            raise ValueError("calibration revisions require verified numeric outcome provenance")
+
+        history = forecast_calibrator.history(action_id)
+        matching = [item for item in history if item.forecast_id == prediction_id]
+        if not matching:
+            raise ValueError("prediction has no calibrated forecast record for this action")
+        diagnosis = forecast_calibrator.diagnose(action_id, minimum_samples=minimum_samples)
+        if diagnosis is None or diagnosis.calibration == "well_calibrated":
+            return None
+
+        error_kinds = {
+            "risk_underestimated": ReasoningErrorKind.EXECUTION,
+            "unmodeled_transition": ReasoningErrorKind.REASONING,
+            "state_mismatch": ReasoningErrorKind.PERCEPTION,
+            "resource_cost": ReasoningErrorKind.EXECUTION,
+            "observation_incomplete": ReasoningErrorKind.MISSING_CONTEXT,
+            "outcome_bias": ReasoningErrorKind.REASONING,
+            "unspecified": ReasoningErrorKind.AMBIGUOUS_EVIDENCE,
+        }
+        error_kind = error_kinds.get(
+            diagnosis.dominant_error_reason, ReasoningErrorKind.AMBIGUOUS_EVIDENCE
+        )
+        diagnosis_text = (
+            f"Repeated verified calibration for action {action_id!r}: "
+            f"{diagnosis.sample_count} samples; {diagnosis.calibration}; "
+            f"mean bias {diagnosis.mean_bias:.4f}; mean absolute error "
+            f"{diagnosis.mean_absolute_error:.4f}; dominant reason "
+            f"{diagnosis.dominant_error_reason!r}."
+        )
+        revised = (
+            f"Candidate adjustment only: {diagnosis.recommended_strategy_adjustment}; "
+            f"utility shift {diagnosis.recommended_utility_shift:+.4f}; "
+            f"confidence penalty {diagnosis.confidence_penalty:.4f}. "
+            "Require independent review before changing planner behavior."
+        )
+        return self.propose(
+            learning,
+            proposal_id=proposal_id,
+            prediction_id=prediction_id,
+            error_kind=error_kind,
+            diagnosis=diagnosis_text,
+            revised_conclusion=revised,
+            supporting_evidence_ids=(outcome.outcome_id,),
+            created_at=created_at,
+        )
+
     def decide(
         self,
         proposal_id: str,
