@@ -71,6 +71,7 @@ def create_app(
     resource_scheduler: WorkerTransportScheduler | None = None,
     worker_secret_resolver: WorkerSecretResolver | None = None,
     worker_nonce_store: NonceStore | None = None,
+    resource_outbox_worker: object | None = None,
 ) -> FastAPI:
     """Create an app with dependencies supplied by the deployment, never from clients."""
     if not expected_issuer.strip() or not expected_audience.strip():
@@ -86,31 +87,50 @@ def create_app(
     if assets is not None and profiles is None:
         raise ValueError("profile repository is required when private asset uploads are enabled")
     worker_thread: Thread | None = None
+    outbox_thread: Thread | None = None
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        nonlocal worker_thread
+        nonlocal worker_thread, outbox_thread
+        for component, label in (
+            (native_worker, "native_worker"),
+            (resource_outbox_worker, "resource_outbox_worker"),
+        ):
+            if component is not None and (
+                not callable(getattr(component, "run_forever", None))
+                or not callable(getattr(component, "stop", None))
+            ):
+                raise TypeError(f"{label} must expose run_forever() and stop()")
         if native_worker is not None:
-            run = getattr(native_worker, "run_forever", None)
-            stop = getattr(native_worker, "stop", None)
-            if not callable(run) or not callable(stop):
-                raise TypeError("native_worker must expose run_forever() and stop()")
             worker_thread = Thread(
-                target=run, name="24k-native-worker", daemon=True
+                target=native_worker.run_forever, name="24k-native-worker", daemon=True
             )
             worker_thread.start()
+        if resource_outbox_worker is not None:
+            outbox_thread = Thread(
+                target=resource_outbox_worker.run_forever,
+                name="24k-resource-outbox", daemon=True,
+            )
+            outbox_thread.start()
         try:
             yield
         finally:
+            if resource_outbox_worker is not None:
+                resource_outbox_worker.stop()
             if native_worker is not None:
                 native_worker.stop()
-            if worker_thread is not None:
-                worker_thread.join(timeout=30)
-                if worker_thread.is_alive():
-                    raise RuntimeError("native worker did not stop within 30 seconds")
+            for thread, label in (
+                (outbox_thread, "resource outbox worker"),
+                (worker_thread, "native worker"),
+            ):
+                if thread is not None:
+                    thread.join(timeout=30)
+                    if thread.is_alive():
+                        raise RuntimeError(f"{label} did not stop within 30 seconds")
 
     app = FastAPI(title="24K AI CORE", version="0.3.0", lifespan=lifespan)
     app.state.native_worker_enabled = native_worker is not None
+    app.state.resource_outbox_enabled = resource_outbox_worker is not None
     app.state.remote_worker_enabled = resource_scheduler is not None
     if resource_scheduler is not None and worker_secret_resolver is not None and worker_nonce_store is not None:
         app.include_router(create_worker_router(
@@ -231,16 +251,20 @@ def create_app(
     def health() -> dict[str, object]:
         worker_configured = native_worker is not None
         worker_alive = worker_thread is not None and worker_thread.is_alive()
-        if worker_configured and not worker_alive:
+        outbox_configured = resource_outbox_worker is not None
+        outbox_alive = outbox_thread is not None and outbox_thread.is_alive()
+        if (worker_configured and not worker_alive) or (outbox_configured and not outbox_alive):
             raise HTTPException(status_code=503, detail={
                 "status": "degraded",
                 "component": "gateway",
-                "native_worker": "not_running",
+                "native_worker": "running" if worker_alive else "not_running" if worker_configured else "not_configured",
+                "resource_outbox": "running" if outbox_alive else "not_running" if outbox_configured else "not_configured",
             })
         return {
             "status": "ok",
             "component": "gateway",
             "native_worker": "running" if worker_alive else "not_configured",
+            "resource_outbox": "running" if outbox_alive else "not_configured",
         }
 
     @app.post("/v1/jobs", status_code=202)
