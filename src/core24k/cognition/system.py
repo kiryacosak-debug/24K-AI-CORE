@@ -202,6 +202,7 @@ class NativeCognitiveSystem:
         semantic_database_path: str | None = None,
         semantic_connection_factory: Any | None = None,
         conversation_database_path: str | None = None,
+        conversation_connection_factory: Any | None = None,
         cycle_options: Mapping[str, Any] | None = None,
     ) -> "NativeCognitiveSystem":
         """Build the integrated system with durable tenant-scoped memory + calibration.
@@ -252,7 +253,10 @@ class NativeCognitiveSystem:
                 semantic_database_path or forecast_database_path,
             )
         conversation_store = None
-        if conversation_database_path is not None:
+        if conversation_connection_factory is not None:
+            from core24k.memory.conversation_postgres import PostgresConversationStore
+            conversation_store = PostgresConversationStore(conversation_connection_factory)
+        elif conversation_database_path is not None:
             from core24k.memory.conversation_persistence import SQLiteConversationStore
             conversation_store = SQLiteConversationStore(conversation_database_path)
         system = cls(
