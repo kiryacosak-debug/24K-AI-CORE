@@ -337,34 +337,14 @@ class SQLiteResourceScheduler:
 
     def get_request(self, request_id: str) -> ResourceRequest:
         """Return the persisted task contract for an internally claimed lease."""
+        table = self._table("resource_requests")
         with self._connection() as db:
             row = db.execute(
-                f"SELECT payload,state FROM {self._table("resource_requests")} WHERE request_id=?{}",
+                f"SELECT payload,state FROM {table} WHERE request_id=?",
                 (request_id,),
             ).fetchone()
             if row is None or row["state"] != "running":
                 raise LookupError("running resource request unavailable")
             return _request_from_json(row["payload"])
 
-        with self._connection() as db:
-            rows = db.execute(
-                "SELECT payload FROM resource_requests WHERE state='failed' ORDER BY request_id"
-            ).fetchall()
-            return tuple(_request_from_json(row["payload"]) for row in rows)
 
-    def snapshot(self, *, now: float) -> dict[str, int]:
-        with self._transaction() as db:
-            self._recover_expired(db, now)
-            counts = {row["state"]: row["count"] for row in db.execute(
-                "SELECT state,COUNT(*) AS count FROM resource_requests GROUP BY state"
-            ).fetchall()}
-            workers = [self._worker(row) for row in db.execute(
-                "SELECT payload FROM resource_workers").fetchall()]
-            active = db.execute("SELECT COUNT(*) FROM resource_leases WHERE expires_at>?",
-                                (now,)).fetchone()[0]
-            return {
-                "queued": counts.get("queued", 0), "active_leases": active,
-                "healthy_workers": sum(worker.healthy for worker in workers),
-                "registered_workers": len(workers), "failed": counts.get("failed", 0),
-                "completed": counts.get("completed", 0),
-            }
