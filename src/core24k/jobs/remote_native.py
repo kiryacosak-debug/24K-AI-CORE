@@ -13,7 +13,7 @@ from typing import Callable, Mapping, cast
 
 from core24k.auth.session import PrincipalContext, require_same_tenant
 from core24k.jobs.engine import GenerationJob, JobOperation, JobStatus
-from core24k.jobs.worker import GenerationBackend, WorkerExecutionContext
+from core24k.jobs.worker import BackendFailure, GenerationBackend, WorkerExecutionContext
 from core24k.scheduling.remote_worker import (
     RemoteExecutionFailure,
     RemoteWorkerExecutionContext,
@@ -137,6 +137,8 @@ class RemoteNativeTaskExecutor:
             }
         except RemoteExecutionFailure:
             raise
+        except BackendFailure as exc:
+            raise RemoteExecutionFailure(exc.code, retryable=exc.retryable) from exc
         except PermissionError as exc:
             raise RemoteExecutionFailure("task_scope_denied", retryable=False) from exc
         except (KeyError, TypeError, ValueError) as exc:
