@@ -138,8 +138,13 @@ def test_planned_action_and_observed_execution_are_persisted_separately(tmp_path
         feedback_store=store, context=context,
     )
     assert observation.goal_achieved is True
-    assert store.count(context=context) == (1, 1)
+    # The plan-level execution trace and its action-level learning signal are
+    # distinct durable records. Both must survive restart without being folded
+    # into one ambiguous prediction.
+    assert store.count(context=context) == (2, 2)
     restored = store.load(context=context)
+    assert restored.assess("durable-plan").status is FeedbackStatus.MATCH
+    assert restored.assess("durable-plan:action:finish").status is FeedbackStatus.MATCH
     assert restored.performance("finish", context_ref="task-1").mean_observed_value == pytest.approx(0.6)
 
 
