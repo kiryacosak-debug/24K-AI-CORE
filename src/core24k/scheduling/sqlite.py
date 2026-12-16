@@ -347,4 +347,20 @@ class SQLiteResourceScheduler:
                 raise LookupError("running resource request unavailable")
             return _request_from_json(row["payload"])
 
+    def get_request_for_lease(
+        self, lease_id: str, *, worker_id: str, fencing_token: int, now: float,
+    ) -> ResourceRequest:
+        """Read task data only through the worker's current, unexpired fenced lease."""
+        with self._connection() as db:
+            row = db.execute(
+                """SELECT r.payload FROM resource_requests r
+                JOIN resource_leases l USING(request_id)
+                WHERE l.lease_id=? AND l.worker_id=? AND l.fencing_token=?
+                AND l.expires_at>? AND r.state='running'""",
+                (lease_id, worker_id, fencing_token, now),
+            ).fetchone()
+            if row is None:
+                raise LookupError("task is not available through this active worker lease")
+            return _request_from_json(row["payload"])
+
 
