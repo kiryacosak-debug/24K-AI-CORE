@@ -87,10 +87,16 @@ class PostgresResourceScheduler:
 
     def _initialize(self) -> None:
         workers = self._table("resource_workers")
+        lock_table = self._table("resource_scheduler_lock")
         requests = self._table("resource_requests")
         leases = self._table("resource_leases")
         events = self._table("resource_events")
         with self._transaction() as db:
+            db.execute(f'CREATE SCHEMA IF NOT EXISTS "{self.schema}"')
+            db.execute(f"""CREATE TABLE IF NOT EXISTS {lock_table} (
+                lock_id SMALLINT PRIMARY KEY CHECK (lock_id = 1)
+            )""")
+            db.execute(f"INSERT INTO {lock_table}(lock_id) VALUES(1) ON CONFLICT DO NOTHING")
             db.execute(f"""CREATE TABLE IF NOT EXISTS {workers} (
                 worker_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at DOUBLE PRECISION NOT NULL
             )""")
@@ -215,6 +221,7 @@ class PostgresResourceScheduler:
         leases_table = self._table("resource_leases")
         allocated: list[DurableResourceLease] = []
         with self._transaction() as db:
+            db.execute(f"SELECT lock_id FROM {self._table('resource_scheduler_lock')} WHERE lock_id=1 FOR UPDATE")
             self._recover_expired(db, now)
             workers = [self._worker(row) for row in db.execute(
                 f"SELECT payload FROM {workers_table} ORDER BY worker_id"
@@ -381,6 +388,7 @@ class PostgresResourceScheduler:
 
     def snapshot(self, *, now: float) -> dict[str, int]:
         with self._transaction() as db:
+            db.execute(f"SELECT lock_id FROM {self._table('resource_scheduler_lock')} WHERE lock_id=1 FOR UPDATE")
             self._recover_expired(db, now)
             counts = {row["state"]: row["count"] for row in db.execute(
                 f"SELECT state,COUNT(*) AS count FROM {self._table('resource_requests')} GROUP BY state"
