@@ -196,20 +196,26 @@ class PostgresResourceScheduler:
             )
 
     def submit(self, request: ResourceRequest) -> None:
+        """Idempotent by request ID so an outbox retry cannot duplicate work."""
         table = self._table("resource_requests")
+        payload = _request_json(request)
         with self._transaction() as db:
-            try:
-                db.execute(
-                    f"""INSERT INTO {table}
-                    (request_id,tenant_id,payload,state,attempt,fence,created_at)
-                    VALUES(%s,%s,%s,'queued',0,0,%s)""",
-                    (request.request_id, request.tenant_id, _request_json(request),
-                     request.submitted_at),
-                )
-            except Exception as exc:
-                if getattr(exc, "sqlstate", None) == "23505":
-                    raise ValueError("duplicate resource request") from exc
-                raise
+            inserted = db.execute(
+                f"""INSERT INTO {table}
+                (request_id,tenant_id,payload,state,attempt,fence,created_at)
+                VALUES(%s,%s,%s,'queued',0,0,%s)
+                ON CONFLICT(request_id) DO NOTHING RETURNING request_id""",
+                (request.request_id, request.tenant_id, payload, request.submitted_at),
+            ).fetchone()
+            if inserted is not None:
+                return
+            existing = db.execute(
+                f"SELECT tenant_id,payload FROM {table} WHERE request_id=%s",
+                (request.request_id,),
+            ).fetchone()
+            if (existing is None or existing["tenant_id"] != request.tenant_id
+                    or existing["payload"] != payload):
+                raise ValueError("request ID already exists with a different task contract")
 
     def _recover_expired(self, db: Any, now: float) -> None:
         leases, requests = self._table("resource_leases"), self._table("resource_requests")
