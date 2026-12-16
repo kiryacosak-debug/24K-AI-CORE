@@ -28,6 +28,7 @@ from core24k.jobs.engine import (
     GenerationJobService, IdempotencyConflict, JobConflict, JobNotFound,
     JobOperation, JobRequest, JobStatus,
 )
+from core24k.jobs.outbox import GenerationOutboxWorker, GenerationResourceOutboxDispatcher
 
 
 class SubmitBody(BaseModel):
@@ -82,6 +83,22 @@ def create_app(
         raise ValueError("remote worker scheduler, secret resolver and nonce store must be configured together")
     if jobs is None:
         jobs = GenerationJobService(SQLiteGenerationJobRepository(database_path))
+    if resource_scheduler is not None and resource_outbox_worker is None:
+        repository = jobs.repository
+        required_repository_methods = (
+            "claim_resource_outbox", "mark_resource_outbox_dispatched",
+            "retry_resource_outbox",
+        )
+        if (not callable(getattr(resource_scheduler, "submit", None))
+                or any(not callable(getattr(repository, name, None))
+                       for name in required_repository_methods)):
+            raise TypeError(
+                "distributed scheduling requires a submit-capable scheduler and "
+                "a generation repository with transactional outbox support"
+            )
+        resource_outbox_worker = GenerationOutboxWorker(
+            GenerationResourceOutboxDispatcher(repository, resource_scheduler)
+        )
     if profiles is None and assets is None:
         profiles, assets = build_sqlite_private_asset_service(database_path)
     if assets is not None and profiles is None:
