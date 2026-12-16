@@ -1,13 +1,8 @@
-"""Local worker agent: publish measured host capacity to the CORE scheduler.
-
-Capabilities are deployment declarations, never guessed from a device name.
-The agent is intentionally transport-neutral; remote deployments can carry the
-same immutable heartbeat payload over an authenticated channel.
-"""
+"""Local worker agent publishing measured capacity and live registry capabilities."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Callable, Protocol
 
 from core24k.inference.hardware_probe import HardwareSnapshot
 from .resources import ResourceScheduler, WorkerCapacity
@@ -21,7 +16,7 @@ class HardwareProbe(Protocol):
 class WorkerAgentConfig:
     worker_id: str
     max_concurrent: int
-    capabilities: frozenset[str]
+    capabilities: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if not self.worker_id.strip():
@@ -47,17 +42,23 @@ class WorkerHeartbeat:
 
 
 class WorkerAgent:
-    """Refresh measured capacity and register it with a local scheduler."""
+    """Refresh measured capacity and derive schedulable models from a live registry.
+
+    The capability provider is called on every heartbeat, so disabling or removing
+    a model stops the worker from advertising that model without restarting it.
+    """
 
     def __init__(
         self,
         config: WorkerAgentConfig,
         probe: HardwareProbe,
         scheduler: ResourceScheduler,
+        capability_provider: Callable[[str], frozenset[str]] | None = None,
     ) -> None:
         self.config = config
         self.probe = probe
         self.scheduler = scheduler
+        self.capability_provider = capability_provider
         self._registered = False
         self._last_heartbeat: WorkerHeartbeat | None = None
 
@@ -67,25 +68,24 @@ class WorkerAgent:
 
     @staticmethod
     def _schedulable_memory(snapshot: HardwareSnapshot) -> int:
-        # CUDA/ROCm jobs must fit on one physical GPU. CPU and MPS workers
-        # advertise available system RAM; MPS has unified memory, not VRAM.
         if snapshot.device_type() == "cuda":
             return snapshot.available_vram_mb()
         return snapshot.available_ram_mb()
 
     def heartbeat(self) -> WorkerHeartbeat:
-        """Probe and publish capacity; a failed probe withdraws the worker."""
         try:
             snapshot = self.probe.probe()
-            memory_mb = self._schedulable_memory(snapshot)
+            capabilities = set(self.config.capabilities)
+            if self.capability_provider is not None:
+                capabilities.update(self.capability_provider(snapshot.device_type()))
             heartbeat = WorkerHeartbeat(
                 worker_id=self.config.worker_id,
                 device=snapshot.device_type(),
-                memory_mb=memory_mb,
+                memory_mb=self._schedulable_memory(snapshot),
                 logical_cpu_count=snapshot.logical_cpu_count,
                 available_ram_mb=snapshot.available_ram_mb(),
                 available_vram_mb=snapshot.available_vram_mb(),
-                capabilities=self.config.capabilities,
+                capabilities=frozenset(capabilities),
                 healthy=True,
                 platform_name=snapshot.platform_name,
                 architecture=snapshot.architecture,
@@ -103,13 +103,14 @@ class WorkerAgent:
             max_concurrent=self.config.max_concurrent,
             capabilities=heartbeat.capabilities,
             healthy=True,
+            available_ram_mb=heartbeat.available_ram_mb,
+            available_vram_mb=heartbeat.available_vram_mb,
         ))
         self._registered = True
         self._last_heartbeat = heartbeat
         return heartbeat
 
     def withdraw(self) -> None:
-        """Stop receiving new work without deleting active scheduler leases."""
         if self._registered:
             self.scheduler.heartbeat_worker(self.config.worker_id, healthy=False)
         self._last_heartbeat = None

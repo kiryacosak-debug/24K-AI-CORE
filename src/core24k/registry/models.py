@@ -1,8 +1,4 @@
-"""Fail-closed registry for explicitly installed model artifacts.
-
-No downloads or license assumptions occur here. Production deployments supply
-reviewed manifests, local artifacts, and already-constructed engine adapters.
-"""
+"""Fail-closed registry for explicitly installed model artifacts."""
 from __future__ import annotations
 import hashlib
 import re
@@ -17,18 +13,9 @@ from .checkpoints import CheckpointLoadReport, VerifiedCheckpointLoader
 
 
 def validate_engine_pipeline_binding(
-    engine: Engine,
-    *,
-    model: Any,
-    autoencoder: Any,
-    text_encoder: Any,
+    engine: Engine, *, model: Any, autoencoder: Any, text_encoder: Any,
     compatibility: PipelineCompatibilitySpec,
 ) -> None:
-    """Require the registered image engine to wrap this exact validated stack.
-
-    Matching model IDs are insufficient: an adapter could otherwise point at a
-    different pipeline while the registry validates unrelated in-memory objects.
-    """
     pipeline = getattr(engine, "pipeline", None)
     if pipeline is None:
         raise ValueError("verified Flow-DiT engine must expose its loaded pipeline")
@@ -41,6 +28,7 @@ def validate_engine_pipeline_binding(
     if getattr(pipeline, "compatibility", None) != compatibility:
         raise ValueError("engine pipeline compatibility contract does not match registry")
 
+
 def sha256_file(path: str | Path, *, chunk_size: int = 1024 * 1024) -> str:
     if chunk_size < 4096:
         raise ValueError("chunk_size must be at least 4096")
@@ -50,6 +38,7 @@ def sha256_file(path: str | Path, *, chunk_size: int = 1024 * 1024) -> str:
             digest.update(chunk)
     return digest.hexdigest()
 
+
 @dataclass(frozen=True)
 class RegisteredModel:
     manifest: ModelManifest
@@ -57,8 +46,10 @@ class RegisteredModel:
     engine: Engine
     enabled: bool = True
 
+
 class VerifiedModelRegistry:
-    """In-process registry; registry metadata must be persisted by production deployments."""
+    """In-process registry; only approved, checksum-verified models are schedulable."""
+
     def __init__(self) -> None:
         self._models: dict[str, RegisteredModel] = {}
         self._lock = RLock()
@@ -72,8 +63,7 @@ class VerifiedModelRegistry:
         path = Path(checkpoint_path).expanduser().resolve(strict=True)
         if not path.is_file():
             raise ValueError("checkpoint path must identify a regular file")
-        actual = sha256_file(path)
-        if actual.lower() != manifest.checkpoint_sha256.lower():
+        if sha256_file(path).lower() != manifest.checkpoint_sha256.lower():
             raise PermissionError("checkpoint checksum does not match approved manifest")
         info = engine.info
         capabilities = getattr(engine, "capabilities", None)
@@ -87,6 +77,8 @@ class VerifiedModelRegistry:
             raise ValueError("engine identity does not match model manifest")
         if set(info.tasks) != set(manifest.tasks):
             raise ValueError("engine task declarations do not match model manifest")
+        if info.resources != manifest.resources:
+            raise ValueError("engine resource requirements do not match approved manifest")
         if any(not engine.supports(task) for task in manifest.tasks):
             raise ValueError("engine does not support every declared task")
         record = RegisteredModel(manifest, str(path), engine, enabled)
@@ -97,23 +89,11 @@ class VerifiedModelRegistry:
         return record
 
     def register_loaded_flow_dit(
-        self,
-        manifest: ModelManifest,
-        checkpoint_path: str | Path,
-        engine: Engine,
-        *,
-        model: Any,
-        autoencoder: Any,
-        text_encoder: Any,
+        self, manifest: ModelManifest, checkpoint_path: str | Path, engine: Engine, *,
+        model: Any, autoencoder: Any, text_encoder: Any,
         compatibility: PipelineCompatibilitySpec,
-        loader: VerifiedCheckpointLoader | None = None,
-        enabled: bool = True,
+        loader: VerifiedCheckpointLoader | None = None, enabled: bool = True,
     ) -> tuple[RegisteredModel, CheckpointLoadReport]:
-        """Load, verify the complete image stack, then expose its engine.
-
-        Registration happens only after the checkpoint loader and full
-        pipeline compatibility gate both succeed.
-        """
         if compatibility.model_id != manifest.model_id:
             raise ValueError("compatibility model identity does not match manifest")
         if compatibility.model_version != manifest.version:
@@ -125,14 +105,10 @@ class VerifiedModelRegistry:
         )
         validate_image_stack(model, autoencoder, text_encoder, compatibility)
         validate_engine_pipeline_binding(
-            engine,
-            model=model,
-            autoencoder=autoencoder,
-            text_encoder=text_encoder,
-            compatibility=compatibility,
+            engine, model=model, autoencoder=autoencoder,
+            text_encoder=text_encoder, compatibility=compatibility,
         )
-        record = self.register(manifest, checkpoint_path, engine, enabled=enabled)
-        return record, report
+        return self.register(manifest, checkpoint_path, engine, enabled=enabled), report
 
     def get(self, model_id: str) -> RegisteredModel:
         with self._lock:
@@ -161,3 +137,25 @@ class VerifiedModelRegistry:
     def list_models(self) -> tuple[RegisteredModel, ...]:
         with self._lock:
             return tuple(self._models[key] for key in sorted(self._models))
+
+    def worker_capabilities(self, device: str) -> frozenset[str]:
+        """Derive task/model tokens from enabled verified models compatible with a device."""
+        if device not in {"cpu", "cuda", "mps"}:
+            raise ValueError("unsupported worker device")
+        tokens: set[str] = set()
+        with self._lock:
+            models = tuple(self._models.values())
+        for record in models:
+            if not record.enabled:
+                continue
+            requirements = record.manifest.resources
+            if device not in requirements.supported_devices:
+                continue
+            if requirements.requires_gpu and device == "cpu":
+                continue
+            if any(not record.engine.supports(task) for task in record.manifest.tasks):
+                continue
+            tokens.add(f"model:{record.manifest.model_id}")
+            tokens.add(f"modality:{record.engine.info.modality.value}")
+            tokens.update(f"task:{task.value}" for task in record.manifest.tasks)
+        return frozenset(tokens)
