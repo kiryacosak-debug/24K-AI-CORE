@@ -176,7 +176,7 @@ class SymbolicPlanner:
                         (facts, known_cost) for facts, known_cost in labels
                         if not (next_state.facts.issubset(facts) and next_cost <= known_cost)
                     ]
-                labels.append((next_state.facts, next_cost))
+                    labels.append((next_state.facts, next_cost))
                 counter += 1
                 heapq.heappush(frontier, (
                     next_cost, next_priority, depth + 1,
