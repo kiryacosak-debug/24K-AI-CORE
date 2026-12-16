@@ -40,3 +40,52 @@ def test_release_is_tenant_scoped():
     with pytest.raises(LookupError):
         s.release(lease.lease_id,tenant_id="other")
     s.release(lease.lease_id,tenant_id="t1")
+
+
+def test_expired_lease_requeues_request_with_incremented_attempt():
+    s = ResourceScheduler(lease_seconds=2)
+    s.register_worker(WorkerCapacity("gpu", "cuda", 1000, 1, frozenset({"image"})))
+    s.submit(req("recover", memory=500, caps=frozenset({"image"})))
+    first = s.schedule(now=1)[0]
+    assert s.snapshot(now=3)["queued"] == 1
+    second = s.schedule(now=3)[0]
+    assert second.request_id == first.request_id
+    assert second.attempt == 1
+    assert second.lease_id != first.lease_id
+
+
+def test_expired_lease_is_dead_lettered_after_attempt_limit():
+    s = ResourceScheduler(lease_seconds=1)
+    s.register_worker(WorkerCapacity("cpu", "cpu", 1000, 1, frozenset({"image"})))
+    s.submit(ResourceRequest("poison", "t1", "image", 100, max_attempts=1))
+    lease = s.schedule(now=0)[0]
+    assert s.snapshot(now=1)["failed"] == 1
+    assert s.failed_requests()[0].request_id == "poison"
+    with pytest.raises(LookupError):
+        s.complete(lease.lease_id, tenant_id="t1", worker_id="cpu")
+
+
+def test_lease_renewal_and_completion_are_worker_and_tenant_scoped():
+    s = ResourceScheduler(lease_seconds=5)
+    s.register_worker(WorkerCapacity("gpu", "cuda", 1000, 1, frozenset({"image"})))
+    s.submit(req("long", memory=500, caps=frozenset({"image"})))
+    lease = s.schedule(now=10)[0]
+    with pytest.raises(LookupError):
+        s.renew(lease.lease_id, tenant_id="t1", worker_id="other", now=12)
+    renewed = s.renew(lease.lease_id, tenant_id="t1", worker_id="gpu", now=12)
+    assert renewed.expires_at == 17
+    s.complete(lease.lease_id, tenant_id="t1", worker_id="gpu")
+    assert s.snapshot(now=13)["active_leases"] == 0
+
+
+def test_retryable_failure_requeues_and_non_retryable_failure_is_terminal():
+    s = ResourceScheduler(lease_seconds=10)
+    s.register_worker(WorkerCapacity("cpu", "cpu", 1000, 1, frozenset({"image"})))
+    s.submit(req("retry", memory=10))
+    lease = s.schedule(now=0)[0]
+    s.fail(lease.lease_id, tenant_id="t1", worker_id="cpu", retryable=True)
+    assert s.snapshot(now=1)["queued"] == 1
+    retry = s.schedule(now=1)[0]
+    assert retry.attempt == 1
+    s.fail(retry.lease_id, tenant_id="t1", worker_id="cpu", retryable=False)
+    assert s.failed_requests()[0].request_id == "retry"
