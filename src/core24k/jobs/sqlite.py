@@ -136,12 +136,23 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
                     lease_token TEXT,
                     lease_expires_at REAL,
                     last_error TEXT,
+                    result_synced INTEGER NOT NULL DEFAULT 0,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS generation_resource_outbox_pending
                     ON generation_resource_outbox(state,available_at,created_at);
             """)
+            outbox_columns = {
+                row["name"] for row in db.execute(
+                    "PRAGMA table_info(generation_resource_outbox)"
+                ).fetchall()
+            }
+            if "result_synced" not in outbox_columns:
+                db.execute(
+                    "ALTER TABLE generation_resource_outbox "
+                    "ADD COLUMN result_synced INTEGER NOT NULL DEFAULT 0"
+                )
         # Upgrade existing queued jobs into the dispatch outbox exactly once.
         from core24k.jobs.outbox import resource_request_for_job
         with self._transaction() as db:
@@ -474,6 +485,85 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
                 SET state=?,available_at=?,lease_token=NULL,lease_expires_at=NULL,
                     last_error=?,updated_at=? WHERE event_id=?""",
                 (state, now + retry_delay, error_code, now, event_id),
+            )
+
+    def list_dispatched_resource_outbox(
+        self, *, limit: int = 100,
+    ) -> tuple[dict[str, str], ...]:
+        if not 1 <= limit <= 500:
+            raise ValueError("outbox reconciliation limit must be between 1 and 500")
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT event_id,job_id,tenant_id FROM generation_resource_outbox
+                WHERE state='dispatched' AND result_synced=0
+                ORDER BY updated_at,event_id LIMIT ?""",
+                (limit,),
+            ).fetchall()
+            return tuple({
+                "event_id": row["event_id"], "job_id": row["job_id"],
+                "tenant_id": row["tenant_id"],
+            } for row in rows)
+
+    def reconcile_resource_success(
+        self, job_id: str, tenant_id: str, result_ref: str, *, now: float,
+    ) -> bool:
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", result_ref):
+            raise ValueError("result_ref must be an opaque private asset identifier")
+        with self._transaction() as db:
+            row = db.execute(
+                f"SELECT {_COLUMNS} FROM generation_jobs WHERE job_id=? AND tenant_id=?",
+                (job_id, tenant_id),
+            ).fetchone()
+            if row is None:
+                return False
+            job = _job(row)
+            if job.status in (JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED):
+                return job.status is JobStatus.SUCCEEDED and job.result_ref == result_ref
+            updated = GenerationJob(**{
+                **job.__dict__, "status": JobStatus.SUCCEEDED, "result_ref": result_ref,
+                "updated_at": now, "finished_at": now, "lease_owner": None,
+                "lease_token": None, "lease_expires_at": None,
+            })
+            self._save(db, updated)
+            self._event(
+                db, updated, "resource_scheduler", "job.succeeded",
+                job.status, JobStatus.SUCCEEDED, now,
+            )
+            return True
+
+    def reconcile_resource_failure(
+        self, job_id: str, tenant_id: str, *, now: float,
+    ) -> bool:
+        with self._transaction() as db:
+            row = db.execute(
+                f"SELECT {_COLUMNS} FROM generation_jobs WHERE job_id=? AND tenant_id=?",
+                (job_id, tenant_id),
+            ).fetchone()
+            if row is None:
+                return False
+            job = _job(row)
+            if job.status in (JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED):
+                return job.status is JobStatus.FAILED
+            updated = GenerationJob(**{
+                **job.__dict__, "status": JobStatus.FAILED,
+                "error_code": "resource_execution_failed", "updated_at": now,
+                "finished_at": now, "lease_owner": None, "lease_token": None,
+                "lease_expires_at": None,
+            })
+            self._save(db, updated)
+            self._event(
+                db, updated, "resource_scheduler", "job.failed",
+                job.status, JobStatus.FAILED, now, "resource_execution_failed",
+            )
+            return True
+
+    def mark_resource_result_synced(self, event_id: str, *, now: float) -> None:
+        with self._transaction() as db:
+            db.execute(
+                """UPDATE generation_resource_outbox
+                SET result_synced=1,updated_at=?
+                WHERE event_id=? AND state='dispatched'""",
+                (now, event_id),
             )
 
     def events_for(self, job_id: str, context: PrincipalContext) -> tuple[JobEvent, ...]:
