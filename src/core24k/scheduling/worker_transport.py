@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import asdict
-from typing import Any, Callable, Protocol
+from typing import Any, Callable, Mapping, Protocol
 
 try:
     from starlette.requests import Request
@@ -20,17 +20,26 @@ from core24k.scheduling.resources import WorkerCapacity
 from core24k.scheduling.worker_protocol import (
     LeaseCommand, LeaseCompletion, LeaseFailure, LeaseHeartbeat, WorkerHello,
     WorkerMessageKind, WorkerProtocolError, envelope_from_dict,
-    envelope_to_dict, sign_worker_message, verify_worker_message,
+    envelope_to_dict, sign_worker_message, verify_worker_message, NonceStore,
 )
+
+
+class WorkerLease(Protocol):
+    lease_id: str
+    request_id: str
+    tenant_id: str
+    worker_id: str
+    expires_at: float
+    fencing_token: int
 
 
 class WorkerTransportScheduler(Protocol):
     def register_worker(self, worker: WorkerCapacity, *, now: float = ...) -> None: ...
-    def schedule(self, *, now: float, worker_id: str | None = None): ...
-    def get_request(self, request_id: str): ...
+    def schedule(self, *, now: float, worker_id: str | None = None) -> tuple[WorkerLease, ...]: ...
+    def get_request(self, request_id: str) -> Any: ...
     def heartbeat_worker(self, worker_id: str, *, healthy: bool, now: float = ...) -> None: ...
     def renew(self, lease_id: str, *, tenant_id: str, worker_id: str,
-              fencing_token: int, now: float): ...
+              fencing_token: int, now: float) -> WorkerLease: ...
     def complete(self, lease_id: str, *, tenant_id: str, worker_id: str,
                  fencing_token: int, now: float, result_refs: tuple[str, ...] = (),
                  metadata: dict | None = None) -> None: ...
@@ -42,7 +51,7 @@ class WorkerSecretResolver(Protocol):
     def __call__(self, worker_id: str) -> bytes: ...
 
 
-def _worker_hello(payload: dict) -> WorkerHello:
+def _worker_hello(payload: Mapping[str, Any]) -> WorkerHello:
     value = dict(payload)
     if "capabilities" in value:
         value["capabilities"] = tuple(value["capabilities"])
@@ -67,11 +76,11 @@ def _register_capacity(
 def create_worker_router(
     scheduler: WorkerTransportScheduler,
     secret_resolver: WorkerSecretResolver,
-    nonce_store,
+    nonce_store: NonceStore,
     *,
     clock: Callable[[], float] = time.time,
     max_body_bytes: int = 1_048_576,
-):
+) -> Any:
     """Create the internal worker-message router; mount it only on a private API."""
     try:
         from fastapi import APIRouter, HTTPException
@@ -100,7 +109,7 @@ def create_worker_router(
             )
             payload = dict(envelope.payload)
             kind = envelope.kind
-            result: dict = {"accepted": True, "kind": kind.value}
+            result: dict[str, Any] = {"accepted": True, "kind": kind.value}
 
             if kind in (WorkerMessageKind.HELLO, WorkerMessageKind.HEARTBEAT):
                 hello = _worker_hello(payload)
@@ -191,7 +200,7 @@ def create_worker_router(
                 raise WorkerProtocolError("claim endpoint accepts only an empty worker.claim message")
 
             leases = scheduler.schedule(now=float(now), worker_id=envelope.worker_id)
-            assignments = []
+            assignments: list[dict[str, Any]] = []
             for lease in leases:
                 task = scheduler.get_request(lease.request_id)
                 command = LeaseCommand(
