@@ -94,6 +94,7 @@ class PostgresResourceScheduler:
         leases = self._table("resource_leases")
         events = self._table("resource_events")
         nonces = self._table("resource_worker_nonces")
+        results = self._table("resource_results")
         with self._transaction() as db:
             db.execute(f'CREATE SCHEMA IF NOT EXISTS "{self.schema}"')
             db.execute(f"""CREATE TABLE IF NOT EXISTS {lock_table} (
@@ -133,6 +134,12 @@ class PostgresResourceScheduler:
                 expires_at BIGINT NOT NULL, PRIMARY KEY(worker_id, nonce)
             )""")
             db.execute(f"CREATE INDEX IF NOT EXISTS resource_worker_nonces_expiry ON {nonces}(expires_at)")
+            db.execute(f"""CREATE TABLE IF NOT EXISTS {results} (
+                request_id TEXT PRIMARY KEY REFERENCES {requests}(request_id),
+                tenant_id TEXT NOT NULL, result_refs TEXT NOT NULL,
+                metadata TEXT NOT NULL, created_at DOUBLE PRECISION NOT NULL
+            )""")
+            db.execute(f"CREATE INDEX IF NOT EXISTS resource_results_tenant ON {results}(tenant_id,created_at)")
 
     @staticmethod
     def _worker(row: dict[str, Any]) -> WorkerCapacity:
@@ -360,7 +367,17 @@ class PostgresResourceScheduler:
                 (row["request_id"],),
             )
             db.execute(f"DELETE FROM {self._table('resource_leases')} WHERE lease_id=%s", (lease_id,))
-            detail = json.dumps({"result_refs": list(result_refs), "metadata": metadata or {}}, sort_keys=True)
+            normalized_refs = tuple(result_refs)
+            if not normalized_refs:
+                raise ValueError("completed resource requests require at least one result reference")
+            detail = json.dumps({"result_refs": list(normalized_refs), "metadata": metadata or {}}, sort_keys=True)
+            db.execute(
+                f"""INSERT INTO {self._table("resource_results")}
+                (request_id,tenant_id,result_refs,metadata,created_at)
+                VALUES(%s,%s,%s,%s,%s)""",
+                (row["request_id"], tenant_id, json.dumps(normalized_refs), 
+                 json.dumps(metadata or {}, sort_keys=True), now),
+            )
             self._event(db, row["request_id"], "request.completed", now, worker_id, fencing_token, detail)
 
     def fail(
@@ -427,6 +444,25 @@ class PostgresResourceScheduler:
             return _request_from_json(row["payload"])
 
 
+
+    def get_result(
+        self, request_id: str, *, tenant_id: str,
+    ) -> dict[str, Any]:
+        """Return persisted output references only to the owning tenant."""
+        with self._connection() as db:
+            row = db.execute(
+                f"""SELECT result_refs,metadata,created_at FROM {self._table("resource_results")}
+                WHERE request_id=%s AND tenant_id=%s""",
+                (request_id, tenant_id),
+            ).fetchone()
+            if row is None:
+                raise LookupError("resource result unavailable")
+            return {
+                "request_id": request_id,
+                "result_refs": tuple(json.loads(row["result_refs"])),
+                "metadata": json.loads(row["metadata"]),
+                "created_at": row["created_at"],
+            }
 
     def failed_requests(self) -> tuple[ResourceRequest, ...]:
         with self._connection() as db:
