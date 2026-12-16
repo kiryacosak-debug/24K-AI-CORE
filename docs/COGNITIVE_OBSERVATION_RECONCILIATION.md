@@ -1,12 +1,7 @@
 # Cognitive observation reconciliation
 
-The PostgreSQL learning ledger writes each plan outcome and its canonical observation payload in one transaction. Migration 0025 upgrades the journal with a durable processing lifecycle:
+`CognitiveObservationReconciler` consumes the PostgreSQL journal through bounded claims. It verifies the journal digest, tenant-scoped prediction/outcome identity, goal propositions, observed action trace, final symbolic state, and verification provenance. It persists a compact assessment result only while the worker still owns the fencing token.
 
-- `pending` and `retry` rows become eligible when `available_at` is due.
-- Workers claim rows using `FOR UPDATE SKIP LOCKED`, a bounded lease, and a random fencing token.
-- Expired processing leases can be reclaimed by another worker; an old worker cannot complete or retry after its lease expires or token changes.
-- Completion stores a JSON reconciliation result and marks the row `processed`.
-- Retry stores only a bounded error code, applies a caller-supplied bounded delay, and moves exhausted rows to `dead`.
-- Every query is tenant-scoped and installs the authenticated tenant setting before touching journal data.
+Malformed or contradictory journal entries are moved to the dead state. Transient processing failures receive bounded exponential retry delays and become dead after the configured attempt limit. The worker does not execute plans, mutate policy, or train model weights. It produces an auditable feedback assessment for later calibration and reasoning stages.
 
-The store exposes claim, lease extension, completion, and retry primitives. A higher-level reconciler can use these primitives without holding database locks while performing cognitive work. No model weights are trained or changed by journal processing; only explicit, verified feedback may feed later calibration or learning stages.
+The reconciler is exported from `core24k.cognition`. It is deliberately explicit: construct it with a PostgreSQL learning store and call `run_once(context=..., worker_id=...)` from a trusted background worker. It is not automatically started by the user-facing gateway.

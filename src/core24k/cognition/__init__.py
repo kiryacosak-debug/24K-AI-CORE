@@ -8,6 +8,7 @@ from core24k.memory.cognitive import DecisionForecastRecord, ForecastCalibration
 from .projection import BeliefProjection, project_supported_beliefs, proposition_fact
 from .planning import EvidenceGroundedPlanner, GroundedPlan
 from .plan_feedback import PlanExecutionObserver, PlanObservation
+from .observation_reconciliation import CognitiveObservationReconciler, InvalidCognitiveObservation
 from .revision import ReasoningErrorKind, ReasoningRevisionLedger, RevisionDecision, RevisionProposal, RevisionStatus
 from .symbolic import ActionOperator, PlanResult, SymbolicPlanner, WorldState
 
@@ -19,5 +20,6 @@ __all__ = [
     "ReasoningErrorKind", "ReasoningRevisionLedger", "RevisionDecision",
     "RevisionProposal", "RevisionStatus", "SymbolicPlanner", "WorldState",
     "project_supported_beliefs", "EvidenceGroundedPlanner", "GroundedPlan",
-    "PlanExecutionObserver", "PlanObservation", "proposition_fact",
+    "PlanExecutionObserver", "PlanObservation", "CognitiveObservationReconciler",
+    "InvalidCognitiveObservation", "proposition_fact",
 ]
