@@ -451,6 +451,18 @@ class PostgresResourceScheduler:
 
 
 
+    def get_status(self, request_id: str, *, tenant_id: str) -> str:
+        """Read a task state only inside its owning tenant scope."""
+        with self._connection() as db:
+            row = db.execute(
+                f"SELECT state FROM {self._table('resource_requests')} "
+                "WHERE request_id=%s AND tenant_id=%s",
+                (request_id, tenant_id),
+            ).fetchone()
+            if row is None:
+                raise LookupError("resource task unavailable")
+            return str(row["state"])
+
     def get_result(
         self, request_id: str, *, tenant_id: str,
     ) -> dict[str, Any]:
