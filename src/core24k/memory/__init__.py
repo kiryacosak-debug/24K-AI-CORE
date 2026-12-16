@@ -9,12 +9,13 @@ from .retrieval import (
 )
 from .semantic import Concept, SemanticMemory, SemanticRelation
 from .semantic_persistence import SQLiteSemanticMemoryStore
+from .semantic_postgres import PostgresSemanticMemoryStore
 from .conversation_persistence import SQLiteConversationStore
 
 __all__ = [
     "Concept", "CognitiveContext", "CognitiveMemory", "Episode", "EpisodicMemory",
     "ErrorObservation", "ErrorPattern", "MemoryRecord", "NeuralMemoryBatch",
     "NeuralMemoryEntry", "ProvenanceMemory", "RepeatedErrorTracker",
-    "RetrievalHit", "SemanticMemory", "SemanticRelation", "SQLiteSemanticMemoryStore",
+    "RetrievalHit", "SemanticMemory", "SemanticRelation", "SQLiteSemanticMemoryStore", "PostgresSemanticMemoryStore",
     "TenantNeuralMemoryStore", "SQLiteConversationStore", "UnifiedMemoryHit",
 ]

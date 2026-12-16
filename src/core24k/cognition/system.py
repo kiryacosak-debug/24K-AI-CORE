@@ -200,6 +200,7 @@ class NativeCognitiveSystem:
         connection_factory: Any,
         forecast_database_path: str,
         semantic_database_path: str | None = None,
+        semantic_connection_factory: Any | None = None,
         conversation_database_path: str | None = None,
         cycle_options: Mapping[str, Any] | None = None,
     ) -> "NativeCognitiveSystem":
@@ -240,12 +241,16 @@ class NativeCognitiveSystem:
             forecast_context=context,
             **options,
         )
-        # The same local SQLite database also holds the durable cognitive
-        # snapshot, including verified decision forecasts and their outcomes.
-        from core24k.memory.semantic_persistence import SQLiteSemanticMemoryStore
-        semantic_store = SQLiteSemanticMemoryStore(
-            semantic_database_path or forecast_database_path,
-        )
+        # Semantic graph snapshots may share PostgreSQL with neural episodic vectors.
+        # SQLite remains a local-development fallback; the caller owns DB migrations.
+        if semantic_connection_factory is not None:
+            from core24k.memory.semantic_postgres import PostgresSemanticMemoryStore
+            semantic_store = PostgresSemanticMemoryStore(semantic_connection_factory)
+        else:
+            from core24k.memory.semantic_persistence import SQLiteSemanticMemoryStore
+            semantic_store = SQLiteSemanticMemoryStore(
+                semantic_database_path or forecast_database_path,
+            )
         conversation_store = None
         if conversation_database_path is not None:
             from core24k.memory.conversation_persistence import SQLiteConversationStore
