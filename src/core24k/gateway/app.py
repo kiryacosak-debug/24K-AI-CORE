@@ -54,6 +54,13 @@ class CognitiveTurnBody(BaseModel):
     memory_limit: int = Field(default=8, ge=1, le=32)
 
 
+class CognitiveMemorySearchBody(BaseModel):
+    """Bounded query for tenant-scoped unified memory retrieval."""
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(min_length=1, max_length=4000)
+    limit: int = Field(default=8, ge=1, le=32)
+    
+
 def _public_job(job: object) -> dict[str, object]:
     # Explicit allow-list: never serialize lease tokens, worker IDs or raw internals.
     return {
@@ -340,6 +347,48 @@ def create_app(
         except RuntimeError as exc:
             raise HTTPException(
                 status_code=503, detail="native cognitive runtime is not ready",
+            ) from exc
+
+    @app.post("/v1/cognition/memory/search")
+    def search_cognitive_memory(
+        body: CognitiveMemorySearchBody,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Retrieve unified semantic, evidence and episodic memory for this tenant."""
+        if cognitive_system is None:
+            raise HTTPException(
+                status_code=503, detail="native cognitive runtime is not configured",
+            )
+        retrieve = getattr(cognitive_system, "retrieve_unified_memory", None)
+        if not callable(retrieve):
+            raise HTTPException(
+                status_code=503, detail="unified memory retrieval is unavailable",
+            )
+        try:
+            hits = retrieve(body.query, context=context, limit=body.limit)
+            return {
+                "query": body.query,
+                "count": len(hits),
+                "results": [
+                    {
+                        "kind": hit.kind,
+                        "status": hit.status,
+                        "content": hit.content,
+                        "score": hit.score,
+                        "source": hit.source,
+                        "evidence_ids": list(hit.evidence_ids),
+                        "links": list(hit.links),
+                    }
+                    for hit in hits
+                ],
+            }
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="memory access denied") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=503, detail="unified memory retrieval is not ready",
             ) from exc
 
     @app.get("/health")
