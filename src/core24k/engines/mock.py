@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from uuid import uuid4
+from typing import Any
 
 from ..contracts import (
     ComponentLicense, Engine, GenerationRequest, GenerationResult, ModelInfo,
