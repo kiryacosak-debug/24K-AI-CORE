@@ -35,7 +35,9 @@ class MockEngine(Engine):
     def supports(self, task: TaskType) -> bool:
         return task in self.info.tasks
 
-    def generate(\n        self, request: GenerationRequest, *, tenant_id: str | None = None,\n    ) -> GenerationResult:
+    def generate(
+        self, request: GenerationRequest, *, tenant_id: str | None = None,
+    ) -> GenerationResult:
         request.validate()
         return GenerationResult(
             request_id=str(uuid4()), model_id=self.info.model_id, status="mock_complete",
