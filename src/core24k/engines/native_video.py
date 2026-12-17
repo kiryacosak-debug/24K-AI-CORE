@@ -6,7 +6,7 @@ import os
 import tempfile
 from typing import Any, Mapping, Protocol
 
-from ..contracts import (
+from ..conditioning.video_references import VideoConditioningResolver\nfrom ..contracts import (
     EngineCapabilities, GenerationRequest, GenerationResult, ModelInfo, Modality, TaskType,
 )
 
@@ -32,6 +32,7 @@ class NativeVideoEngine:
         tokenizer: VideoPromptTokenizer,
         info: ModelInfo,
         artifact_store: VideoArtifactStore,
+        conditioning_resolver: VideoConditioningResolver | None = None,
         max_frames: int = 128,
         max_pixels: int = 4_194_304,
         max_steps: int = 100,
@@ -50,6 +51,7 @@ class NativeVideoEngine:
         self.tokenizer = tokenizer
         self._info = info
         self.artifact_store = artifact_store
+        self.conditioning_resolver = conditioning_resolver
         self.max_frames = max_frames
         self.max_pixels = max_pixels
         self.max_steps = max_steps
@@ -122,6 +124,13 @@ class NativeVideoEngine:
             raise ValueError(f"steps must be an integer in [1, {self.max_steps}]")
         if request.negative_prompt.strip():
             raise ValueError("negative prompts are not supported by this native text-encoder contract")
+        if (request.face_reference_id or request.pose_reference_id) and self.conditioning_resolver is None:
+            raise RuntimeError("video identity/pose references require a conditioning resolver")
+        conditioning = (
+            self.conditioning_resolver.resolve(request, tenant_id=tenant_id, frames=frames)
+            if self.conditioning_resolver is not None
+            else None
+        )
         input_ids, attention_mask = self.tokenizer.encode([request.prompt])
         if input_ids.ndim != 2 or input_ids.shape[0] != 1:
             raise ValueError("tokenizer must return input_ids with shape [1, sequence]")
@@ -141,6 +150,12 @@ class NativeVideoEngine:
                 width=request.width,
                 steps=steps,
                 generator=generator,
+                identity_features=(
+                    conditioning.identity_features if conditioning is not None else None
+                ),
+                pose_keypoints=(
+                    conditioning.pose_keypoints if conditioning is not None else None
+                ),
             )
         if output.ndim != 5 or output.shape[:2] != (1, frames):
             raise RuntimeError("native video model returned an invalid frame batch")
@@ -178,5 +193,10 @@ class NativeVideoEngine:
                 "height": request.height,
                 "steps": steps,
                 "seed": request.seed,
+                "identity_reference_supplied": bool(request.face_reference_id),
+                "pose_reference_supplied": bool(request.pose_reference_id),
+                "pose_conditioning_mode": (
+                    conditioning.pose_mode if conditioning is not None else "none"
+                ),
             },
         )
