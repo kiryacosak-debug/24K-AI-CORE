@@ -1,0 +1,57 @@
+# CORE Multimodal Media Ingestion
+
+This document describes the byte-to-native-memory ingestion boundary added for
+images, PCM audio, and video clips.
+
+## Shared guarantees
+
+All three entry points are methods on `NativeCognitiveSystem` and delegate to
+`ingest_experience`. They therefore retain the existing authenticated tenant
+scope, explicit source/license provenance, rights assertion, tokenizer,
+vocabulary/sequence checks, and persistent associative-memory path.
+
+The caller must supply `rights_verified=True` only after independently
+confirming that the submitted media may be processed. CORE does not determine
+copyright ownership or validate a license against an external registry.
+
+## Images
+
+`ingest_image_experience` accepts image bytes and a textual description. It
+uses the existing `ImageSanitizer` to enforce byte/dimension/pixel limits,
+reject unsupported or animated formats, correct EXIF orientation, and strip
+metadata. It creates a bounded square RGB tensor in [0,1] and routes it to the
+active model's native vision encoder through `ingest_experience(images=...)`.
+
+## Audio
+
+`ingest_audio_experience` accepts uncompressed PCM WAV bytes and a description.
+`AudioPreprocessor` enforces byte/duration/sample-rate/channel limits, decodes
+8/16/24/32-bit PCM, downmixes to mono, and resamples to 16 kHz float32. The
+waveform is passed to the native audio encoder through
+`ingest_experience(audio_waveforms=...)`.
+
+Install the optional audio dependency with `pip install .[audio]`. This path
+produces acoustic representations; it is not speech transcription, speaker
+identification, or text-to-speech.
+
+## Video
+
+`ingest_video_experience` accepts video container bytes and a description.
+`VideoPreprocessor` uses the optional OpenCV runtime to enforce byte/duration
+limits, sample a fixed number of evenly spaced frames, resize/pad them to a
+bounded RGB canvas, and create a float32 tensor in [0,1]. The clip is passed to
+the native video encoder through `ingest_experience(video_clips=...)`.
+
+Install the optional video decoder through `pip install .[vision]`. This path
+extracts visual-temporal information only; it does not extract or transcribe
+the video's audio track.
+
+## Operational boundaries
+
+- Image/audio/video decoding requires the corresponding optional dependencies.
+- Media bytes are supplied by the caller; these modules do not fetch URLs.
+- Temporary video files are removed after decoding.
+- Model weights must be trained and loaded for meaningful semantic perception.
+- The active model must expose the corresponding native encoder.
+- This change connects media preprocessing to the existing memory path; it does
+  not claim production deployment or validated perceptual quality.
