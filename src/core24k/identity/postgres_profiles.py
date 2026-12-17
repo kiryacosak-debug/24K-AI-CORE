@@ -136,3 +136,27 @@ class PostgresCharacterIdentityProfileRegistry:
                     """, (context.tenant.tenant_id, character_id))
                     row = cursor.fetchone()
         return int(row[0]) if row and row[0] is not None else None
+
+
+class TenantBoundIdentityProfileRegistry:
+    """Context-bound read adapter matching CharacterIdentityProfileRegistry."""
+
+    def __init__(
+        self, registry: PostgresCharacterIdentityProfileRegistry,
+        context: PrincipalContext,
+    ) -> None:
+        self._registry = registry
+        self._context = context
+        self.reference_bank = registry.reference_bank
+
+    def get(
+        self, character_id: str, version: int | None = None
+    ) -> CharacterIdentityProfile:
+        return self._registry.get(
+            character_id, version, context=self._context
+        )
+
+    def latest_version(self, character_id: str) -> int | None:
+        return self._registry.latest_version(
+            character_id, context=self._context
+        )
