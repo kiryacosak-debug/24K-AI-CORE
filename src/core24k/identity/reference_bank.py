@@ -22,6 +22,8 @@ class IdentityReference:
     view_angle: ViewAngle = ViewAngle.UNKNOWN
     quality_score: float | None = None
     canonical_version: int = 1
+    rights_verified: bool = False
+    rights_provenance: str = ""
 
 
 class IdentityReferenceBank:
