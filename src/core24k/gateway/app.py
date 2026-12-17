@@ -509,13 +509,17 @@ def create_app(
     ) -> dict[str, object]:
         """Store a rights-attested WAV and route its waveform into native CORE dialogue."""
         if assets is None:
+            await file.close()
             raise HTTPException(status_code=503, detail="private audio storage is not configured")
         if cognitive_system is None:
+            await file.close()
             raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
         if not rights_verified or not rights_provenance.strip():
+            await file.close()
             raise HTTPException(status_code=422, detail="audio rights confirmation and provenance are required")
         content = await file.read(32 * 1024 * 1024 + 1)
         if len(content) > 32 * 1024 * 1024:
+            await file.close()
             raise HTTPException(status_code=413, detail="audio upload exceeds the 32 MiB limit")
         try:
             normalized = AudioPreprocessor().normalize(content)
