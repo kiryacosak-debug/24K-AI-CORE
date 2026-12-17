@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from io import BytesIO
 from typing import Any, Mapping, Protocol, Sequence
+from inspect import signature
 
 from ..contracts import (
     EngineCapabilities, GenerationRequest, GenerationResult, ModelInfo, Modality, TaskType,
@@ -192,11 +193,15 @@ class NativeFlowImageEngine:
             result.images[0], input_range=self.pipeline.autoencoder.spec.input_range,
         )
         digest = sha256(encoded).hexdigest()
+        store_kwargs = {}
+        if "principal_context" in signature(self.artifact_store.put).parameters:
+            store_kwargs["principal_context"] = principal_context
         artifact_uri = self.artifact_store.put(
             tenant_id=tenant_id,
             content=encoded,
             media_type="image/png",
             metadata={
+                "profile_id": str(request.parameters.get("profile_id", "")),
                 "model_id": self.info.model_id,
                 "model_version": self.info.version,
                 "task": request.task.value,
@@ -211,6 +216,7 @@ class NativeFlowImageEngine:
                     request.parameters.get("source_rights_provenance", "")
                 ),
             },
+            **store_kwargs,
         )
         if not isinstance(artifact_uri, str) or not artifact_uri.strip():
             raise RuntimeError("artifact store returned an invalid URI")
