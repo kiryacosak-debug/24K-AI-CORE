@@ -3,6 +3,7 @@
 from .cognitive import CognitiveContext, CognitiveMemory, UnifiedMemoryHit
 from .episodic import Episode, EpisodicMemory
 from .experience_consolidation import (ConsolidatedExperience, ConsolidatedOutcome, ExperienceConsolidation, ExperienceConsolidator)
+from .experience_postgres import PostgresExperienceConsolidationStore, PersistedExperienceConsolidation
 from .neural import NeuralMemoryBatch, NeuralMemoryEntry, TenantNeuralMemoryStore
 from .retrieval import (
     ErrorObservation, ErrorPattern, MemoryRecord, ProvenanceMemory,
@@ -17,6 +18,7 @@ from .conversation_postgres import PostgresConversationStore
 __all__ = [
     "Concept", "CognitiveContext", "CognitiveMemory", "Episode", "EpisodicMemory",
     "ConsolidatedExperience", "ConsolidatedOutcome", "ExperienceConsolidation", "ExperienceConsolidator",
+    "PostgresExperienceConsolidationStore", "PersistedExperienceConsolidation",
     "ErrorObservation", "ErrorPattern", "MemoryRecord", "NeuralMemoryBatch",
     "NeuralMemoryEntry", "ProvenanceMemory", "RepeatedErrorTracker",
     "RetrievalHit", "SemanticMemory", "SemanticRelation", "SQLiteSemanticMemoryStore", "PostgresSemanticMemoryStore",

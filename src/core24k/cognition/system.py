@@ -143,6 +143,7 @@ class NativeCognitiveSystem:
         semantic_store: Any | None = None,
         conversation_store: Any | None = None,
         feedback_store: Any | None = None,
+        experience_store: Any | None = None,
     ) -> None:
         if not isinstance(runtime, CognitiveModelRuntime):
             raise TypeError("runtime must be a CognitiveModelRuntime")
@@ -166,6 +167,12 @@ class NativeCognitiveSystem:
         ):
             raise TypeError("feedback_store must provide durable prediction/outcome operations")
         self.feedback_store = feedback_store
+        if experience_store is not None and not all(
+            callable(getattr(experience_store, name, None))
+            for name in ("save", "load", "history")
+        ):
+            raise TypeError("experience_store must provide save, load, and history")
+        self.experience_store = experience_store
         if conversation_store is not None and not all(
             callable(getattr(conversation_store, name, None))
             for name in ("load", "append", "clear")
@@ -205,6 +212,7 @@ class NativeCognitiveSystem:
         semantic_connection_factory: Any | None = None,
         conversation_database_path: str | None = None,
         conversation_connection_factory: Any | None = None,
+        experience_connection_factory: Any | None = None,
         cycle_options: Mapping[str, Any] | None = None,
     ) -> "NativeCognitiveSystem":
         """Build the integrated system with durable tenant-scoped memory + calibration.
@@ -273,14 +281,49 @@ class NativeCognitiveSystem:
         elif conversation_database_path is not None:
             from core24k.memory.conversation_persistence import SQLiteConversationStore
             conversation_store = SQLiteConversationStore(conversation_database_path)
+        experience_store = None
+        if experience_connection_factory is not None:
+            from core24k.memory.experience_postgres import PostgresExperienceConsolidationStore
+            experience_store = PostgresExperienceConsolidationStore(
+                experience_connection_factory,
+            )
         system = cls(
             runtime=runtime, model_id=model_id, tokenizer=tokenizer,
             ontology=ontology, cycle=cycle, semantic_store=semantic_store,
             conversation_store=conversation_store, feedback_store=feedback_store,
+            experience_store=experience_store,
         )
         if semantic_store is not None:
             system.restore_semantic_memory(context=context)
         return system
+
+    def consolidate_and_persist_verified_experience(
+        self, *, context: PrincipalContext, context_ref: str,
+        min_support: int = 3, min_sources: int = 2,
+        expected_revision: int | None = None,
+    ) -> Any:
+        """Consolidate exact-scope verified episodes and append a durable snapshot."""
+        self._authorize(context)
+        if self.experience_store is None:
+            raise RuntimeError("durable experience consolidation store is not configured")
+        if not isinstance(context_ref, str) or not context_ref.strip():
+            raise ValueError("context_ref must be non-empty")
+        consolidation = self.cycle.memory.consolidate_verified_experiences(
+            context_ref=context_ref, min_support=min_support, min_sources=min_sources,
+        )
+        revision = self.experience_store.save(
+            consolidation, context=context, expected_revision=expected_revision,
+        )
+        return {"revision": revision, "consolidation": consolidation}
+
+    def load_persisted_experience_consolidation(
+        self, *, context: PrincipalContext, context_ref: str,
+    ) -> Any:
+        """Load the latest immutable consolidation snapshot for this tenant/scope."""
+        self._authorize(context)
+        if self.experience_store is None:
+            raise RuntimeError("durable experience consolidation store is not configured")
+        return self.experience_store.load(context=context, context_ref=context_ref)
 
     def _authorize(self, context: PrincipalContext) -> None:
         if not isinstance(context, PrincipalContext):

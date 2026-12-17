@@ -132,3 +132,18 @@ verified outcomes for the same subject/event/actor family mark the family
 The consolidation result is a reviewable index over existing episodes. It
 does not delete or rewrite episodes, merge contradictory outcomes, create
 semantic facts, infer causality, or alter planner/model behavior.
+
+
+## PostgreSQL experience consolidation
+
+Verified episodic patterns can be stored as immutable, revisioned snapshots using
+`PostgresExperienceConsolidationStore`. The adapter scopes every operation to an
+authenticated tenant and exact context reference, installs the tenant RLS setting,
+and records a SHA-256 digest for each canonical JSON snapshot. Revisions are
+append-only, serialized per tenant/context with a PostgreSQL transaction advisory
+lock, and can be retrieved individually as the latest snapshot or as bounded
+history. Apply migration `0028_cognitive_experience_consolidation.sql` before
+configuring `experience_connection_factory` on
+`NativeCognitiveSystem.with_postgres_memory()`. This store persists only the
+reviewable consolidation output; it does not promote patterns to facts or change
+model weights, planning policy, or autonomous behavior.
