@@ -7,12 +7,19 @@ import tempfile
 from typing import Any, Mapping, Protocol
 
 from ..conditioning.video_references import VideoConditioningResolver\nfrom ..contracts import (
-    EngineCapabilities, GenerationRequest, GenerationResult, ModelInfo, Modality, TaskType,
+    EngineCapabilities, GenerationRequest, GenerationResult, ModelInfo, Modality,
+    QualityDimension, QualityReport, TaskType,
 )
+from ..video.timeline import FrameSignal, TemporalPolicy, evaluate_timeline
 
 
 class VideoPromptTokenizer(Protocol):
     def encode(self, prompts: list[str]) -> tuple[Any, Any]: ...
+
+
+class VideoTemporalEvaluator(Protocol):
+    """Return measured frame metrics from an already decoded clip."""
+    def evaluate(self, frames: Any) -> list[FrameSignal]: ...
 
 
 class VideoArtifactStore(Protocol):
@@ -33,6 +40,8 @@ class NativeVideoEngine:
         info: ModelInfo,
         artifact_store: VideoArtifactStore,
         conditioning_resolver: VideoConditioningResolver | None = None,
+        temporal_evaluator: VideoTemporalEvaluator | None = None,
+        temporal_policy: TemporalPolicy | None = None,
         max_frames: int = 128,
         max_pixels: int = 4_194_304,
         max_steps: int = 100,
@@ -52,6 +61,8 @@ class NativeVideoEngine:
         self._info = info
         self.artifact_store = artifact_store
         self.conditioning_resolver = conditioning_resolver
+        self.temporal_evaluator = temporal_evaluator
+        self.temporal_policy = temporal_policy or TemporalPolicy()
         self.max_frames = max_frames
         self.max_pixels = max_pixels
         self.max_steps = max_steps
@@ -159,6 +170,70 @@ class NativeVideoEngine:
             )
         if output.ndim != 5 or output.shape[:2] != (1, frames):
             raise RuntimeError("native video model returned an invalid frame batch")
+        quality = None
+        temporal_metadata = {"status": "not_configured"}
+        if self.temporal_evaluator is not None:
+            signals = self.temporal_evaluator.evaluate(output[0])
+            if not isinstance(signals, list) or not all(
+                isinstance(signal, FrameSignal) for signal in signals
+            ):
+                raise TypeError("temporal evaluator must return a list of FrameSignal values")
+            report = evaluate_timeline(signals, policy=self.temporal_policy)
+            dimensions = []
+            if signals:
+                dimensions.extend((
+                    QualityDimension(
+                        name="identity_continuity",
+                        score=sum(x.identity_score for x in signals) / len(signals),
+                        passed=not report.identity_drift_frames,
+                        details=f"drift frames: {report.identity_drift_frames}",
+                    ),
+                    QualityDimension(
+                        name="body_geometry",
+                        score=sum(x.body_score for x in signals) / len(signals),
+                        passed=not report.anatomy_drift_frames and not report.geometry_drift_frames,
+                        details=f"anatomy drift: {report.anatomy_drift_frames}; geometry drift: {report.geometry_drift_frames}",
+                    ),
+                ))
+                clothing_values = [x.clothing_score for x in signals if x.clothing_score is not None]
+                motion_values = [x.motion_smoothness for x in signals if x.motion_smoothness is not None]
+                if clothing_values:
+                    dimensions.append(QualityDimension(
+                        name="clothing_continuity",
+                        score=sum(clothing_values) / len(clothing_values),
+                        passed=not report.clothing_drift_frames,
+                        details=f"drift frames: {report.clothing_drift_frames}",
+                    ))
+                if motion_values:
+                    dimensions.append(QualityDimension(
+                        name="motion_smoothness",
+                        score=sum(motion_values) / len(motion_values),
+                        passed=not report.motion_drift_frames,
+                        details=f"drift frames: {report.motion_drift_frames}",
+                    ))
+            quality = QualityReport(
+                dimensions=tuple(dimensions),
+                hard_failures=report.failures,
+            )
+            temporal_metadata = {
+                "status": "accepted" if report.accepted else "rejected",
+                "failures": list(report.failures),
+                "identity_drift_frames": list(report.identity_drift_frames),
+                "anatomy_drift_frames": list(report.anatomy_drift_frames),
+                "clothing_drift_frames": list(report.clothing_drift_frames),
+                "motion_drift_frames": list(report.motion_drift_frames),
+                "geometry_drift_frames": list(report.geometry_drift_frames),
+                "mean_pose_delta": report.mean_pose_delta,
+                "mean_landmark_jitter": report.mean_landmark_jitter,
+            }
+            if not report.accepted:
+                return GenerationResult(
+                    request_id="rejected-" + str(request.seed or 0),
+                    model_id=self.info.model_id,
+                    status="rejected",
+                    metadata={"temporal_quality": temporal_metadata},
+                    quality=quality,
+                )
         encoded = self._encode_mp4(output[0], fps=fps)
         digest = sha256(encoded).hexdigest()
         artifact_uri = self.artifact_store.put(
@@ -183,6 +258,7 @@ class NativeVideoEngine:
             model_id=self.info.model_id,
             status="completed",
             artifacts=(artifact_uri,),
+            quality=quality,
             metadata={
                 "media_type": "video/mp4",
                 "sha256": digest,
@@ -198,5 +274,6 @@ class NativeVideoEngine:
                 "pose_conditioning_mode": (
                     conditioning.pose_mode if conditioning is not None else "none"
                 ),
+                "temporal_quality": temporal_metadata,
             },
         )
