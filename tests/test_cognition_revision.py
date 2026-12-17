@@ -2,11 +2,13 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from core24k.cognition.beliefs import Evidence, Proposition
 from core24k.cognition.revision import (
     ReasoningErrorKind,
     ReasoningRevisionLedger,
     RevisionStatus,
 )
+from core24k.cognition.revision_evaluation import RevisionProposalEvaluator
 from core24k.learning.feedback import LearningLedger, Prediction, PredictionOutcome
 
 NOW = datetime(2026, 12, 12, 10, tzinfo=timezone.utc)
@@ -37,6 +39,18 @@ def propose(ledger, *, revisions=None, **overrides):
     args.update(overrides)
     target = revisions if revisions is not None else ReasoningRevisionLedger()
     return target.propose(ledger, **args)
+
+
+
+def ready_evaluation(proposal, learning, evaluation_id="evaluation-1"):
+    evidence = (
+        Evidence("source-A", Proposition("A", "supports", "B"), "source-A", 0.9, NOW),
+        Evidence("source-B", Proposition("C", "supports", "D"), "source-B", 0.9, NOW),
+    )
+    return RevisionProposalEvaluator().evaluate(
+        proposal, learning, evidence,
+        evaluation_id=evaluation_id, evaluated_at=NOW,
+    )
 
 
 def test_verified_mismatch_creates_a_context_bound_auditable_proposal():
@@ -96,11 +110,16 @@ def test_contested_proposal_cannot_be_accepted_but_can_be_rejected():
 def test_acceptance_is_explicit_and_does_not_change_learning_history():
     learning = make_learning()
     revisions = ReasoningRevisionLedger()
-    proposal = propose(learning, revisions=revisions)
+    proposal = propose(
+        learning, revisions=revisions,
+        supporting_evidence_ids=("outcome-1", "source-A", "source-B"),
+    )
     before = learning.assess("prediction-1")
+    evaluation = ready_evaluation(proposal, learning)
     decision = revisions.decide(
         proposal.proposal_id, decision_id="decision-1", accept=True,
         rationale="Independent review confirmed the diagnosis.", decided_at=NOW,
+        evaluation=evaluation,
     )
     assert decision.status is RevisionStatus.ACCEPTED
     assert revisions.status(proposal.proposal_id) is RevisionStatus.ACCEPTED

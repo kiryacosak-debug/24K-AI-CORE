@@ -83,8 +83,8 @@ def test_controlled_learning_builds_native_memory_bank_from_supported_semantics(
         bank_keys.unsqueeze(0), bank_values.unsqueeze(0),
     )
     batch = next(iter(loader))
-    assert batch["memory_keys"].shape == (1, 1, model.width)
-    assert batch["memory_mask"].tolist() == [[True]]
+    assert batch["memory_keys"].shape == (1, 2, model.width)
+    assert batch["memory_mask"].tolist() == [[True, True]]
     assert batch["semantic_memory_target_indices"].tolist() == [[0, 0]]
 
     losses = cognitive_training_loss(

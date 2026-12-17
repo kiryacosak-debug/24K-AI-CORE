@@ -144,12 +144,12 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
                     ON generation_resource_outbox(state,available_at,created_at);
             """)
             outbox_columns = {
-                row["name"] for row in db.execute(
+                row["name"] for row in connection.execute(
                     "PRAGMA table_info(generation_resource_outbox)"
                 ).fetchall()
             }
             if "result_synced" not in outbox_columns:
-                db.execute(
+                connection.execute(
                     "ALTER TABLE generation_resource_outbox "
                     "ADD COLUMN result_synced INTEGER NOT NULL DEFAULT 0"
                 )

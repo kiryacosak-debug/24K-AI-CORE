@@ -23,6 +23,7 @@ def test_controlled_learning_resolves_persisted_episode_assets_into_native_loade
     captured = {}
 
     def fake_promote(active_model, *, train_candidate, test_batches_factory, ontology, device, policy):
+        train_candidate(active_model)
         train_batches = list(test_batches_factory())
         captured["test"] = train_batches
         return type("Result", (), {"promoted": False})()
