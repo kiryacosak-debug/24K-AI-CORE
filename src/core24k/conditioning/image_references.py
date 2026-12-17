@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from ..contracts import GenerationRequest
+from ..auth.session import PrincipalContext
 from ..engines.native_image import ImageConditioning
 from ..identity.reference_bank import IdentityReferenceBank
 from ..identity.profile import CharacterIdentityProfileRegistry
@@ -65,15 +66,24 @@ class CharacterReferenceConditioning:
         self.pose_branch = pose_branch
         self.profile_registry = profile_registry
 
-    def resolve(self, request: GenerationRequest, *, tenant_id: str) -> ImageConditioning:
+    def resolve(self, request: GenerationRequest, *, tenant_id: str, principal_context: PrincipalContext | None = None) -> ImageConditioning:
         if not tenant_id.strip():
             raise PermissionError("tenant scope is required")
+        if principal_context is not None and principal_context.tenant.tenant_id != tenant_id:
+            raise PermissionError("conditioning tenant does not match verified principal context")
+        reference_bank = self.reference_bank
+        profile_registry = self.profile_registry
+        if principal_context is not None:
+            if callable(getattr(reference_bank, "for_context", None)):
+                reference_bank = reference_bank.for_context(principal_context)
+            if profile_registry is not None and callable(getattr(profile_registry, "for_context", None)):
+                profile_registry = profile_registry.for_context(principal_context)
         visual_inputs: dict[str, Any] = {}
         profile = None
         if request.character_id:
             if self.profile_registry is None:
                 raise RuntimeError("character identity was requested but no profile registry is configured")
-            profile = self.profile_registry.get(request.character_id, request.identity_profile_version)
+            profile = profile_registry.get(request.character_id, request.identity_profile_version)
         face_reference_id = request.face_reference_id or (profile.canonical_face_reference_id if profile else None)
         pose_reference_id = request.pose_reference_id or (profile.canonical_pose_reference_id if profile else None)
         if profile and request.face_reference_id and request.face_reference_id != profile.canonical_face_reference_id:
@@ -82,7 +92,7 @@ class CharacterReferenceConditioning:
             raise PermissionError("pose reference conflicts with the selected canonical identity profile")
         if face_reference_id:
             try:
-                self.reference_bank.get(face_reference_id)
+                reference_bank.get(face_reference_id)
             except LookupError as exc:
                 raise PermissionError(
                     "face reference is not an approved canonical reference"
