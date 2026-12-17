@@ -248,11 +248,11 @@ def create_app(
             profile_registry=identity_profile_registry,
         )
         geometry_factory = (
-            lambda profile: BodyGeometryImageEvaluator(
+            (lambda profile: BodyGeometryImageEvaluator(
                 landmark_extractor=body_landmark_extractor,
                 profile=profile,
                 max_relative_delta=max_body_ratio_delta,
-            )
+            ))
             if body_landmark_extractor is not None else None
         )
         image_quality_factory = CanonicalProfileImageEvaluatorFactory(
