@@ -146,6 +146,7 @@ class CanonicalProfileVideoEvaluator:
         character_id: str,
         profile_version: int | None = None,
         min_similarity: float = 0.72,
+        principal_context: PrincipalContext | None = None,
     ) -> None:
         if not callable(getattr(base_evaluator, "evaluate", None)):
             raise TypeError("base evaluator must provide evaluate()")
@@ -156,7 +157,7 @@ class CanonicalProfileVideoEvaluator:
         if not 0.0 <= min_similarity <= 1.0:
             raise ValueError("min_similarity must be in [0, 1]")
         reference_bank.get(self.profile.canonical_face_reference_id)
-        asset = asset_loader.load(self.profile.canonical_face_reference_id, tenant_id=tenant_id)
+        asset = asset_loader.load(self.profile.canonical_face_reference_id, tenant_id=tenant_id, principal_context=principal_context)
         asset.validate()
         if asset.reference_id != self.profile.canonical_face_reference_id:
             raise PermissionError("identity loader returned a different reference")
@@ -241,5 +242,47 @@ class CanonicalProfileImageEvaluatorFactory:
             min_similarity=self.min_similarity,
             min_face_quality=self.min_face_quality,
             face_quality_extractor=self.face_quality_extractor,
+            principal_context=principal_context,
+        )
+
+
+
+class CanonicalProfileVideoEvaluatorFactory:
+    """Wrap a configured temporal evaluator with per-character face continuity."""
+
+    def __init__(
+        self, *, profile_registry: Any, reference_bank: Any, asset_loader: Any,
+        identity_extractor: IdentityFeatureExtractor, min_similarity: float = 0.72,
+    ) -> None:
+        self.profile_registry = profile_registry
+        self.reference_bank = reference_bank
+        self.asset_loader = asset_loader
+        self.identity_extractor = identity_extractor
+        self.min_similarity = min_similarity
+
+    def for_request(
+        self, request: Any, *, tenant_id: str,
+        principal_context: PrincipalContext | None, base_evaluator: Any,
+    ) -> Any:
+        if not request.character_id:
+            return base_evaluator
+        if principal_context is None or principal_context.tenant.tenant_id != tenant_id:
+            raise PermissionError("verified principal context is required for video identity evaluation")
+        registry = self.profile_registry
+        bank = self.reference_bank
+        if callable(getattr(registry, "for_context", None)):
+            registry = registry.for_context(principal_context)
+        if callable(getattr(bank, "for_context", None)):
+            bank = bank.for_context(principal_context)
+        return CanonicalProfileVideoEvaluator(
+            base_evaluator=base_evaluator,
+            profile_registry=registry,
+            reference_bank=bank,
+            asset_loader=self.asset_loader,
+            identity_extractor=self.identity_extractor,
+            tenant_id=tenant_id,
+            character_id=request.character_id,
+            profile_version=request.identity_profile_version,
+            min_similarity=self.min_similarity,
             principal_context=principal_context,
         )
