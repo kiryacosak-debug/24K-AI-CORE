@@ -155,16 +155,17 @@ class NativeFlowImageEngine:
             geometry_report = self.body_geometry_evaluator.evaluate(result.images[0])
             from ..contracts import QualityDimension, QualityReport
             if not all(hasattr(geometry_report, name) for name in (
-                "accepted", "score", "max_relative_delta", "ratio_deltas",
+                "accepted", "score", "max_relative_delta", "ratio_deltas", "identity",
             )):
                 raise TypeError("body geometry evaluator returned an invalid report")
             geometry_quality = QualityReport(dimensions=(QualityDimension(
-                name="canonical_body_geometry",
+                name="canonical_profile_identity_and_geometry",
                 score=float(geometry_report.score),
                 passed=bool(geometry_report.accepted),
                 details=(
                     f"maximum relative delta: {geometry_report.max_relative_delta:.6f}; "
-                    f"ratio deltas: {dict(geometry_report.ratio_deltas)}"
+                    f"ratio deltas: {dict(geometry_report.ratio_deltas)}; "
+                    f"identity similarity: {geometry_report.identity.similarity:.6f}"
                 ),
             ),))
             if not geometry_report.accepted:
@@ -212,7 +213,9 @@ class NativeFlowImageEngine:
                 "height": request.height,
                 "seed": request.seed,
                 "steps": steps,
-                "identity_reference_supplied": bool(request.face_reference_id),
+                "identity_reference_supplied": bool(request.face_reference_id or request.character_id),
+                "character_id": request.character_id,
+                "identity_profile_version": request.identity_profile_version,
                 "pose_reference_supplied": bool(request.pose_reference_id),
                 "identity_and_pose_are_distinct_inputs": True,
                 "body_geometry_quality": (
