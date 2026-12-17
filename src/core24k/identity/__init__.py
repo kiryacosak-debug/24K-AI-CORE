@@ -40,3 +40,7 @@ __all__ += [
 from .image_geometry import BodyGeometryImageEvaluator, ImageLandmarkExtractor
 
 __all__ += ["BodyGeometryImageEvaluator", "ImageLandmarkExtractor"]
+
+from .profile import CharacterIdentityProfile, CharacterIdentityProfileRegistry
+
+__all__ += ["CharacterIdentityProfile", "CharacterIdentityProfileRegistry"]
