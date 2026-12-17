@@ -33,7 +33,7 @@ class ReferenceAsset:
 
 class TenantReferenceLoader(Protocol):
     """Load a reference only after checking that it belongs to the requested tenant."""
-    def load(self, reference_id: str, *, tenant_id: str) -> ReferenceAsset: ...
+    def load(self, reference_id: str, *, tenant_id: str, principal_context: PrincipalContext | None = None) -> ReferenceAsset: ...
 
 
 class CharacterReferenceConditioning:
@@ -97,7 +97,7 @@ class CharacterReferenceConditioning:
                 raise PermissionError(
                     "face reference is not an approved canonical reference"
                 ) from exc
-            asset = self.asset_loader.load(face_reference_id, tenant_id=tenant_id)
+            asset = self.asset_loader.load(face_reference_id, tenant_id=tenant_id, principal_context=principal_context)
             asset.validate()
             if asset.reference_id != face_reference_id:
                 raise PermissionError("reference loader returned a different face asset")
@@ -106,7 +106,7 @@ class CharacterReferenceConditioning:
                 raise ValueError("identity extractor must return a [1,512] embedding")
             visual_inputs[self.identity_branch] = embedding.unsqueeze(1)
         if pose_reference_id:
-            asset = self.asset_loader.load(pose_reference_id, tenant_id=tenant_id)
+            asset = self.asset_loader.load(pose_reference_id, tenant_id=tenant_id, principal_context=principal_context)
             asset.validate()
             if asset.reference_id != pose_reference_id:
                 raise PermissionError("reference loader returned a different pose asset")
