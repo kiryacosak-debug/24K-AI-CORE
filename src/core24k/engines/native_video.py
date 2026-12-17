@@ -272,7 +272,9 @@ class NativeVideoEngine:
                 "height": request.height,
                 "steps": steps,
                 "seed": request.seed,
-                "identity_reference_supplied": bool(request.face_reference_id),
+                "identity_reference_supplied": bool(request.face_reference_id or request.character_id),
+                "character_id": request.character_id,
+                "identity_profile_version": request.identity_profile_version,
                 "pose_reference_supplied": bool(request.pose_reference_id),
                 "pose_sequence_reference_supplied": bool(request.pose_sequence_reference_id),
                 "pose_conditioning_mode": (
