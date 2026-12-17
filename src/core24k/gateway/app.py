@@ -62,6 +62,8 @@ class NativeVideoGenerationBody(BaseModel):
     face_reference_id: str | None = Field(default=None, max_length=128)
     pose_reference_id: str | None = Field(default=None, max_length=128)
     pose_sequence_reference_id: str | None = Field(default=None, max_length=128)
+    character_id: str | None = Field(default=None, min_length=1, max_length=128)
+    identity_profile_version: int | None = Field(default=None, ge=1)
 
 
 class NativeImageGenerationBody(BaseModel):
@@ -79,6 +81,9 @@ class NativeImageGenerationBody(BaseModel):
     steps: int = Field(default=30, ge=1, le=100)
     face_reference_id: str | None = Field(default=None, max_length=128)
     pose_reference_id: str | None = Field(default=None, max_length=128)
+    pose_sequence_reference_id: str | None = Field(default=None, max_length=128)
+    character_id: str | None = Field(default=None, min_length=1, max_length=128)
+    identity_profile_version: int | None = Field(default=None, ge=1)
 
 
 class CognitiveTurnBody(BaseModel):
@@ -519,6 +524,8 @@ def create_app(
                 face_reference_id=body.face_reference_id,
                 pose_reference_id=body.pose_reference_id,
                 pose_sequence_reference_id=body.pose_sequence_reference_id,
+                character_id=body.character_id,
+                identity_profile_version=body.identity_profile_version,
                 seed=body.seed,
                 width=body.width,
                 height=body.height,
@@ -583,6 +590,9 @@ def create_app(
                 parameters={"steps": body.steps},
                 face_reference_id=body.face_reference_id,
                 pose_reference_id=body.pose_reference_id,
+                pose_sequence_reference_id=body.pose_sequence_reference_id,
+                character_id=body.character_id,
+                identity_profile_version=body.identity_profile_version,
             )
             result = video_runtime_manager.run(
                 engine, request, tenant_id=context.tenant.tenant_id,
