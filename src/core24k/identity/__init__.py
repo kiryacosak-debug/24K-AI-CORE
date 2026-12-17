@@ -16,3 +16,23 @@ __all__ = [
     "evaluate_identity",
     "evaluate_identity_sequence",
 ]
+
+from .body_geometry import (
+    BodyGeometryMeasurement,
+    BodyGeometryProfile,
+    BodyGeometryReport,
+    build_body_geometry_profile,
+    evaluate_body_geometry,
+    evaluate_body_geometry_sequence,
+    measure_body_geometry,
+)
+
+__all__ += [
+    "BodyGeometryMeasurement",
+    "BodyGeometryProfile",
+    "BodyGeometryReport",
+    "build_body_geometry_profile",
+    "evaluate_body_geometry",
+    "evaluate_body_geometry_sequence",
+    "measure_body_geometry",
+]
