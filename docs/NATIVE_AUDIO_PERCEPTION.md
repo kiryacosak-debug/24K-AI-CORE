@@ -1,0 +1,34 @@
+# Native audio perception
+
+The cognitive core accepts mono floating-point waveform batches through
+`audio_waveforms` with shape `[batch, samples]`. The current encoder assumes
+16 kHz input. Audio is transformed into learned temporal tokens and appended
+to the same causal multimodal sequence used by text, images, video, semantic
+graph context, and retrieved memory.
+
+The native path is wired through:
+
+- `NativeCognitiveCore.forward` and autoregressive `generate`;
+- `encode_memory_experience`, so explicitly accepted audio experiences can
+  contribute to associative-memory representations;
+- `NativeCognitiveAgent.reason` and `generate`;
+- authenticated `NativeCognitiveSystem.reason` and `generate`;
+- the central cognitive orchestrator, through its reasoning/generation routes.
+
+Example (caller supplies a normalized 16 kHz mono waveform):
+
+```python
+result = system.generate(
+    "Describe the acoustic content.",
+    context=principal_context,
+    audio_waveforms=waveform_batch,
+)
+```
+
+The encoder is randomly initialized with the rest of the native model unless
+a trained checkpoint supplies learned weights. This establishes an audio
+perception/fusion path; it does not by itself provide speech-to-text,
+speaker identification, speech synthesis, or reliable sound-event recognition.
+Those capabilities require appropriate objectives, labeled/paired audio data,
+and training. Resampling and decoding source media remain the caller's
+responsibility.

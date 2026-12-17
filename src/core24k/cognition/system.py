@@ -107,6 +107,7 @@ class CognitiveSystemStatus:
     symbolic_planning: bool
     evidence_ledger: bool
     execution_feedback: bool
+    native_audio_perception: bool
 
 
 class _LifecycleServingAdapter:
@@ -1175,6 +1176,7 @@ class NativeCognitiveSystem:
             symbolic_planning=self.cycle.planner is not None,
             evidence_ledger=self.cycle.beliefs is not None,
             execution_feedback=self.cycle.observer is not None,
+            native_audio_perception=hasattr(active.model, "audio_encoder"),
         )
 
     def orchestrate(
