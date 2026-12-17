@@ -1,0 +1,181 @@
+"""Native Flow-DiT engine adapter: governed request -> conditioning -> artifact."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from hashlib import sha256
+from io import BytesIO
+from typing import Any, Mapping, Protocol, Sequence
+
+from ..contracts import (
+    EngineCapabilities, GenerationRequest, GenerationResult, ModelInfo, Modality, TaskType,
+)
+
+
+class ImageArtifactStore(Protocol):
+    """Tenant-scoped durable artifact storage supplied by the deployment."""
+    def put(
+        self, *, tenant_id: str, content: bytes, media_type: str,
+        metadata: Mapping[str, str],
+    ) -> str: ...
+
+
+@dataclass(frozen=True)
+class ImageConditioning:
+    """Pre-resolved model tensors; face and pose references remain separate."""
+    visual_inputs: Mapping[str, Any] = field(default_factory=dict)
+    visual_contexts: Mapping[str, Any] = field(default_factory=dict)
+    visual_masks: Mapping[str, Any] = field(default_factory=dict)
+    source_images: Any | None = None
+    edit_mask: Any | None = None
+
+
+class ImageConditioningResolver(Protocol):
+    def resolve(self, request: GenerationRequest, *, tenant_id: str) -> ImageConditioning: ...
+
+
+class NativeFlowImageEngine:
+    """Adapt a compatibility-checked ImageGenerationPipeline to the engine contract.
+
+    No checkpoint, VAE, tokenizer, external model, or artifact store is loaded
+    implicitly. The deployment supplies each approved dependency.
+    """
+
+    def __init__(
+        self,
+        *,
+        pipeline: Any,
+        info: ModelInfo,
+        artifact_store: ImageArtifactStore,
+        conditioning_resolver: ImageConditioningResolver | None = None,
+        max_pixels: int = 16_777_216,
+        max_steps: int = 100,
+    ) -> None:
+        if not callable(getattr(pipeline, "generate", None)):
+            raise TypeError("pipeline must provide generate()")
+        if not isinstance(info, ModelInfo) or info.modality is not Modality.IMAGE:
+            raise TypeError("an image ModelInfo manifest is required")
+        if not callable(getattr(artifact_store, "put", None)):
+            raise TypeError("artifact_store must provide put()")
+        if max_pixels < 1 or max_steps < 1:
+            raise ValueError("image engine limits must be positive")
+        self.pipeline = pipeline
+        self._info = info
+        self.artifact_store = artifact_store
+        self.conditioning_resolver = conditioning_resolver
+        self.max_pixels = max_pixels
+        self.max_steps = max_steps
+        self._capabilities = EngineCapabilities(
+            implementation_id="core24k.native-flow-image.v1",
+            modality=Modality.IMAGE,
+            tasks=tuple(task for task in info.tasks if task in (
+                TaskType.TEXT_TO_IMAGE, TaskType.IMAGE_EDIT,
+            )),
+        )
+        if not self._capabilities.tasks:
+            raise ValueError("image manifest must declare text-to-image or image-edit")
+
+    @property
+    def info(self) -> ModelInfo:
+        return self._info
+
+    @property
+    def capabilities(self) -> EngineCapabilities:
+        return self._capabilities
+
+    def supports(self, task: TaskType) -> bool:
+        return task in self._capabilities.tasks
+
+    @staticmethod
+    def _encode_png(image: Any, *, input_range: str) -> bytes:
+        try:
+            import numpy as np
+            from PIL import Image
+        except ImportError as exc:
+            raise RuntimeError("install the image runtime dependencies: numpy and Pillow") from exc
+        values = image.detach().to(device="cpu", dtype=__import__("torch").float32).numpy()
+        if values.ndim != 3 or values.shape[0] != 3:
+            raise ValueError("decoded image must have shape [3,H,W]")
+        if not np.isfinite(values).all():
+            raise ValueError("decoded image contains non-finite values")
+        if input_range == "minus_one_to_one":
+            values = (values + 1.0) / 2.0
+        elif input_range != "zero_to_one":
+            raise ValueError("unsupported VAE output range")
+        pixels = np.rint(np.clip(np.transpose(values, (1, 2, 0)), 0.0, 1.0) * 255.0)
+        buffer = BytesIO()
+        Image.fromarray(pixels.astype(np.uint8), mode="RGB").save(buffer, format="PNG", optimize=True)
+        return buffer.getvalue()
+
+    def generate(self, request: GenerationRequest, *, tenant_id: str | None = None) -> GenerationResult:
+        request.validate()
+        if not self.supports(request.task):
+            raise ValueError(f"image engine does not support task: {request.task.value}")
+        if not tenant_id or not tenant_id.strip():
+            raise PermissionError("authenticated tenant scope is required for image artifacts")
+        if request.width * request.height > self.max_pixels:
+            raise ValueError("requested image exceeds configured pixel limit")
+        steps = request.parameters.get("steps", 30)
+        if isinstance(steps, bool) or not isinstance(steps, int) or not 1 <= steps <= self.max_steps:
+            raise ValueError(f"steps must be an integer in [1, {self.max_steps}]")
+        conditioning = ImageConditioning()
+        if self.conditioning_resolver is not None:
+            conditioning = self.conditioning_resolver.resolve(request, tenant_id=tenant_id)
+            if not isinstance(conditioning, ImageConditioning):
+                raise TypeError("conditioning resolver must return ImageConditioning")
+        elif request.reference_ids or request.face_reference_id or request.pose_reference_id:
+            raise RuntimeError("reference conditioning was requested but no resolver is configured")
+        if request.task is TaskType.IMAGE_EDIT and (
+            conditioning.source_images is None or conditioning.edit_mask is None
+        ):
+            raise ValueError("image-edit requests require a source image and an explicit edit mask")
+        result = self.pipeline.generate(
+            [request.prompt],
+            height=request.height,
+            width=request.width,
+            steps=steps,
+            seed=0 if request.seed is None else request.seed,
+            visual_inputs=dict(conditioning.visual_inputs) or None,
+            visual_contexts=dict(conditioning.visual_contexts) or None,
+            visual_masks=dict(conditioning.visual_masks) or None,
+            source_images=conditioning.source_images,
+            edit_mask=conditioning.edit_mask,
+        )
+        if getattr(result.images, "shape", None) is None or result.images.shape[0] != 1:
+            raise RuntimeError("native image pipeline returned an invalid batch")
+        encoded = self._encode_png(
+            result.images[0], input_range=self.pipeline.autoencoder.spec.input_range,
+        )
+        digest = sha256(encoded).hexdigest()
+        artifact_uri = self.artifact_store.put(
+            tenant_id=tenant_id,
+            content=encoded,
+            media_type="image/png",
+            metadata={
+                "model_id": self.info.model_id,
+                "model_version": self.info.version,
+                "task": request.task.value,
+                "sha256": digest,
+                "vae_fingerprint": result.vae_fingerprint,
+                "text_encoder_id": result.text_encoder_id,
+                "text_encoder_revision": result.text_encoder_revision,
+            },
+        )
+        if not isinstance(artifact_uri, str) or not artifact_uri.strip():
+            raise RuntimeError("artifact store returned an invalid URI")
+        return GenerationResult(
+            request_id=digest[:32],
+            model_id=self.info.model_id,
+            status="completed",
+            artifacts=(artifact_uri,),
+            metadata={
+                "media_type": "image/png",
+                "sha256": digest,
+                "width": request.width,
+                "height": request.height,
+                "seed": request.seed,
+                "steps": steps,
+                "identity_reference_supplied": bool(request.face_reference_id),
+                "pose_reference_supplied": bool(request.pose_reference_id),
+                "identity_and_pose_are_distinct_inputs": True,
+            },
+        )
