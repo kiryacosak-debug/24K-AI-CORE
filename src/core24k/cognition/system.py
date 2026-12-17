@@ -151,6 +151,7 @@ class NativeCognitiveSystem:
         conversation_store: Any | None = None,
         feedback_store: Any | None = None,
         experience_store: Any | None = None,
+        tool_executor: Any | None = None,
     ) -> None:
         if not isinstance(runtime, CognitiveModelRuntime):
             raise TypeError("runtime must be a CognitiveModelRuntime")
@@ -180,6 +181,9 @@ class NativeCognitiveSystem:
         ):
             raise TypeError("experience_store must provide save, load, and history")
         self.experience_store = experience_store
+        if tool_executor is not None and not callable(getattr(tool_executor, "execute", None)):
+            raise TypeError("tool_executor must provide execute()")
+        self.tool_executor = tool_executor
         if conversation_store is not None and not all(
             callable(getattr(conversation_store, name, None))
             for name in ("load", "append", "clear")
@@ -339,6 +343,21 @@ class NativeCognitiveSystem:
         if not isinstance(context, PrincipalContext):
             raise TypeError("authenticated PrincipalContext is required")
         require_same_tenant(self.runtime.context.tenant.tenant_id, context)
+
+    def execute_tool(
+        self,
+        invocation: Any,
+        *,
+        context: PrincipalContext,
+        approval_token: str | None = None,
+    ) -> Any:
+        """Execute one server-allowlisted tool through the injected safety boundary."""
+        self._authorize(context)
+        if self.tool_executor is None:
+            raise RuntimeError("safe tool execution is not configured")
+        return self.tool_executor.execute(
+            invocation, context=context, approval_token=approval_token,
+        )
 
     def ingest_experience(
         self,
