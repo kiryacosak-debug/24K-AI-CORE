@@ -57,6 +57,7 @@ class PrivateAssetEditLoader:
             reference_id=reference_id, pixels=pixels, width=width, height=height,
             channels=channels, rights_verified=False,
             provenance=f"private_asset:{record.content_sha256}",
+            profile_id=record.profile_id,
         )
 
     def load_mask(
@@ -77,4 +78,7 @@ class PrivateAssetEditLoader:
             raise ValueError("edit mask must contain only pure black and white pixels")
         height, width = gray.shape
         values = torch.from_numpy((gray == 255).astype(np.float32)).unsqueeze(0).unsqueeze(0)
-        return EditMask(reference_id=reference_id, values=values, width=width, height=height)
+        return EditMask(
+            reference_id=reference_id, values=values, width=width, height=height,
+            profile_id=_record.profile_id,
+        )
