@@ -85,8 +85,12 @@ class PrecisionEditConditioning:
         mask = self.asset_loader.load_mask(mask_id, tenant_id=tenant_id, principal_context=principal_context)
         if source.reference_id != source_id or mask.reference_id != mask_id:
             raise PermissionError("edit asset loader returned a different reference")
-        if not source.rights_verified or not source.provenance.strip():
-            raise PermissionError("source image rights and provenance are required")
+        rights_verified = request.parameters.get("source_rights_verified") is True
+        rights_provenance = request.parameters.get("source_rights_provenance", "")
+        if not rights_verified or not isinstance(rights_provenance, str) or not rights_provenance.strip():
+            raise PermissionError("explicit source image rights confirmation and provenance are required")
+        if not source.provenance.strip():
+            raise PermissionError("source image asset provenance is unavailable")
         if source.width != request.width or source.height != request.height:
             raise ValueError("source image dimensions must match requested output dimensions")
         if source.width * source.height > self.max_pixels:
