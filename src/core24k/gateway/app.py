@@ -588,6 +588,62 @@ def create_app(
         except (PermissionError, ValueError, LookupError, TypeError) as exc:
             raise HTTPException(status_code=422, detail="canonical identity profile could not be created") from exc
 
+    @app.get("/v1/characters/{character_id}/identity-references")
+    def list_character_identity_references(
+        character_id: str,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """List only the authenticated tenant's registered identity references."""
+        if identity_reference_bank is None:
+            raise HTTPException(status_code=503, detail="canonical identity storage is not configured")
+        try:
+            references = identity_reference_bank.for_character(character_id, context=context)
+            return {"character_id": character_id, "items": [
+                {
+                    "reference_id": item.reference_id,
+                    "character_id": item.character_id,
+                    "view_angle": item.view_angle.value,
+                    "quality_score": item.quality_score,
+                    "rights_verified": item.rights_verified,
+                }
+                for item in references
+            ]}
+        except (PermissionError, ValueError) as exc:
+            raise HTTPException(status_code=403, detail="identity reference access denied") from exc
+
+    @app.get("/v1/characters/{character_id}/identity-profiles")
+    def get_character_identity_profile(
+        character_id: str,
+        version: int | None = None,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Read the latest or a selected immutable tenant-owned identity profile."""
+        if identity_profile_registry is None:
+            raise HTTPException(status_code=503, detail="canonical identity profile storage is not configured")
+        if version is not None and version < 1:
+            raise HTTPException(status_code=422, detail="profile version must be positive")
+        try:
+            profile = identity_profile_registry.get(character_id, version, context=context)
+            geometry = profile.body_geometry
+            return {
+                "character_id": profile.character_id,
+                "version": profile.version,
+                "canonical_face_reference_id": profile.canonical_face_reference_id,
+                "canonical_pose_reference_id": profile.canonical_pose_reference_id,
+                "body_geometry": ({
+                    "version": geometry.version,
+                    "ratios": dict(geometry.ratios),
+                    "source_reference_ids": list(geometry.source_reference_ids),
+                } if geometry is not None else None),
+                "attributes": dict(profile.attributes or {}),
+            }
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="canonical identity profile is unavailable") from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="identity profile access denied") from exc
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="invalid identity profile request") from exc
+
     @app.post("/v1/cognition/turn")
     def cognitive_turn(
         body: CognitiveTurnBody,
