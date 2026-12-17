@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+import torch
 from typing import Callable
 
 from pathlib import Path
@@ -25,6 +26,7 @@ from core24k.profiles.store import ProfileRepository
 from core24k.storage.private_assets import AssetKind, AssetStorageError, PrivateAssetService
 from core24k.storage.factory import build_sqlite_private_asset_service
 from core24k.storage.private_artifact_store import PrivateAssetArtifactStore
+from core24k.data.audio_preprocessing import AudioPreprocessor, AudioPreprocessingError
 from core24k.scheduling.worker_protocol import NonceStore
 from core24k.scheduling.worker_transport import (
     WorkerSecretResolver, WorkerTransportScheduler, create_worker_router,
@@ -492,6 +494,79 @@ def create_app(
             }
         except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
             raise HTTPException(status_code=404, detail="profile or asset is unavailable") from exc
+        finally:
+            await file.close()
+
+    @app.post("/v1/cognition/audio/turn")
+    async def cognitive_audio_turn(
+        file: UploadFile = File(...),
+        profile_id: str = Form(min_length=1, max_length=128),
+        conversation_id: str = Form(min_length=1, max_length=128),
+        message: str = Form(default="", max_length=4000),
+        rights_verified: bool = Form(default=False),
+        rights_provenance: str = Form(default="", max_length=1000),
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Store a rights-attested WAV and route its waveform into native CORE dialogue."""
+        if assets is None:
+            raise HTTPException(status_code=503, detail="private audio storage is not configured")
+        if cognitive_system is None:
+            raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
+        if not rights_verified or not rights_provenance.strip():
+            raise HTTPException(status_code=422, detail="audio rights confirmation and provenance are required")
+        content = await file.read(32 * 1024 * 1024 + 1)
+        if len(content) > 32 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="audio upload exceeds the 32 MiB limit")
+        try:
+            normalized = AudioPreprocessor().normalize(content)
+            record = assets.upload_audio_input(
+                profile_id=profile_id, content=content,
+                rights_verified=rights_verified,
+                rights_provenance=rights_provenance,
+                context=context,
+            )
+            active = cognitive_system.runtime.resolve_active(cognitive_system.model_id)
+            model = active.model
+            device = next(model.parameters()).device
+            waveform = torch.from_numpy(normalized.waveform).unsqueeze(0).to(device=device)
+            prompt = message.strip() or (
+                "Analyze the attached audio input as acoustic evidence. Describe only what "
+                "the active native audio representation supports; do not invent a transcript."
+            )
+            routed = cognitive_system.orchestrator.execute(
+                "cycle", context=context, message=prompt,
+                conversation_id=conversation_id, memory_limit=8,
+                max_new_tokens=256, audio_waveforms=waveform,
+            )
+            thought = routed.result
+            conversation = thought.conversation
+            return {
+                "conversation_id": conversation.conversation_id,
+                "response": conversation.response.text,
+                "history_turns": conversation.history_turns,
+                "audio": {
+                    "asset_id": record.asset_id,
+                    "profile_id": record.profile_id,
+                    "sha256": record.content_sha256,
+                    "duration_seconds": normalized.duration_seconds,
+                    "original_sample_rate": normalized.original_sample_rate,
+                    "sample_rate": normalized.sample_rate,
+                    "channels": normalized.channels,
+                    "perception": "native_acoustic_tokens",
+                    "transcription": "not_available",
+                },
+                "memory": {"retrieved": len(thought.memory_hits)},
+            }
+        except HTTPException:
+            raise
+        except AudioPreprocessingError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="audio asset access denied") from exc
+        except (AssetStorageError, ValueError, TypeError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail="native audio cognition is not ready") from exc
         finally:
             await file.close()
 
