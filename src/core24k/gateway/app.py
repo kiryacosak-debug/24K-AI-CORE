@@ -85,6 +85,23 @@ class NativeImageGenerationBody(BaseModel):
     identity_profile_version: int | None = Field(default=None, ge=1)
 
 
+class IdentityReferenceCreateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    profile_id: str = Field(min_length=1, max_length=128)
+    asset_id: str = Field(min_length=1, max_length=128)
+    role: str = Field(pattern="^(face|pose)$")
+    view_angle: str = Field(default="unknown", pattern="^(front|left_profile|right_profile|left_three_quarter|right_three_quarter|unknown)$")
+    quality_score: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class CharacterIdentityProfileCreateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    face_reference_id: str = Field(min_length=1, max_length=128)
+    pose_reference_id: str | None = Field(default=None, max_length=128)
+    body_geometry: dict[str, object] | None = None
+    attributes: dict[str, str] = Field(default_factory=dict)
+
+
 class CognitiveTurnBody(BaseModel):
     """Bounded user turn routed to the authenticated native cognitive runtime."""
     model_config = ConfigDict(extra="forbid")
@@ -148,6 +165,8 @@ def create_app(
     image_runtime_manager: RuntimeManager | None = None,
     video_model_registry: ModelRegistry | None = None,
     video_runtime_manager: RuntimeManager | None = None,
+    identity_reference_bank: object | None = None,
+    identity_profile_registry: object | None = None,
 ) -> FastAPI:
     """Create an app with dependencies supplied by the deployment, never from clients."""
     if not expected_issuer.strip() or not expected_audience.strip():
@@ -160,6 +179,8 @@ def create_app(
         raise ValueError("video generation registry and runtime must be configured together")
     if (image_model_registry is None) != (image_runtime_manager is None):
         raise ValueError("image generation registry and runtime must be configured together")
+    if identity_profile_registry is not None and identity_reference_bank is None:
+        raise ValueError("canonical identity profiles require an identity reference bank")
     if jobs is not None and job_repository is not None:
         raise ValueError('supply either jobs or job_repository, not both')
     if profiles is None and assets is None:
@@ -350,6 +371,86 @@ def create_app(
             )
         except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
             raise HTTPException(status_code=404, detail="asset is private or unavailable") from exc
+
+    @app.post("/v1/characters/{character_id}/identity-references", status_code=201)
+    def create_identity_reference(
+        character_id: str,
+        body: IdentityReferenceCreateBody,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Promote an owned private face/pose asset into immutable canonical reference metadata."""
+        if identity_reference_bank is None or assets is None:
+            raise HTTPException(status_code=503, detail="canonical identity storage is not configured")
+        from uuid import uuid4
+        from core24k.identity.reference_bank import IdentityReference, ViewAngle
+        expected_kind = (
+            AssetKind.FACE_REFERENCE if body.role == "face" else AssetKind.POSE_REFERENCE
+        )
+        try:
+            record, _content = assets.read_private_asset(
+                body.asset_id, context, expected_kind=expected_kind,
+            )
+            if record.profile_id != body.profile_id:
+                raise PermissionError("asset does not belong to the supplied profile")
+            reference = IdentityReference(
+                reference_id=str(uuid4()),
+                character_id=character_id,
+                asset_uri="private-asset://" + record.asset_id,
+                view_angle=ViewAngle(body.view_angle),
+                quality_score=body.quality_score,
+                canonical_version=1,
+            )
+            identity_reference_bank.add(reference, context=context)
+            return {
+                "reference_id": reference.reference_id,
+                "character_id": character_id,
+                "role": body.role,
+                "view_angle": reference.view_angle.value,
+                "asset_sha256": record.content_sha256,
+                "canonical_version": reference.canonical_version,
+            }
+        except HTTPException:
+            raise
+        except (AssetStorageError, PermissionError, KeyError, ValueError, LookupError) as exc:
+            raise HTTPException(status_code=404, detail="identity asset is private or unavailable") from exc
+
+    @app.post("/v1/characters/{character_id}/identity-profiles", status_code=201)
+    def create_character_identity_profile(
+        character_id: str,
+        body: CharacterIdentityProfileCreateBody,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Create the next immutable canonical profile version for this character."""
+        if identity_profile_registry is None:
+            raise HTTPException(status_code=503, detail="canonical identity profile storage is not configured")
+        from core24k.identity.profile import CharacterIdentityProfile
+        from core24k.identity.body_geometry import BodyGeometryProfile
+        try:
+            latest = identity_profile_registry.latest_version(character_id, context=context)
+            geometry = (
+                BodyGeometryProfile(**body.body_geometry)
+                if body.body_geometry is not None else None
+            )
+            profile = CharacterIdentityProfile(
+                character_id=character_id,
+                version=(latest or 0) + 1,
+                canonical_face_reference_id=body.face_reference_id,
+                canonical_pose_reference_id=body.pose_reference_id,
+                body_geometry=geometry,
+                attributes=body.attributes,
+            )
+            identity_profile_registry.register(profile, context=context)
+            return {
+                "character_id": character_id,
+                "version": profile.version,
+                "canonical_face_reference_id": profile.canonical_face_reference_id,
+                "canonical_pose_reference_id": profile.canonical_pose_reference_id,
+                "body_geometry_configured": profile.body_geometry is not None,
+            }
+        except HTTPException:
+            raise
+        except (PermissionError, ValueError, LookupError, TypeError) as exc:
+            raise HTTPException(status_code=422, detail="canonical identity profile could not be created") from exc
 
     @app.post("/v1/cognition/turn")
     def cognitive_turn(
