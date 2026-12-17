@@ -414,6 +414,74 @@ class NativeCognitiveSystem:
             protected=protected,
         )
 
+    def ingest_image_experience(
+        self,
+        *,
+        context: PrincipalContext,
+        entry_id: str,
+        image_bytes: bytes,
+        description: str,
+        source: str,
+        license_id: str,
+        rights_verified: bool,
+        salience: float = 0.8,
+        confidence: float = 1.0,
+        protected: bool = False,
+    ) -> Any:
+        """Sanitize, tensorize and ingest an authorized image into CORE memory.
+
+        The caller remains responsible for confirming usage rights and supplying
+        provenance. Decoding is bounded; pixels are normalized to the active
+        native vision encoder's RGB [0,1] contract before memory encoding.
+        """
+        self._authorize(context)
+        if rights_verified is not True:
+            raise PermissionError("image ingestion requires verified usage rights")
+        if not isinstance(description, str) or not description.strip():
+            raise ValueError("image description must be non-empty")
+        if not isinstance(image_bytes, bytes) or not image_bytes:
+            raise ValueError("image_bytes must be non-empty bytes")
+
+        from io import BytesIO
+        from PIL import Image, ImageOps
+        from core24k.storage.image_validation import ImageSanitizer
+
+        sanitized = ImageSanitizer().sanitize(image_bytes)
+        active = self.runtime.resolve_active(self.model_id)
+        model = active.model
+        vision_encoder = getattr(model, "vision_encoder", None)
+        if vision_encoder is None:
+            raise RuntimeError("active CORE model has no native vision encoder")
+        patch_size = int(getattr(vision_encoder, "patch_size", 16))
+        if patch_size <= 0:
+            raise RuntimeError("native vision encoder exposes an invalid patch size")
+        # A compact, aspect-preserving canvas bounds memory and patch-token cost.
+        side = max(patch_size, min(512, patch_size * 32))
+        side = (side // patch_size) * patch_size
+        with Image.open(BytesIO(sanitized.content)) as decoded:
+            rgb = decoded.convert("RGB")
+            canvas = ImageOps.pad(
+                rgb, (side, side), method=Image.Resampling.LANCZOS,
+                color=(0, 0, 0), centering=(0.5, 0.5),
+            )
+            import numpy as np
+            pixels = np.asarray(canvas, dtype=np.float32) / 255.0
+        device = next(model.parameters()).device
+        image_tensor = torch.from_numpy(pixels.copy()).permute(2, 0, 1).unsqueeze(0)
+        image_tensor = image_tensor.to(device=device, dtype=torch.float32)
+        return self.ingest_experience(
+            context=context,
+            entry_id=entry_id,
+            content=description.strip(),
+            source=source,
+            license_id=license_id,
+            rights_verified=True,
+            salience=salience,
+            confidence=confidence,
+            images=image_tensor,
+            protected=protected,
+        )
+
     def _semantic_context_ref(self, context: PrincipalContext) -> str:
         return f"{context.tenant.tenant_id}:{self.model_id}"
 
