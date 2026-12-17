@@ -166,11 +166,11 @@ class TenantBoundIdentityProfileRegistry:
 
     def __init__(
         self, registry: PostgresCharacterIdentityProfileRegistry,
-        context: PrincipalContext,
+        context: PrincipalContext, reference_bank: Any,
     ) -> None:
         self._registry = registry
         self._context = context
-        self.reference_bank = registry.reference_bank
+        self.reference_bank = reference_bank
 
     def get(
         self, character_id: str, version: int | None = None
