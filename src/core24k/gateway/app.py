@@ -48,6 +48,19 @@ class SubmitBody(BaseModel):
     max_attempts: int = Field(default=3, ge=1, le=10)
 
 
+class NativeVideoGenerationBody(BaseModel):
+    """Bounded text-to-video request."""
+    model_config = ConfigDict(extra="forbid")
+    model_id: str = Field(min_length=1, max_length=128)
+    prompt: str = Field(min_length=1, max_length=12000)
+    width: int = Field(default=256, ge=8, le=2048)
+    height: int = Field(default=256, ge=8, le=2048)
+    frames: int = Field(default=16, ge=2, le=128)
+    fps: int = Field(default=8, ge=1, le=60)
+    seed: int | None = Field(default=None, ge=0, le=2**63 - 1)
+    steps: int = Field(default=30, ge=1, le=100)
+
+
 class NativeImageGenerationBody(BaseModel):
     """Bounded text-to-image request with independent identity and pose refs."""
     model_config = ConfigDict(extra="forbid")
@@ -126,6 +139,8 @@ def create_app(
     cognitive_system: object | None = None,
     image_model_registry: ModelRegistry | None = None,
     image_runtime_manager: RuntimeManager | None = None,
+    video_model_registry: ModelRegistry | None = None,
+    video_runtime_manager: RuntimeManager | None = None,
 ) -> FastAPI:
     """Create an app with dependencies supplied by the deployment, never from clients."""
     if not expected_issuer.strip() or not expected_audience.strip():
@@ -134,6 +149,8 @@ def create_app(
                          worker_nonce_store is not None)
     if any(worker_configured) and not all(worker_configured):
         raise ValueError("remote worker scheduler, secret resolver and nonce store must be configured together")
+    if (video_model_registry is None) != (video_runtime_manager is None):
+        raise ValueError("video generation registry and runtime must be configured together")
     if (image_model_registry is None) != (image_runtime_manager is None):
         raise ValueError("image generation registry and runtime must be configured together")
     if jobs is not None and job_repository is not None:
@@ -211,6 +228,7 @@ def create_app(
     app.state.remote_worker_enabled = resource_scheduler is not None
     app.state.cognitive_enabled = cognitive_system is not None
     app.state.native_image_generation_enabled = image_model_registry is not None
+    app.state.native_video_generation_enabled = video_model_registry is not None
     if resource_scheduler is not None and worker_secret_resolver is not None and worker_nonce_store is not None:
         app.include_router(create_worker_router(
             resource_scheduler, worker_secret_resolver, worker_nonce_store, clock=clock,
@@ -520,6 +538,47 @@ def create_app(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail="image generation runtime unavailable") from exc
+
+    @app.post("/v1/generation/video")
+    def generate_native_video(
+        body: NativeVideoGenerationBody,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Run an explicitly selected, license- and resource-governed video engine."""
+        if video_model_registry is None or video_runtime_manager is None:
+            raise HTTPException(
+                status_code=503, detail="native video generation is not configured",
+            )
+        try:
+            engine = video_model_registry.get(body.model_id)
+            request = GenerationRequest(
+                task=TaskType.TEXT_TO_VIDEO,
+                prompt=body.prompt,
+                seed=body.seed,
+                width=body.width,
+                height=body.height,
+                frames=body.frames,
+                fps=body.fps,
+                parameters={"steps": body.steps},
+            )
+            result = video_runtime_manager.run(
+                engine, request, tenant_id=context.tenant.tenant_id,
+            )
+            return {
+                "request_id": result.request_id,
+                "model_id": result.model_id,
+                "status": result.status,
+                "artifacts": list(result.artifacts),
+                "metadata": dict(result.metadata),
+            }
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="video model is not registered") from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="video generation is not authorized") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail="video generation runtime unavailable") from exc
 
     @app.get("/health")
     def health() -> dict[str, object]:
