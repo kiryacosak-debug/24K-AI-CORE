@@ -3,6 +3,7 @@
 from .audio_preprocessing import AudioPreprocessingError, AudioPreprocessor, NormalizedAudio
 from .media_preprocessing import ImagePreprocessor, MediaPreprocessingError, NormalizedImage
 from .text_corpus import NativeTextCorpus, TextExample
+from .video_preprocessing import NormalizedVideo, VideoPreprocessingError, VideoPreprocessor
 
 __all__ = [
     "AudioPreprocessingError",
@@ -12,5 +13,8 @@ __all__ = [
     "NativeTextCorpus",
     "NormalizedAudio",
     "NormalizedImage",
+    "NormalizedVideo",
     "TextExample",
+    "VideoPreprocessingError",
+    "VideoPreprocessor",
 ]
