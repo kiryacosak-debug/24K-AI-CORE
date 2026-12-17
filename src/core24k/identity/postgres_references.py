@@ -126,7 +126,7 @@ class PostgresIdentityReferenceBank:
                     self._install_tenant(cursor, context)
                     cursor.execute("""
                         SELECT reference_id, character_id, asset_uri, view_angle,
-                               quality_score, canonical_version
+                               quality_score, canonical_version, rights_verified, rights_provenance
                         FROM core_identity_references
                         WHERE tenant_id = %s AND character_id = %s
                         ORDER BY reference_id
