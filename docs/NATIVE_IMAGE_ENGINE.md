@@ -1,0 +1,45 @@
+# Native image generation and character conditioning
+
+## Native Flow-DiT engine
+
+`core24k.engines.NativeFlowImageEngine` adapts the compatibility-checked
+`ImageGenerationPipeline` to the governed model registry/runtime contract.
+The deployment supplies the already-loaded Flow-DiT, compatible VAE and text
+encoder, the complete reviewed model/weights/dependency license manifest, a
+tenant-scoped artifact store, and (when references are enabled) a conditioning
+resolver. Nothing downloads weights or silently chooses another provider.
+
+The engine validates task, dimensions, pixel budget and sampling-step budget,
+runs the native pipeline, checks the decoded tensor for finite RGB pixels,
+encodes PNG, computes SHA-256, and writes the artifact through the tenant-scoped
+store. The returned artifact URI is therefore a storage reference, not a local
+filesystem path.
+
+`RuntimeManager` performs the existing license and resource checks before
+execution and forwards the authenticated tenant scope. The gateway exposes
+`POST /v1/generation/image` only when both an explicit `ModelRegistry` and
+`RuntimeManager` are injected into `create_app`. The client must select a
+registered model; there is no automatic paid or unreviewed fallback.
+
+## Independent face and pose references
+
+`CharacterReferenceConditioning` maps the explicit
+`face_reference_id` and `pose_reference_id` to different model branches.
+Face references must exist in the immutable canonical identity bank. The
+tenant reference loader is responsible for ownership checks and returns
+provenance and a rights-verification result. Face embeddings are produced by
+the configured AuraFace adapter; pose keypoints by the configured whole-body
+pose adapter. The two tensors are passed separately to Flow-DiT visual inputs.
+
+A generated image cannot silently replace a canonical identity reference.
+Reference promotion remains a separately approved, versioned operation.
+
+## Current boundary
+
+This is an executable adapter path, not a claim that a trained generator is
+already available. The image pipeline still requires a trained, compatible
+Flow-DiT checkpoint, VAE and text encoder; identity/pose ONNX weights must be
+locally supplied, checksum-verified and rights-cleared. The deployment must
+implement tenant-aware reference and artifact stores and register only models
+whose code, weights and dependencies have been reviewed. No tests were run
+during this construction step.
