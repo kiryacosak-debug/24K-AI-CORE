@@ -10,7 +10,7 @@ class RuntimeManager:
         self.policy = policy
         self.resources = resources
 
-    def run(self, engine: Engine, request: GenerationRequest) -> GenerationResult:
+    def run(\n        self, engine: Engine, request: GenerationRequest, *, tenant_id: str | None = None,\n    ) -> GenerationResult:
         request.validate()
         decision = self.policy.evaluate_model(engine.info)
         if not decision.allowed:
@@ -25,4 +25,4 @@ class RuntimeManager:
             raise RuntimeError("insufficient available RAM for selected engine")
         if self.resources.device_type() not in requirements.supported_devices:
             raise RuntimeError("current device is not supported by selected engine")
-        return engine.generate(request)
+        return engine.generate(request, tenant_id=tenant_id)
