@@ -97,7 +97,7 @@ class CharacterVideoConditioning:
                 reference_bank.get(face_reference_id)
             except LookupError as exc:
                 raise PermissionError("face reference is not canonical and approved") from exc
-            asset = self.asset_loader.load(face_reference_id, tenant_id=tenant_id)
+            asset = self.asset_loader.load(face_reference_id, tenant_id=tenant_id, principal_context=principal_context)
             asset.validate()
             if asset.reference_id != face_reference_id:
                 raise PermissionError("face loader returned a different reference")
@@ -116,7 +116,7 @@ class CharacterVideoConditioning:
             if not torch.isfinite(pose).all():
                 raise ValueError("pose sequence contains non-finite keypoints")
         elif pose_reference_id:
-            asset = self.asset_loader.load(pose_reference_id, tenant_id=tenant_id)
+            asset = self.asset_loader.load(pose_reference_id, tenant_id=tenant_id, principal_context=principal_context)
             asset.validate()
             if asset.reference_id != pose_reference_id:
                 raise PermissionError("pose loader returned a different reference")
