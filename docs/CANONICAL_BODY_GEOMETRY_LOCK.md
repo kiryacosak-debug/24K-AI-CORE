@@ -40,3 +40,25 @@ The evaluator must return exactly one frame signal for every frame. It must not 
 - `evaluate_body_geometry_sequence(profile, measurements)`
 
 All measurements require finite coordinates, confidence values, and the complete required landmark set. Low-confidence and degenerate measurements are rejected.
+
+
+## Image generation and precision-edit integration
+
+`BodyGeometryImageEvaluator` adapts a deployment-provided landmark extractor to the canonical profile. It accepts the decoded RGB image tensor `[3,H,W]`, extracts normalized named landmarks, measures the same four proportions, and returns a profile-relative report.
+
+`NativeFlowImageEngine` accepts this evaluator through its optional `body_geometry_evaluator` constructor dependency. When configured, the engine evaluates the generated result before PNG encoding or artifact storage:
+
+- accepted geometry: the image proceeds to encoding and tenant-scoped storage, and the result includes a `canonical_body_geometry` quality dimension;
+- rejected geometry: the engine returns `status="rejected"`, includes the measured quality report, and does not store the image artifact;
+- evaluator not configured: the engine explicitly reports `body_geometry_quality="not_configured"` and does not claim that geometry was checked.
+
+The same gate applies to both text-to-image and image-edit tasks because both use the same native image engine. A precision-edit pipeline still preserves protected pixels through its mask/compositing contract; the body-geometry gate is an additional whole-output check, not a replacement for pixel preservation.
+
+## Deployment wiring
+
+The deployment must construct a `BodyGeometryImageEvaluator` with:
+- the approved version of the character's `BodyGeometryProfile`;
+- a licensed and locally supplied landmark extractor implementing `extract_landmarks(image)`;
+- calibrated confidence and relative-delta thresholds.
+
+The selected profile must match the intended character for the request. The current gateway request contract does not automatically select a profile by character ID; the deployment's engine/evaluator composition must ensure the correct profile is bound to the selected model or tenant character configuration. Never reuse one character's profile for another.
