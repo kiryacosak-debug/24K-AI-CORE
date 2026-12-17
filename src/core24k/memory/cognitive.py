@@ -107,6 +107,21 @@ class CognitiveMemory:
             raise ValueError("context_ref must be non-empty")
         return tuple(sorted(self._verified_episode_ids.get(context_ref.strip(), set())))
 
+
+    def consolidate_verified_experiences(
+        self, *, context_ref: str, min_support: int = 3,
+        min_sources: int = 2,
+    ):
+        """Consolidate exact-scope verified episodes without promoting them to facts."""
+        from .experience_consolidation import ExperienceConsolidator
+
+        verified_ids = self.verified_episode_ids(context_ref=context_ref)
+        return ExperienceConsolidator().consolidate(
+            self.episodic.all(), context_ref=context_ref,
+            verified_event_ids=verified_ids, min_support=min_support,
+            min_sources=min_sources,
+        )
+
     def induce_verified_episode_patterns(
         self, *, context_ref: str, min_support: int = 3,
     ) -> tuple[RelationProposal, ...]:

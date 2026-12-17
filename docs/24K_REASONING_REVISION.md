@@ -113,3 +113,22 @@ frequencies into probabilities, modify symbolic utility, rewrite memory, update
 the planner, or train model weights. Records with missing provenance, malformed
 payloads, unverified status, or non-exact action sequences are excluded. The
 caller may require an exact context to avoid mixing unlike situations.
+
+
+## Verified experience consolidation
+
+`CognitiveMemory.consolidate_verified_experiences(...)` groups only episodes
+explicitly verified in the requested exact context. It clusters by subject,
+event type, and actor set, then preserves distinct observed outcomes inside each
+cluster. Each outcome carries its episode IDs, first/last observation times,
+source diversity, and a deterministic status.
+
+A pattern is `RECURRING` only when it meets both the configured episode-count
+and distinct-source thresholds. Repetition from one source is labeled
+`REPEATED_SINGLE_SOURCE`; low-support patterns remain `EMERGING`. Different
+verified outcomes for the same subject/event/actor family mark the family
+`CONTESTED` rather than selecting a majority outcome.
+
+The consolidation result is a reviewable index over existing episodes. It
+does not delete or rewrite episodes, merge contradictory outcomes, create
+semantic facts, infer causality, or alter planner/model behavior.
