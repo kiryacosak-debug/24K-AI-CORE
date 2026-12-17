@@ -55,7 +55,7 @@ class PrivateAssetEditLoader:
             pixels = pixels * 2.0 - 1.0
         return EditSource(
             reference_id=reference_id, pixels=pixels, width=width, height=height,
-            channels=channels, rights_verified=True,
+            channels=channels, rights_verified=False,
             provenance=f"private_asset:{record.content_sha256}",
         )
 
