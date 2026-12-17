@@ -896,6 +896,7 @@ def create_app(
             )
             result = video_runtime_manager.run(
                 engine, request, tenant_id=context.tenant.tenant_id,
+                principal_context=context,
             )
             return {
                 "request_id": result.request_id,
