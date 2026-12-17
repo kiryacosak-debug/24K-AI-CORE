@@ -52,9 +52,9 @@ class PostgresIdentityReferenceBank:
         return TenantBoundIdentityReferenceBank(self, context)
 
     def add(self, reference: IdentityReference, *, context: PrincipalContext) -> None:
-        tenant = self._scope(context, reference.character_id)
         if not isinstance(reference, IdentityReference):
             raise TypeError("reference must be an IdentityReference")
+        tenant = self._scope(context, reference.character_id)
         if not reference.reference_id.strip() or not reference.asset_uri.strip():
             raise ValueError("reference ID and tenant asset URI are required")
         if reference.quality_score is not None and not 0.0 <= reference.quality_score <= 1.0:
