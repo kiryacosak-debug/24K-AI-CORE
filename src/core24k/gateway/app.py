@@ -59,6 +59,8 @@ class NativeVideoGenerationBody(BaseModel):
     fps: int = Field(default=8, ge=1, le=60)
     seed: int | None = Field(default=None, ge=0, le=2**63 - 1)
     steps: int = Field(default=30, ge=1, le=100)
+    face_reference_id: str | None = Field(default=None, max_length=128)
+    pose_reference_id: str | None = Field(default=None, max_length=128)
 
 
 class NativeImageGenerationBody(BaseModel):
@@ -560,6 +562,8 @@ def create_app(
                 frames=body.frames,
                 fps=body.fps,
                 parameters={"steps": body.steps},
+                face_reference_id=body.face_reference_id,
+                pose_reference_id=body.pose_reference_id,
             )
             result = video_runtime_manager.run(
                 engine, request, tenant_id=context.tenant.tenant_id,
