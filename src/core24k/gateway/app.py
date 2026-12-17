@@ -236,7 +236,10 @@ def create_app(
             )
         from core24k.conditioning.image_references import CharacterReferenceConditioning
         from core24k.conditioning.video_references import CharacterVideoConditioning
-        from core24k.identity.profile_evaluators import CanonicalProfileImageEvaluatorFactory
+        from core24k.identity.profile_evaluators import (
+            CanonicalProfileImageEvaluatorFactory,
+            CanonicalProfileVideoEvaluatorFactory,
+        )
         from core24k.identity.image_geometry import BodyGeometryImageEvaluator
         from core24k.editing.conditioning import PrecisionEditConditioning
         from core24k.editing.private_asset_loader import PrivateAssetEditLoader
@@ -288,6 +291,19 @@ def create_app(
         for engine in video_model_registry.all() if video_model_registry is not None else ():
             if hasattr(engine, "conditioning_resolver") and engine.conditioning_resolver is None:
                 engine.conditioning_resolver = video_conditioning
+            if (
+                hasattr(engine, "temporal_evaluator")
+                and engine.temporal_evaluator is not None
+                and not callable(getattr(engine.temporal_evaluator, "for_request", None))
+            ):
+                engine.temporal_evaluator = CanonicalProfileVideoEvaluatorFactory(
+                    base_evaluator=engine.temporal_evaluator,
+                    profile_registry=identity_profile_registry,
+                    reference_bank=identity_reference_bank,
+                    asset_loader=identity_asset_loader,
+                    identity_extractor=identity_feature_extractor,
+                    min_similarity=min_identity_similarity,
+                )
     elif assets is not None and image_model_registry is not None:
         from core24k.editing.conditioning import PrecisionEditConditioning
         from core24k.editing.private_asset_loader import PrivateAssetEditLoader
