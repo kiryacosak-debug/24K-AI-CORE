@@ -9,7 +9,10 @@ image-edit and video-conditioning paths at the gateway boundary.
 - `identity_connection_factory`: PostgreSQL connection/context-manager factory;
 - `identity_feature_extractor`: approved face-identity feature extractor;
 - `pose_feature_extractor`: approved body-pose feature extractor;
-- optional `pose_sequence_loader`: tenant-authorized frame-aligned motion loader.
+- optional `pose_sequence_loader`: tenant-authorized frame-aligned motion loader;
+- optional `body_landmark_extractor`: normalized landmark extractor required
+  for profiles that contain body geometry;
+- optional `face_quality_extractor`: calibrated face-quality scorer.
 
 When configured, the gateway creates the PostgreSQL identity reference bank,
 the versioned profile registry, and the private asset loader. It builds one
