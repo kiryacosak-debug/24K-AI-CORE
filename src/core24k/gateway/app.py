@@ -52,6 +52,9 @@ class NativeImageGenerationBody(BaseModel):
     """Bounded text-to-image request with independent identity and pose refs."""
     model_config = ConfigDict(extra="forbid")
     model_id: str = Field(min_length=1, max_length=128)
+    task: str = Field(default="text_to_image", pattern="^(text_to_image|image_edit)$")
+    source_image_reference_id: str | None = Field(default=None, max_length=128)
+    edit_mask_reference_id: str | None = Field(default=None, max_length=128)
     prompt: str = Field(min_length=1, max_length=12000)
     negative_prompt: str = Field(default="", max_length=4000)
     width: int = Field(default=1024, ge=64, le=4096)
@@ -475,8 +478,21 @@ def create_app(
             )
         try:
             engine = image_model_registry.get(body.model_id)
+            task = TaskType(body.task)
+            if task is TaskType.IMAGE_EDIT and (
+                not body.source_image_reference_id or not body.edit_mask_reference_id
+            ):
+                raise ValueError("image_edit requires source_image_reference_id and edit_mask_reference_id")
+            if task is TaskType.TEXT_TO_IMAGE and (
+                body.source_image_reference_id or body.edit_mask_reference_id
+            ):
+                raise ValueError("source and mask references are only valid for image_edit")
             request = GenerationRequest(
-                task=TaskType.TEXT_TO_IMAGE,
+                task=task,
+                reference_ids=(
+                    (body.source_image_reference_id, body.edit_mask_reference_id)
+                    if task is TaskType.IMAGE_EDIT else ()
+                ),
                 prompt=body.prompt,
                 negative_prompt=body.negative_prompt,
                 face_reference_id=body.face_reference_id,
