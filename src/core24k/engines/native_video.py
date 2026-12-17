@@ -1,0 +1,175 @@
+"""Governed native text-to-video engine over the shared 24K latent space."""
+from __future__ import annotations
+
+from hashlib import sha256
+from io import BytesIO
+from typing import Any, Mapping, Protocol
+
+from ..contracts import (
+    EngineCapabilities, GenerationRequest, GenerationResult, ModelInfo, Modality, TaskType,
+)
+
+
+class VideoPromptTokenizer(Protocol):
+    def encode(self, prompts: list[str]) -> tuple[Any, Any]: ...
+
+
+class VideoArtifactStore(Protocol):
+    def put(
+        self, *, tenant_id: str, content: bytes, media_type: str,
+        metadata: Mapping[str, str],
+    ) -> str: ...
+
+
+class NativeVideoEngine:
+    """Adapt NativeVideoGenerator; checkpoints/tokenizer/storage are deployment supplied."""
+
+    def __init__(
+        self,
+        *,
+        model: Any,
+        tokenizer: VideoPromptTokenizer,
+        info: ModelInfo,
+        artifact_store: VideoArtifactStore,
+        max_frames: int = 128,
+        max_pixels: int = 4_194_304,
+        max_steps: int = 100,
+    ) -> None:
+        if not callable(getattr(model, "generate", None)):
+            raise TypeError("model must provide generate()")
+        if not callable(getattr(tokenizer, "encode", None)):
+            raise TypeError("tokenizer must provide encode()")
+        if not isinstance(info, ModelInfo) or info.modality is not Modality.VIDEO:
+            raise TypeError("a video ModelInfo manifest is required")
+        if not callable(getattr(artifact_store, "put", None)):
+            raise TypeError("artifact_store must provide put()")
+        if min(max_frames, max_pixels, max_steps) < 1:
+            raise ValueError("video generation limits must be positive")
+        self.model = model
+        self.tokenizer = tokenizer
+        self._info = info
+        self.artifact_store = artifact_store
+        self.max_frames = max_frames
+        self.max_pixels = max_pixels
+        self.max_steps = max_steps
+        self._capabilities = EngineCapabilities(
+            implementation_id="core24k.native-video.v1",
+            modality=Modality.VIDEO,
+            tasks=(TaskType.TEXT_TO_VIDEO,),
+        )
+        if TaskType.TEXT_TO_VIDEO not in info.tasks:
+            raise ValueError("video model manifest must declare text_to_video")
+
+    @property
+    def info(self) -> ModelInfo:
+        return self._info
+
+    @property
+    def capabilities(self) -> EngineCapabilities:
+        return self._capabilities
+
+    def supports(self, task: TaskType) -> bool:
+        return task in self._capabilities.tasks
+
+    @staticmethod
+    def _encode_mp4(frames: Any, *, fps: int) -> bytes:
+        try:
+            import numpy as np
+            import imageio.v2 as imageio
+        except ImportError as exc:
+            raise RuntimeError("video encoding requires numpy and imageio with ffmpeg") from exc
+        values = frames.detach().to(device="cpu", dtype=__import__("torch").float32).numpy()
+        if values.ndim != 4 or values.shape[1] != 3 or not np.isfinite(values).all():
+            raise ValueError("decoded video must be finite [T,3,H,W] RGB")
+        pixels = np.rint(
+            np.clip(np.transpose(values, (0, 2, 3, 1)), 0.0, 1.0) * 255.0
+        ).astype(np.uint8)
+        buffer = BytesIO()
+        try:
+            with imageio.get_writer(
+                buffer, format="FFMPEG", mode="I", fps=fps, codec="libx264",
+                pixelformat="yuv420p", macro_block_size=1,
+            ) as writer:
+                for frame in pixels:
+                    writer.append_data(frame)
+        except Exception as exc:
+            raise RuntimeError("MP4 encoding failed; verify the approved ffmpeg runtime") from exc
+        return buffer.getvalue()
+
+    def generate(self, request: GenerationRequest, *, tenant_id: str | None = None) -> GenerationResult:
+        request.validate()
+        if not self.supports(request.task):
+            raise ValueError(f"video engine does not support task: {request.task.value}")
+        if not tenant_id or not tenant_id.strip():
+            raise PermissionError("authenticated tenant scope is required for video artifacts")
+        frames = request.frames
+        fps = request.fps
+        if frames is None or frames < 2 or frames > self.max_frames:
+            raise ValueError(f"frames must be between 2 and {self.max_frames}")
+        if fps is None or fps < 1 or fps > 60:
+            raise ValueError("fps must be between 1 and 60")
+        if request.width * request.height > self.max_pixels:
+            raise ValueError("requested video exceeds configured pixel limit")
+        steps = request.parameters.get("steps", 30)
+        if isinstance(steps, bool) or not isinstance(steps, int) or not 1 <= steps <= self.max_steps:
+            raise ValueError(f"steps must be an integer in [1, {self.max_steps}]")
+        if request.negative_prompt.strip():
+            raise ValueError("negative prompts are not supported by this native text-encoder contract")
+        input_ids, attention_mask = self.tokenizer.encode([request.prompt])
+        if input_ids.ndim != 2 or input_ids.shape[0] != 1:
+            raise ValueError("tokenizer must return input_ids with shape [1, sequence]")
+        if attention_mask is not None and attention_mask.shape != input_ids.shape:
+            raise ValueError("tokenizer attention mask must match input_ids")
+        import torch
+        parameter = next(self.model.parameters())
+        generator = torch.Generator(device=parameter.device)
+        generator.manual_seed(0 if request.seed is None else request.seed)
+        self.model.eval()
+        with torch.inference_mode():
+            output = self.model.generate(
+                input_ids,
+                attention_mask=attention_mask,
+                frames=frames,
+                height=request.height,
+                width=request.width,
+                steps=steps,
+                generator=generator,
+            )
+        if output.ndim != 5 or output.shape[:2] != (1, frames):
+            raise RuntimeError("native video model returned an invalid frame batch")
+        encoded = self._encode_mp4(output[0], fps=fps)
+        digest = sha256(encoded).hexdigest()
+        artifact_uri = self.artifact_store.put(
+            tenant_id=tenant_id,
+            content=encoded,
+            media_type="video/mp4",
+            metadata={
+                "model_id": self.info.model_id,
+                "model_version": self.info.version,
+                "task": request.task.value,
+                "sha256": digest,
+                "frames": str(frames),
+                "fps": str(fps),
+                "width": str(request.width),
+                "height": str(request.height),
+            },
+        )
+        if not isinstance(artifact_uri, str) or not artifact_uri.strip():
+            raise RuntimeError("artifact store returned an invalid URI")
+        return GenerationResult(
+            request_id=digest[:32],
+            model_id=self.info.model_id,
+            status="completed",
+            artifacts=(artifact_uri,),
+            metadata={
+                "media_type": "video/mp4",
+                "sha256": digest,
+                "frames": frames,
+                "fps": fps,
+                "duration_seconds": round(frames / fps, 3),
+                "width": request.width,
+                "height": request.height,
+                "steps": steps,
+                "seed": request.seed,
+            },
+        )
