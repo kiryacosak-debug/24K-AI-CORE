@@ -67,14 +67,12 @@ class CharacterReferenceConditioning:
             raise PermissionError("tenant scope is required")
         visual_inputs: dict[str, Any] = {}
         if request.face_reference_id:
-            canonical = {
-                ref.reference_id: ref
-                for refs in (self.reference_bank.for_character(character_id)
-                             for character_id in self._character_ids())
-                for ref in refs
-            }
-            if request.face_reference_id not in canonical:
-                raise PermissionError("face reference is not an approved canonical reference")
+            try:
+                self.reference_bank.get(request.face_reference_id)
+            except LookupError as exc:
+                raise PermissionError(
+                    "face reference is not an approved canonical reference"
+                ) from exc
             asset = self.asset_loader.load(request.face_reference_id, tenant_id=tenant_id)
             asset.validate()
             if asset.reference_id != request.face_reference_id:
@@ -94,9 +92,3 @@ class CharacterReferenceConditioning:
             visual_inputs[self.pose_branch] = keypoints
         return ImageConditioning(visual_inputs=visual_inputs)
 
-    def _character_ids(self) -> tuple[str, ...]:
-        """Enumerate only character IDs present in the explicit canonical bank."""
-        refs = getattr(self.reference_bank, "_references", None)
-        if not isinstance(refs, dict):
-            raise RuntimeError("reference bank does not expose a safe enumeration contract")
-        return tuple(sorted({ref.character_id for ref in refs.values()}))
