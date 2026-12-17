@@ -7,6 +7,7 @@ from typing import Any, Protocol
 import torch
 
 from ..contracts import GenerationRequest, TaskType
+from ..auth.session import PrincipalContext
 from ..engines.native_image import ImageConditioning, ImageConditioningResolver
 from ..editing.preservation import EditRegion
 
@@ -32,8 +33,8 @@ class EditMask:
 
 class TenantEditAssetLoader(Protocol):
     """Return decoded, bounded RGB pixels and a binary editable-region mask."""
-    def load_source(self, reference_id: str, *, tenant_id: str) -> EditSource: ...
-    def load_mask(self, reference_id: str, *, tenant_id: str) -> EditMask: ...
+    def load_source(self, reference_id: str, *, tenant_id: str, principal_context: PrincipalContext | None = None) -> EditSource: ...
+    def load_mask(self, reference_id: str, *, tenant_id: str, principal_context: PrincipalContext | None = None) -> EditMask: ...
 
 
 class PrecisionEditConditioning:
@@ -65,11 +66,11 @@ class PrecisionEditConditioning:
         self.max_pixels = max_pixels
         self.input_range = input_range
 
-    def resolve(self, request: GenerationRequest, *, tenant_id: str) -> ImageConditioning:
+    def resolve(self, request: GenerationRequest, *, tenant_id: str, principal_context: PrincipalContext | None = None) -> ImageConditioning:
         if not tenant_id.strip():
             raise PermissionError("tenant scope is required")
         base = (
-            self.reference_conditioning.resolve(request, tenant_id=tenant_id)
+            self.reference_conditioning.resolve(request, tenant_id=tenant_id, principal_context=principal_context)
             if self.reference_conditioning is not None
             else ImageConditioning()
         )
@@ -80,8 +81,8 @@ class PrecisionEditConditioning:
         source_id, mask_id = request.reference_ids
         if not source_id or not mask_id or source_id == mask_id:
             raise ValueError("source image and edit mask must be distinct references")
-        source = self.asset_loader.load_source(source_id, tenant_id=tenant_id)
-        mask = self.asset_loader.load_mask(mask_id, tenant_id=tenant_id)
+        source = self.asset_loader.load_source(source_id, tenant_id=tenant_id, principal_context=principal_context)
+        mask = self.asset_loader.load_mask(mask_id, tenant_id=tenant_id, principal_context=principal_context)
         if source.reference_id != source_id or mask.reference_id != mask_id:
             raise PermissionError("edit asset loader returned a different reference")
         if not source.rights_verified or not source.provenance.strip():
