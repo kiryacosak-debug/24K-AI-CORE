@@ -101,3 +101,40 @@ def test_replaying_memory_entry_id_with_different_vectors_fails_closed():
     changed = candidate(entry_id="plan:p-1", key=torch.tensor([0., 1., 0.]))
     with pytest.raises(ValueError, match="different immutable payload"):
         service.consolidate(changed, context=context)
+
+
+def test_accept_experience_passes_audio_to_native_encoder_and_persists():
+    context, repo = setup()
+    service = PersistentAssociativeMemory(repo, width=3)
+    audio = torch.randn(1, 1600)
+
+    class AudioAwareModel:
+        width = 3
+        training = True
+
+        def eval(self):
+            self.training = False
+            return self
+
+        def train(self, value=True):
+            self.training = value
+            return self
+
+        def encode_memory_experience(
+            self, input_ids, attention_mask, visual_inputs, *,
+            images=None, video_clips=None, audio_waveforms=None,
+        ):
+            assert torch.equal(audio_waveforms, audio)
+            assert input_ids.shape == (1, 3)
+            return torch.tensor([[1., 0., 0.]]), torch.tensor([[0., 1., 0.]])
+
+    result = service.accept_experience(
+        model=AudioAwareModel(), context=context, entry_id="audio-1",
+        input_ids=torch.tensor([[257, 65, 258]]), source="signed-audio",
+        license_id="license:audio", rights_verified=True, salience=0.9,
+        confidence=0.9, support_count=1,
+        occurred_at=datetime(2026, 12, 17, tzinfo=timezone.utc),
+        audio_waveforms=audio,
+    )
+    assert result.action is ConsolidationAction.RETAINED
+    assert ("tenant-a", "audio-1") in repo.entries
