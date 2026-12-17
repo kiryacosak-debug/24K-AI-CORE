@@ -196,6 +196,12 @@ class NativeFlowImageEngine:
                 "vae_fingerprint": result.vae_fingerprint,
                 "text_encoder_id": result.text_encoder_id,
                 "text_encoder_revision": result.text_encoder_revision,
+                "source_rights_verified": str(
+                    request.parameters.get("source_rights_verified") is True
+                ),
+                "source_rights_provenance": str(
+                    request.parameters.get("source_rights_provenance", "")
+                ),
             },
         )
         if not isinstance(artifact_uri, str) or not artifact_uri.strip():
@@ -220,6 +226,14 @@ class NativeFlowImageEngine:
                 "identity_and_pose_are_distinct_inputs": True,
                 "body_geometry_quality": (
                     "accepted" if geometry_quality is not None else "not_configured"
+                ),
+                "source_rights_verified": (
+                    request.parameters.get("source_rights_verified") is True
+                    if request.task is TaskType.IMAGE_EDIT else None
+                ),
+                "source_rights_provenance": (
+                    request.parameters.get("source_rights_provenance", "")
+                    if request.task is TaskType.IMAGE_EDIT else None
                 ),
             },
         )
