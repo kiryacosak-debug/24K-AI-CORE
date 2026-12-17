@@ -52,6 +52,7 @@ class AssetMetadataRepository(Protocol):
     def create(self, metadata: AssetMetadata, context: PrincipalContext) -> None: ...
     def get(self, asset_id: str, context: PrincipalContext) -> AssetMetadata: ...
     def delete(self, asset_id: str, context: PrincipalContext) -> AssetMetadata: ...
+    def list_for(self, context: PrincipalContext, *, limit: int) -> tuple[AssetMetadata, ...]: ...
 
 
 class InMemoryPrivateObjectStore:
@@ -119,6 +120,13 @@ class InMemoryAssetMetadataRepository:
         with self._lock:
             del self._records[asset_id]
         return metadata
+
+    def list_for(self, context: PrincipalContext, *, limit: int) -> tuple[AssetMetadata, ...]:
+        require_same_tenant(context.tenant.tenant_id, context)
+        with self._lock:
+            rows = [r for r in self._records.values() if r.tenant_id == context.tenant.tenant_id and r.owner_subject == context.principal.user_id]
+        rows.sort(key=lambda r: r.asset_id, reverse=True)
+        return tuple(rows[:limit])
 
 
 class PrivateAssetService:
@@ -264,6 +272,12 @@ class PrivateAssetService:
             self._objects.delete(object_key)
             raise
         return record
+
+    def list_assets(self, context: PrincipalContext, *, limit: int = 50) -> tuple[AssetMetadata, ...]:
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("asset list limit must be between 1 and 100")
+        require_same_tenant(context.tenant.tenant_id, context)
+        return self._metadata.list_for(context, limit=limit)
 
     def read_private_asset(
         self,
