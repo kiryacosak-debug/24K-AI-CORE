@@ -44,3 +44,15 @@ __all__ += ["BodyGeometryImageEvaluator", "ImageLandmarkExtractor"]
 from .profile import CharacterIdentityProfile, CharacterIdentityProfileRegistry
 
 __all__ += ["CharacterIdentityProfile", "CharacterIdentityProfileRegistry"]
+
+from .profile_evaluators import (
+    CanonicalProfileImageEvaluator,
+    CanonicalProfileImageReport,
+    CanonicalProfileVideoEvaluator,
+)
+
+__all__ += [
+    "CanonicalProfileImageEvaluator",
+    "CanonicalProfileImageReport",
+    "CanonicalProfileVideoEvaluator",
+]
