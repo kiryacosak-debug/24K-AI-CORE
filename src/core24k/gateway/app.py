@@ -254,6 +254,15 @@ def create_app(
         for engine in video_model_registry.all() if video_model_registry is not None else ():
             if hasattr(engine, "conditioning_resolver") and engine.conditioning_resolver is None:
                 engine.conditioning_resolver = video_conditioning
+    elif assets is not None and image_model_registry is not None:
+        from core24k.editing.conditioning import PrecisionEditConditioning
+        from core24k.editing.private_asset_loader import PrivateAssetEditLoader
+        edit_conditioning = PrecisionEditConditioning(
+            asset_loader=PrivateAssetEditLoader(assets),
+        )
+        for engine in image_model_registry.all():
+            if hasattr(engine, "conditioning_resolver") and engine.conditioning_resolver is None:
+                engine.conditioning_resolver = edit_conditioning
     if jobs is None:
         repository = job_repository or SQLiteGenerationJobRepository(database_path)
         jobs = GenerationJobService(repository, profiles=profiles)
