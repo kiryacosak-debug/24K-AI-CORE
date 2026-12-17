@@ -1,6 +1,6 @@
 """Native 24K model architectures."""
 
-from .cognitive_core import CognitiveOutput, NativeCognitiveCore
+from .cognitive_core import CognitiveOutput, NativeAudioPerception, NativeCognitiveCore
 from .semantic_graph import NativeSemanticGraphEncoder, SemanticGraphOutput
 from .image_generator import NativeImageGenerator
 from .multimodal_system import GenerationUnderstandingOutput, NativeMultimodalSystem
@@ -15,7 +15,7 @@ from .vision_encoder import NativeVisionEncoder
 NativeVideoFlowDiT = VideoFlowDiT
 
 __all__ = [
-    "CognitiveOutput", "NativeCognitiveCore", "NativeSemanticGraphEncoder",
+    "CognitiveOutput", "NativeAudioPerception", "NativeCognitiveCore", "NativeSemanticGraphEncoder",
     "NativeImageGenerator", "GenerationUnderstandingOutput", "NativeMultimodalSystem", "LatentAutoencoderOutput", "NativeLatentAutoencoder",
     "NativeTextEncoder", "NativeTextOutput", "NativeVideoFlowDiT",
     "NativeVideoGenerator", "NativeVideoPerception", "NativeVisionEncoder",

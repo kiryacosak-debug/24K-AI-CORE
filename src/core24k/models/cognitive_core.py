@@ -92,6 +92,54 @@ class NeuralAssociativeReader(nn.Module):
         return fused, weights
 
 
+class NativeAudioPerception(nn.Module):
+    """Learned mono-waveform encoder for joint text/audio reasoning.
+
+    Inputs are finite float waveforms sampled at 16 kHz, shaped [batch, samples].
+    This is an acoustic representation path, not a pretrained speech recognizer.
+    """
+    def __init__(self, width: int, *, sample_rate: int = 16000,
+                 frame_length: int = 400, hop_length: int = 320,
+                 max_audio_tokens: int = 2048, depth: int = 2,
+                 heads: int = 4) -> None:
+        super().__init__()
+        if min(width, sample_rate, frame_length, hop_length, max_audio_tokens, depth, heads) <= 0:
+            raise ValueError("audio encoder dimensions must be positive")
+        if width % heads:
+            raise ValueError("audio encoder width must be divisible by heads")
+        self.sample_rate, self.frame_length, self.hop_length = sample_rate, frame_length, hop_length
+        self.max_audio_tokens = max_audio_tokens
+        self.frontend = nn.Conv1d(1, width, kernel_size=frame_length, stride=hop_length)
+        self.position = nn.Embedding(max_audio_tokens, width)
+        layer = nn.TransformerEncoderLayer(
+            d_model=width, nhead=heads, dim_feedforward=width * 4,
+            activation="gelu", batch_first=True, norm_first=True,
+        )
+        self.temporal = nn.TransformerEncoder(layer, num_layers=depth, enable_nested_tensor=False)
+        self.norm = nn.LayerNorm(width)
+
+    def token_count(self, sample_count: int) -> int:
+        if type(sample_count) is not int or sample_count < self.frame_length:
+            raise ValueError("audio must contain at least one complete analysis frame")
+        return 1 + (sample_count - self.frame_length) // self.hop_length
+
+    def forward(self, waveform: Tensor) -> Tensor:
+        if not isinstance(waveform, Tensor) or waveform.ndim != 2:
+            raise ValueError("audio_waveforms must have shape [batch, samples]")
+        if not waveform.is_floating_point():
+            raise TypeError("audio_waveforms must use a floating-point dtype")
+        if waveform.shape[0] < 1:
+            raise ValueError("audio batch cannot be empty")
+        count = self.token_count(int(waveform.shape[1]))
+        if count > self.max_audio_tokens:
+            raise ValueError("audio waveform exceeds configured token capacity")
+        if not bool(torch.isfinite(waveform).all()):
+            raise ValueError("audio_waveforms must be finite")
+        tokens = self.frontend(waveform.unsqueeze(1)).transpose(1, 2)
+        positions = torch.arange(count, device=waveform.device)
+        return self.norm(self.temporal(tokens + self.position(positions).unsqueeze(0)))
+
+
 class NativeCognitiveWorkspace(nn.Module):
     """Recurrent global workspace integrating all available modalities."""
     def __init__(self, width: int, heads: int, steps: int = 3, dropout: float = 0.0) -> None:
@@ -150,6 +198,8 @@ class NativeCognitiveCore(nn.Module):
         image_patch_size: int = 16, max_image_patches: int = 1024,
         alignment_temperature: float = 0.07,
         semantic_relation_types: int = 64,
+        audio_sample_rate: int = 16000,
+        max_audio_tokens: int = 2048,
     ) -> None:
         super().__init__()
         if min(vocab_size, width, depth, heads, max_sequence_length, num_actions) <= 0:
@@ -182,6 +232,10 @@ class NativeCognitiveCore(nn.Module):
         self.video_encoder = NativeVideoPerception(
             width=width, depth=4, heads=heads, patch_size=16,
             temporal_patch_size=2, max_frames=max_sequence_length,
+        )
+        self.audio_encoder = NativeAudioPerception(
+            width=width, sample_rate=audio_sample_rate,
+            max_audio_tokens=max_audio_tokens, depth=2, heads=heads,
         )
         self.visual_tokenizer = (
             VisualConditionTokenizer(
@@ -277,6 +331,7 @@ class NativeCognitiveCore(nn.Module):
         visual_inputs: Mapping[str, Tensor] | None = None,
         images: Tensor | None = None,
         video_clips: Tensor | None = None,
+        audio_waveforms: Tensor | None = None,
     ) -> tuple[Tensor, Tensor]:
         """Encode one or more accepted experiences into native memory key/value vectors.
 
@@ -317,6 +372,14 @@ class NativeCognitiveCore(nn.Module):
             visual_tokens.append(video_output.frame_embeddings)
             visual_masks.append(torch.ones(
                 video_output.frame_embeddings.shape[:2], device=input_ids.device, dtype=torch.bool,
+            ))
+        if audio_waveforms is not None:
+            if audio_waveforms.shape[0] != batch_size:
+                raise ValueError("audio batch size must match input_ids")
+            audio_tokens = self.audio_encoder(audio_waveforms)
+            visual_tokens.append(audio_tokens)
+            visual_masks.append(torch.ones(
+                audio_tokens.shape[:2], device=input_ids.device, dtype=torch.bool,
             ))
         if visual_inputs:
             if self.visual_tokenizer is None:
@@ -364,6 +427,7 @@ class NativeCognitiveCore(nn.Module):
         visual_inputs: Mapping[str, Tensor] | None = None,
         images: Tensor | None = None,
         video_clips: Tensor | None = None,
+        audio_waveforms: Tensor | None = None,
         memory_keys: Tensor | None = None, memory_values: Tensor | None = None,
         memory_mask: Tensor | None = None,
         semantic_node_features: Tensor | None = None,
@@ -421,6 +485,14 @@ class NativeCognitiveCore(nn.Module):
             visual_tokens.append(video_output.frame_embeddings)
             visual_masks.append(torch.ones(
                 video_output.frame_embeddings.shape[:2], device=input_ids.device, dtype=torch.bool,
+            ))
+        if audio_waveforms is not None:
+            if audio_waveforms.shape[0] != batch_size:
+                raise ValueError("audio batch size must match input_ids")
+            audio_tokens = self.audio_encoder(audio_waveforms)
+            visual_tokens.append(audio_tokens)
+            visual_masks.append(torch.ones(
+                audio_tokens.shape[:2], device=input_ids.device, dtype=torch.bool,
             ))
         if visual_inputs:
             if self.visual_tokenizer is None:
@@ -710,6 +782,7 @@ class NativeCognitiveCore(nn.Module):
         visual_inputs: Mapping[str, Tensor] | None = None,
         images: Tensor | None = None,
         video_clips: Tensor | None = None,
+        audio_waveforms: Tensor | None = None,
         semantic_node_features: Tensor | None = None,
         semantic_edge_index: Tensor | None = None,
         semantic_relation_ids: Tensor | None = None,
@@ -768,6 +841,7 @@ class NativeCognitiveCore(nn.Module):
                     visual_inputs=visual_inputs,
                     images=images,
                     video_clips=video_clips,
+                    audio_waveforms=audio_waveforms,
                     semantic_node_features=semantic_node_features,
                     semantic_edge_index=semantic_edge_index,
                     semantic_relation_ids=semantic_relation_ids,
