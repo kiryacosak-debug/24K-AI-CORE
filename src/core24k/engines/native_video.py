@@ -179,6 +179,8 @@ class NativeVideoEngine:
                 isinstance(signal, FrameSignal) for signal in signals
             ):
                 raise TypeError("temporal evaluator must return a list of FrameSignal values")
+            if len(signals) != frames or {signal.index for signal in signals} != set(range(frames)):
+                raise ValueError("temporal evaluator must return exactly one signal for every frame")
             report = evaluate_timeline(signals, policy=self.temporal_policy)
             dimensions = []
             if signals:
