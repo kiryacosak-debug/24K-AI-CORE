@@ -949,6 +949,15 @@ def create_app(
             "component": "gateway",
             "native_worker": "running" if worker_alive else "not_configured",
             "resource_outbox": "running" if outbox_alive else "not_configured",
+            "capabilities": {
+                "cognition": cognitive_system is not None,
+                "native_image_generation": image_model_registry is not None and image_runtime_manager is not None,
+                "native_video_generation": video_model_registry is not None and video_runtime_manager is not None,
+                "private_profiles": profiles is not None,
+                "private_assets": assets is not None,
+                "canonical_identity": identity_profile_registry is not None and identity_reference_bank is not None,
+                "distributed_workers": resource_scheduler is not None,
+            },
         }
 
     @app.post("/v1/jobs", status_code=202)
