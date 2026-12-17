@@ -1,0 +1,114 @@
+"""Tenant-bound source-image and binary-mask conditioning for precision edits."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+import torch
+
+from ..contracts import GenerationRequest, TaskType
+from ..engines.native_image import ImageConditioning, ImageConditioningResolver
+from ..editing.preservation import EditRegion
+
+
+@dataclass(frozen=True)
+class EditSource:
+    reference_id: str
+    pixels: torch.Tensor
+    width: int
+    height: int
+    channels: int
+    rights_verified: bool
+    provenance: str
+
+
+@dataclass(frozen=True)
+class EditMask:
+    reference_id: str
+    values: torch.Tensor
+    width: int
+    height: int
+
+
+class TenantEditAssetLoader(Protocol):
+    """Return decoded, bounded RGB pixels and a binary editable-region mask."""
+    def load_source(self, reference_id: str, *, tenant_id: str) -> EditSource: ...
+    def load_mask(self, reference_id: str, *, tenant_id: str) -> EditMask: ...
+
+
+class PrecisionEditConditioning:
+    """Compose optional character conditioning with tenant-owned source + mask.
+
+    Mask convention is explicit and matches ImageGenerationPipeline:
+    1 = editable, 0 = protected. The pipeline composites protected source pixels
+    back after decoding, so those pixels are preserved exactly.
+    """
+
+    def __init__(
+        self,
+        *,
+        asset_loader: TenantEditAssetLoader,
+        reference_conditioning: ImageConditioningResolver | None = None,
+        max_pixels: int = 16_777_216,
+    ) -> None:
+        if not callable(getattr(asset_loader, "load_source", None)) or not callable(
+            getattr(asset_loader, "load_mask", None)
+        ):
+            raise TypeError("asset loader must implement source and mask loading")
+        if max_pixels < 1:
+            raise ValueError("max_pixels must be positive")
+        self.asset_loader = asset_loader
+        self.reference_conditioning = reference_conditioning
+        self.max_pixels = max_pixels
+
+    def resolve(self, request: GenerationRequest, *, tenant_id: str) -> ImageConditioning:
+        if not tenant_id.strip():
+            raise PermissionError("tenant scope is required")
+        base = (
+            self.reference_conditioning.resolve(request, tenant_id=tenant_id)
+            if self.reference_conditioning is not None
+            else ImageConditioning()
+        )
+        if request.task is not TaskType.IMAGE_EDIT:
+            return base
+        if len(request.reference_ids) != 2:
+            raise ValueError("image edit requires [source_image_reference_id, edit_mask_reference_id]")
+        source_id, mask_id = request.reference_ids
+        if not source_id or not mask_id or source_id == mask_id:
+            raise ValueError("source image and edit mask must be distinct references")
+        source = self.asset_loader.load_source(source_id, tenant_id=tenant_id)
+        mask = self.asset_loader.load_mask(mask_id, tenant_id=tenant_id)
+        if source.reference_id != source_id or mask.reference_id != mask_id:
+            raise PermissionError("edit asset loader returned a different reference")
+        if not source.rights_verified or not source.provenance.strip():
+            raise PermissionError("source image rights and provenance are required")
+        if source.width != request.width or source.height != request.height:
+            raise ValueError("source image dimensions must match requested output dimensions")
+        if source.width * source.height > self.max_pixels:
+            raise ValueError("source image exceeds configured pixel limit")
+        if source.channels != 3 or source.pixels.shape != (1, 3, source.height, source.width):
+            raise ValueError("source pixels must have shape [1,3,H,W]")
+        if mask.width != source.width or mask.height != source.height:
+            raise ValueError("edit mask dimensions must match source image")
+        if mask.values.shape != (1, 1, source.height, source.width):
+            raise ValueError("edit mask must have shape [1,1,H,W]")
+        if not torch.is_floating_point(source.pixels) or not torch.isfinite(source.pixels).all():
+            raise ValueError("source pixels must be finite floating point values")
+        if not torch.is_floating_point(mask.values) or not torch.isfinite(mask.values).all():
+            raise ValueError("edit mask must be finite floating point values")
+        if torch.any((source.pixels < 0) | (source.pixels > 1)):
+            raise ValueError("source pixels must be normalized to [0,1]")
+        if torch.any((mask.values != 0) & (mask.values != 1)):
+            raise ValueError("edit mask must be binary: 1=editable, 0=protected")
+        EditRegion(
+            width=source.width,
+            height=source.height,
+            mask=bytes(mask.values.detach().to(device="cpu", dtype=torch.uint8).reshape(-1).tolist()),
+        ).validate()
+        return ImageConditioning(
+            visual_inputs=base.visual_inputs,
+            visual_contexts=base.visual_contexts,
+            visual_masks=base.visual_masks,
+            source_images=source.pixels,
+            edit_mask=mask.values,
+        )
