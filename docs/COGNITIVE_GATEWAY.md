@@ -39,3 +39,21 @@ This route exposes the existing native model architecture; it does not imply
 that model weights have been trained or that production-quality dialogue has
 been demonstrated. Model readiness, durable database migrations, GPU capacity,
 retention policy, and rate limiting remain deployment requirements.
+
+
+## Unified memory search
+
+`POST /v1/cognition/memory/search` uses the same verified tenant context and
+returns ranked semantic, evidence, and episodic hits with their epistemic
+status, provenance source, evidence links, and retrieval score.
+
+```json
+{
+  "query": "verified image ingestion pipeline",
+  "limit": 8
+}
+```
+
+The route exposes only the current authenticated tenant's retrieval results.
+A score is a retrieval signal, not a truth probability; callers must preserve
+the returned status and provenance instead of presenting every hit as fact.
