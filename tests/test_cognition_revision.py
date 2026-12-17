@@ -155,6 +155,7 @@ def test_proposal_requires_verified_outcome_reference_and_unique_ids():
         revisions.decide(
             proposal.proposal_id, decision_id="decision-2", accept=False,
             rationale="Conflicting decision.", decided_at=NOW,
+            evaluation=evaluation,
         )
 
 

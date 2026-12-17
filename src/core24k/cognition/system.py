@@ -389,6 +389,11 @@ class NativeCognitiveSystem:
             attention_mask = torch.ones_like(input_ids, dtype=torch.bool)
         elif attention_mask.shape != input_ids.shape:
             raise ValueError("attention_mask must match the automatically tokenized experience")
+        else:
+            attention_mask = attention_mask.to(device=device, dtype=torch.bool)
+        max_length = getattr(model, "max_sequence_length", None)
+        if max_length is not None and input_ids.shape[1] > max_length:
+            raise ValueError("experience exceeds the active model's maximum sequence length")
         return self.cycle.accept_experience(
             model=model,
             context=context,
