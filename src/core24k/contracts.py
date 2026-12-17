@@ -73,6 +73,7 @@ class GenerationRequest:
     negative_prompt: str = ""
     reference_ids: tuple[str, ...] = ()
     pose_reference_id: str | None = None
+    pose_sequence_reference_id: str | None = None
     face_reference_id: str | None = None
     seed: int | None = None
     width: int = 1024
@@ -90,6 +91,12 @@ class GenerationRequest:
             raise ValueError("frames must be positive")
         if self.fps is not None and self.fps <= 0:
             raise ValueError("fps must be positive")
+        if self.pose_reference_id and self.pose_sequence_reference_id:
+            raise ValueError("use a pose anchor or a pose sequence, not both")
+        if self.pose_sequence_reference_id and self.task not in (
+            TaskType.IMAGE_TO_VIDEO, TaskType.TEXT_TO_VIDEO,
+        ):
+            raise ValueError("pose sequences are only valid for video tasks")
         if self.task in (TaskType.IMAGE_TO_VIDEO, TaskType.TEXT_TO_VIDEO):
             if self.frames is None or self.fps is None:
                 raise ValueError("video tasks require frames and fps")
