@@ -340,6 +340,80 @@ class NativeCognitiveSystem:
             raise TypeError("authenticated PrincipalContext is required")
         require_same_tenant(self.runtime.context.tenant.tenant_id, context)
 
+    def ingest_experience(
+        self,
+        *,
+        context: PrincipalContext,
+        entry_id: str,
+        content: str,
+        source: str,
+        license_id: str,
+        rights_verified: bool,
+        salience: float = 0.8,
+        confidence: float = 1.0,
+        support_count: int = 1,
+        occurred_at: datetime | None = None,
+        attention_mask: Tensor | None = None,
+        visual_inputs: Mapping[str, Tensor] | None = None,
+        images: Tensor | None = None,
+        video_clips: Tensor | None = None,
+        audio_waveforms: Tensor | None = None,
+        protected: bool = False,
+    ) -> Any:
+        """Tokenize and encode one rights-verified text/multimodal experience into durable memory.
+
+        Provenance and rights remain explicit caller-supplied facts; the CORE
+        never infers a license or silently stores an unverified conversation.
+        """
+        self._authorize(context)
+        if self.cycle.associative_memory is None:
+            raise RuntimeError("durable associative memory is not configured")
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("experience content must be non-empty")
+        if rights_verified is not True:
+            raise PermissionError("experience ingestion requires verified usage rights")
+        for name, value in (("entry_id", entry_id), ("source", source), ("license_id", license_id)):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+        timestamp = occurred_at or datetime.now(timezone.utc)
+        if not isinstance(timestamp, datetime) or timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            raise ValueError("occurred_at must be timezone-aware")
+        active = self.runtime.resolve_active(self.model_id)
+        model = active.model
+        token_ids = self.tokenizer.encode(content.strip(), add_bos=True, add_eos=True)
+        if not token_ids or any(token_id >= model.vocab_size for token_id in token_ids):
+            raise ValueError("experience tokenizer IDs exceed the active model vocabulary")
+        device = next(model.parameters()).device
+        input_ids = torch.tensor([token_ids], dtype=torch.long, device=device)
+        if attention_mask is None:
+            attention_mask = torch.ones_like(input_ids, dtype=torch.bool)
+        elif attention_mask.shape != input_ids.shape:
+            raise ValueError("attention_mask must match the automatically tokenized experience")
+        else:
+            attention_mask = attention_mask.to(device=device, dtype=torch.bool)
+        max_length = getattr(model, "max_sequence_length", None)
+        if max_length is not None and input_ids.shape[1] > max_length:
+            raise ValueError("experience exceeds the active model's maximum sequence length")
+        return self.cycle.accept_experience(
+            model=model,
+            context=context,
+            entry_id=entry_id.strip(),
+            input_ids=input_ids,
+            source=source.strip(),
+            license_id=license_id.strip(),
+            rights_verified=True,
+            salience=salience,
+            confidence=confidence,
+            support_count=support_count,
+            occurred_at=timestamp,
+            attention_mask=attention_mask,
+            visual_inputs=visual_inputs,
+            images=images,
+            video_clips=video_clips,
+            audio_waveforms=audio_waveforms,
+            protected=protected,
+        )
+
     def _semantic_context_ref(self, context: PrincipalContext) -> str:
         return f"{context.tenant.tenant_id}:{self.model_id}"
 

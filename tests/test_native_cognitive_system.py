@@ -626,3 +626,59 @@ def test_postgres_factory_restores_durable_action_learning_between_restarts(tmp_
     )
     assert performance.verified_count == 1
     assert restarted.feedback_store.count(context=context) == (1, 1)
+
+
+def test_system_automatically_tokenizes_and_ingests_rights_verified_experience():
+    system = make_system()
+    captured = {}
+    result = object()
+
+    class MemoryIngestor:
+        def accept_experience(self, **kwargs):
+            captured.update(kwargs)
+            return result
+
+    system.cycle.associative_memory = MemoryIngestor()
+    stored = system.ingest_experience(
+        context=ctx(),
+        entry_id="experience-1",
+        content="A verified event occurred.",
+        source="signed-observer",
+        license_id="license:owned-data",
+        rights_verified=True,
+        occurred_at=datetime.now(timezone.utc),
+    )
+    assert stored is result
+    assert captured["input_ids"].ndim == 2
+    assert captured["input_ids"].shape[0] == 1
+    assert system.tokenizer.decode(captured["input_ids"][0].tolist()) == "A verified event occurred."
+    assert captured["attention_mask"].shape == captured["input_ids"].shape
+    assert captured["model"] is system.runtime.resolve_active("brain").model
+    assert captured["rights_verified"] is True
+
+
+def test_system_refuses_unverified_experience_before_memory_write():
+    system = make_system()
+    calls = []
+    system.cycle.associative_memory = SimpleNamespace(
+        accept_experience=lambda **kwargs: calls.append(kwargs),
+    )
+    with pytest.raises(PermissionError, match="verified usage rights"):
+        system.ingest_experience(
+            context=ctx(), entry_id="unverified", content="unverified text",
+            source="unknown", license_id="unknown", rights_verified=False,
+        )
+    assert calls == []
+
+
+def test_system_experience_ingestion_is_tenant_scoped():
+    system = make_system()
+    system.cycle.associative_memory = SimpleNamespace(
+        accept_experience=lambda **kwargs: pytest.fail("cross-tenant memory write"),
+    )
+    with pytest.raises(PermissionError, match="outside the authenticated tenant"):
+        system.ingest_experience(
+            context=ctx("tenant-y"), entry_id="cross-tenant",
+            content="private", source="signed", license_id="license:test",
+            rights_verified=True,
+        )

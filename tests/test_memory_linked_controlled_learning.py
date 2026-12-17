@@ -23,6 +23,7 @@ def test_controlled_learning_resolves_persisted_episode_assets_into_native_loade
     captured = {}
 
     def fake_promote(active_model, *, train_candidate, test_batches_factory, ontology, device, policy):
+        train_candidate(active_model)
         train_batches = list(test_batches_factory())
         captured["test"] = train_batches
         return type("Result", (), {"promoted": False})()
@@ -42,7 +43,7 @@ def test_controlled_learning_resolves_persisted_episode_assets_into_native_loade
         visual_asset_refs={item.example_id: {"face_reference_id": f"face-{item.example_id}"} for item in corpus.examples()},
         video_asset_refs={item.example_id: {"clip_reference_id": f"clip-{item.example_id}"} for item in corpus.examples()},
         resolve_visual_features=lambda refs: {"identity": torch.ones(1, 3)},
-        resolve_video_clip=lambda refs: torch.zeros(3, 2, 8, 8),
+        resolve_video_clip=lambda refs: torch.zeros(3, 2, 16, 16),
     )
     assert result.training_examples_used > 0
     assert captured["train"][0]["visual_identity"].shape[-1] == 3
