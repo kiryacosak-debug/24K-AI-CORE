@@ -26,6 +26,7 @@ class AssetKind(str, Enum):
     OTHER = "other"
     NATIVE_IMAGE = "native_image"
     NATIVE_VIDEO = "native_video"
+    AUDIO_INPUT = "audio_input"
 
 
 @dataclass(frozen=True)
@@ -217,6 +218,59 @@ class PrivateAssetService:
             raise
         return record
 
+
+    def upload_audio_input(
+        self, *, profile_id: str, content: bytes, rights_verified: bool,
+        rights_provenance: str, context: PrincipalContext,
+    ) -> AssetMetadata:
+        """Persist a caller-attested PCM WAV as a private profile-owned input asset."""
+        if rights_verified is not True or not isinstance(rights_provenance, str) or not rights_provenance.strip():
+            raise PermissionError("audio ingestion requires explicit rights confirmation and provenance")
+        if not isinstance(content, bytes) or not content or len(content) > 32 * 1024 * 1024:
+            raise AssetStorageError("audio input is empty or exceeds the byte limit")
+        if len(content) < 44 or content[:4] != b"RIFF" or content[8:12] != b"WAVE":
+            raise AssetStorageError("audio input must be a PCM WAV container")
+        profile = self._profiles.get(profile_id, context)
+        if not can_update_profile(profile, context.principal):
+            raise ProfileAccessError("only the profile owner may add audio inputs")
+        tenant_id = context.tenant.tenant_id
+        namespace = sha256(tenant_id.encode("utf-8")).hexdigest()[:24]
+        asset_id = str(uuid4())
+        object_key = f"private/{namespace}/assets/{asset_id}"
+        record = AssetMetadata(
+            asset_id=asset_id, tenant_id=tenant_id,
+            owner_subject=context.principal.user_id, profile_id=profile_id,
+            object_key=object_key, asset_kind=AssetKind.AUDIO_INPUT,
+            content_sha256=sha256(content).hexdigest(),
+            media_type="audio/wav", byte_size=len(content),
+        )
+        self._objects.put_private(object_key, content, "audio/wav")
+        created = False
+        try:
+            self._metadata.create(record, context)
+            created = True
+            if self._audit is not None:
+                self._audit.append(AuditEventDraft(
+                    tenant_id=tenant_id, actor_subject=context.principal.user_id,
+                    action="asset.audio_ingested", resource_type="profile_assets",
+                    resource_id=profile_id,
+                    metadata={
+                        "asset_id": asset_id, "content_sha256": record.content_sha256,
+                        "media_type": record.media_type, "byte_size": record.byte_size,
+                        "asset_kind": record.asset_kind.value,
+                        "rights_verified": True,
+                        "rights_provenance": rights_provenance.strip()[:1000],
+                    },
+                ), context)
+        except Exception:
+            if created:
+                try:
+                    self._metadata.delete(asset_id, context)
+                except Exception:
+                    pass
+            self._objects.delete(object_key)
+            raise
+        return record
 
     def upload_generated_media(
         self, *, profile_id: str, asset_kind: AssetKind, content: bytes,
