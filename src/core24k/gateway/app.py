@@ -52,6 +52,7 @@ class NativeVideoGenerationBody(BaseModel):
     """Bounded text-to-video request."""
     model_config = ConfigDict(extra="forbid")
     model_id: str = Field(min_length=1, max_length=128)
+    profile_id: str | None = Field(default=None, max_length=128)
     prompt: str = Field(min_length=1, max_length=12000)
     width: int = Field(default=256, ge=8, le=2048)
     height: int = Field(default=256, ge=8, le=2048)
@@ -70,6 +71,7 @@ class NativeImageGenerationBody(BaseModel):
     """Bounded text-to-image request with independent identity and pose refs."""
     model_config = ConfigDict(extra="forbid")
     model_id: str = Field(min_length=1, max_length=128)
+    profile_id: str | None = Field(default=None, max_length=128)
     task: str = Field(default="text_to_image", pattern="^(text_to_image|image_edit)$")
     source_image_reference_id: str | None = Field(default=None, max_length=128)
     edit_mask_reference_id: str | None = Field(default=None, max_length=128)
@@ -836,7 +838,8 @@ def create_app(
                 height=body.height,
                 parameters={
                     "steps": body.steps,
-                    "source_rights_verified": body.source_rights_verified,
+                    "profile_id": body.profile_id or "",
+                    "source_rights_verified: body.source_rights_verified,
                     "source_rights_provenance": body.source_rights_provenance,
                 },
             )
@@ -897,7 +900,7 @@ def create_app(
                 height=body.height,
                 frames=body.frames,
                 fps=body.fps,
-                parameters={"steps": body.steps},
+                parameters={"steps": body.steps, "profile_id": body.profile_id or ""},
                 face_reference_id=body.face_reference_id,
                 pose_reference_id=body.pose_reference_id,
                 pose_sequence_reference_id=body.pose_sequence_reference_id,
