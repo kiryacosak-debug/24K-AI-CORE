@@ -16,8 +16,11 @@ class PrivateAssetEditLoader:
     Masks must be exact black/white images (0 protected, 255 editable).
     """
 
-    def __init__(self, assets: PrivateAssetService) -> None:
+    def __init__(self, assets: PrivateAssetService, *, input_range: str = "zero_to_one") -> None:
+        if input_range not in ("zero_to_one", "minus_one_to_one"):
+            raise ValueError("input_range must be zero_to_one or minus_one_to_one")
         self.assets = assets
+        self.input_range = input_range
 
     def _read(
         self, reference_id: str, *, tenant_id: str,
@@ -48,6 +51,8 @@ class PrivateAssetEditLoader:
             values = np.asarray(rgb, dtype=np.float32) / 255.0
         height, width, channels = values.shape
         pixels = torch.from_numpy(values.copy()).permute(2, 0, 1).unsqueeze(0).contiguous()
+        if self.input_range == "minus_one_to_one":
+            pixels = pixels * 2.0 - 1.0
         return EditSource(
             reference_id=reference_id, pixels=pixels, width=width, height=height,
             channels=channels, rights_verified=True,
