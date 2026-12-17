@@ -2,6 +2,7 @@
 from .beliefs import BeliefAssessment, BeliefLedger, BeliefStatus, Evidence, Proposition
 from .decision import (CandidateAudit, ClaimAudit, DecisionCandidate, DecisionEngine, DecisionResult, ExperienceCandidateAudit, ExperienceDecisionCandidate, ExperienceDecisionEngine, ExperienceDecisionResult)
 from .cycle import CognitiveCycle, ReplannedExecution
+from .orchestration import CognitiveOrchestrator, CognitiveOrchestrationResult
 from .metacognition import MetacognitiveAssessment, MetacognitiveController, MetacognitiveDisposition
 from .agent import CognitiveGenerationResult
 from .system import CognitiveLearningRelease, CognitiveConversationResult, CognitiveThoughtResult, CognitiveSystemStatus, NativeCognitiveSystem, VerifiedExperienceCycle
@@ -19,6 +20,7 @@ from .symbolic import ActionOperator, PlanResult, SymbolicPlanner, WorldState
 
 __all__ = [
     "MetacognitiveAssessment", "MetacognitiveController", "MetacognitiveDisposition",
+    "CognitiveOrchestrator", "CognitiveOrchestrationResult",
     "ActionOperator", "BeliefAssessment", "BeliefLedger", "BeliefProjection",
     "CandidateAudit", "ClaimAudit", "CognitiveCycle", "CognitiveGenerationResult", "CognitiveLearningRelease", "CognitiveConversationResult", "CognitiveThoughtResult", "CognitiveSystemStatus",
     "NativeCognitiveSystem", "ReplannedExecution", "VerifiedExperienceCycle", "DecisionCandidate", "DecisionEngine",

@@ -194,6 +194,9 @@ class NativeCognitiveSystem:
         # Temporary working memory is separate from durable verified memory.
         # It is tenant-scoped and never silently promoted into training data.
         self._conversations: dict[tuple[str, str], list[CognitiveConversationTurn]] = {}
+        # One central router coordinates the specialist cognitive pathways.
+        from core24k.cognition.orchestration import CognitiveOrchestrator
+        self.orchestrator = CognitiveOrchestrator(self)
 
     @classmethod
     def with_postgres_memory(
@@ -1169,3 +1172,14 @@ class NativeCognitiveSystem:
             evidence_ledger=self.cycle.beliefs is not None,
             execution_feedback=self.cycle.observer is not None,
         )
+
+    def orchestrate(
+        self, task: str, *, context: PrincipalContext, **options: Any,
+    ) -> Any:
+        """Route one operation through the central cognitive coordinator.
+
+        Supported tasks are thought, conversation, reasoning, and generation.
+        All paths retain the system's tenant authorization and specialist gates.
+        """
+        self._authorize(context)
+        return self.orchestrator.execute(task, context=context, **options)
