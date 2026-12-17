@@ -75,6 +75,8 @@ class GenerationRequest:
     pose_reference_id: str | None = None
     pose_sequence_reference_id: str | None = None
     face_reference_id: str | None = None
+    character_id: str | None = None
+    identity_profile_version: int | None = None
     seed: int | None = None
     width: int = 1024
     height: int = 1024
@@ -91,6 +93,10 @@ class GenerationRequest:
             raise ValueError("frames must be positive")
         if self.fps is not None and self.fps <= 0:
             raise ValueError("fps must be positive")
+        if self.identity_profile_version is not None and (self.identity_profile_version < 1 or not self.character_id):
+            raise ValueError("identity profile version requires a character ID and positive version")
+        if self.character_id is not None and not self.character_id.strip():
+            raise ValueError("character ID cannot be empty")
         if self.pose_reference_id and self.pose_sequence_reference_id:
             raise ValueError("use a pose anchor or a pose sequence, not both")
         if self.pose_sequence_reference_id and self.task not in (
