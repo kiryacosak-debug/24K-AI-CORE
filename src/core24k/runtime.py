@@ -32,4 +32,6 @@ class RuntimeManager:
             raise RuntimeError("insufficient available RAM for selected engine")
         if self.resources.device_type() not in requirements.supported_devices:
             raise RuntimeError("current device is not supported by selected engine")
+        if principal_context is None:
+            return engine.generate(request, tenant_id=tenant_id)
         return engine.generate(request, tenant_id=tenant_id, principal_context=principal_context)
