@@ -56,3 +56,7 @@ __all__ += [
     "CanonicalProfileImageReport",
     "CanonicalProfileVideoEvaluator",
 ]
+
+from .postgres_profiles import PostgresCharacterIdentityProfileRegistry
+
+__all__ += ["PostgresCharacterIdentityProfileRegistry"]
