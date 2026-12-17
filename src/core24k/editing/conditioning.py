@@ -50,6 +50,7 @@ class PrecisionEditConditioning:
         asset_loader: TenantEditAssetLoader,
         reference_conditioning: ImageConditioningResolver | None = None,
         max_pixels: int = 16_777_216,
+        input_range: str = "zero_to_one",
     ) -> None:
         if not callable(getattr(asset_loader, "load_source", None)) or not callable(
             getattr(asset_loader, "load_mask", None)
@@ -59,7 +60,10 @@ class PrecisionEditConditioning:
             raise ValueError("max_pixels must be positive")
         self.asset_loader = asset_loader
         self.reference_conditioning = reference_conditioning
+        if input_range not in ("zero_to_one", "minus_one_to_one"):
+            raise ValueError("input_range must be zero_to_one or minus_one_to_one")
         self.max_pixels = max_pixels
+        self.input_range = input_range
 
     def resolve(self, request: GenerationRequest, *, tenant_id: str) -> ImageConditioning:
         if not tenant_id.strip():
@@ -96,8 +100,9 @@ class PrecisionEditConditioning:
             raise ValueError("source pixels must be finite floating point values")
         if not torch.is_floating_point(mask.values) or not torch.isfinite(mask.values).all():
             raise ValueError("edit mask must be finite floating point values")
-        if torch.any((source.pixels < 0) | (source.pixels > 1)):
-            raise ValueError("source pixels must be normalized to [0,1]")
+        low, high = ((0.0, 1.0) if self.input_range == "zero_to_one" else (-1.0, 1.0))
+        if torch.any((source.pixels < low) | (source.pixels > high)):
+            raise ValueError(f"source pixels must be normalized to [{low},{high}]")
         if torch.any((mask.values != 0) & (mask.values != 1)):
             raise ValueError("edit mask must be binary: 1=editable, 0=protected")
         EditRegion(
