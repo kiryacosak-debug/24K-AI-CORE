@@ -47,6 +47,7 @@ class NativeFlowImageEngine:
         info: ModelInfo,
         artifact_store: ImageArtifactStore,
         conditioning_resolver: ImageConditioningResolver | None = None,
+        body_geometry_evaluator: Any | None = None,
         max_pixels: int = 16_777_216,
         max_steps: int = 100,
     ) -> None:
@@ -62,6 +63,9 @@ class NativeFlowImageEngine:
         self._info = info
         self.artifact_store = artifact_store
         self.conditioning_resolver = conditioning_resolver
+        if body_geometry_evaluator is not None and not callable(getattr(body_geometry_evaluator, "evaluate", None)):
+            raise TypeError("body_geometry_evaluator must provide evaluate()")
+        self.body_geometry_evaluator = body_geometry_evaluator
         self.max_pixels = max_pixels
         self.max_steps = max_steps
         self._capabilities = EngineCapabilities(
@@ -146,6 +150,35 @@ class NativeFlowImageEngine:
         )
         if getattr(result.images, "shape", None) is None or result.images.shape[0] != 1:
             raise RuntimeError("native image pipeline returned an invalid batch")
+        geometry_quality = None
+        if self.body_geometry_evaluator is not None:
+            geometry_report = self.body_geometry_evaluator.evaluate(result.images[0])
+            from ..contracts import QualityDimension, QualityReport
+            if not all(hasattr(geometry_report, name) for name in (
+                "accepted", "score", "max_relative_delta", "ratio_deltas",
+            )):
+                raise TypeError("body geometry evaluator returned an invalid report")
+            geometry_quality = QualityReport(dimensions=(QualityDimension(
+                name="canonical_body_geometry",
+                score=float(geometry_report.score),
+                passed=bool(geometry_report.accepted),
+                details=(
+                    f"maximum relative delta: {geometry_report.max_relative_delta:.6f}; "
+                    f"ratio deltas: {dict(geometry_report.ratio_deltas)}"
+                ),
+            ),))
+            if not geometry_report.accepted:
+                return GenerationResult(
+                    request_id="rejected-" + str(request.seed or 0),
+                    model_id=self.info.model_id,
+                    status="rejected",
+                    quality=geometry_quality,
+                    metadata={
+                        "quality_gate": "canonical_body_geometry",
+                        "reason": getattr(geometry_report, "reason", None),
+                        "artifact_stored": False,
+                    },
+                )
         encoded = self._encode_png(
             result.images[0], input_range=self.pipeline.autoencoder.spec.input_range,
         )
@@ -171,6 +204,7 @@ class NativeFlowImageEngine:
             model_id=self.info.model_id,
             status="completed",
             artifacts=(artifact_uri,),
+            quality=geometry_quality,
             metadata={
                 "media_type": "image/png",
                 "sha256": digest,
@@ -181,5 +215,8 @@ class NativeFlowImageEngine:
                 "identity_reference_supplied": bool(request.face_reference_id),
                 "pose_reference_supplied": bool(request.pose_reference_id),
                 "identity_and_pose_are_distinct_inputs": True,
+                "body_geometry_quality": (
+                    "accepted" if geometry_quality is not None else "not_configured"
+                ),
             },
         )
