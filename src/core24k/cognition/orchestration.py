@@ -40,7 +40,7 @@ class CognitiveOrchestrator:
     enforced at their source. Learning is routed here but never auto-activated.
     """
 
-    TASKS = frozenset({"thought", "conversation", "reasoning", "generation", "learning"})
+    TASKS = frozenset({"cycle", "thought", "conversation", "reasoning", "generation", "learning"})
 
     def __init__(self, system: Any) -> None:
         if system is None:
@@ -59,7 +59,9 @@ class CognitiveOrchestrator:
             result = self.system.train_and_release(context=context, **options)
             return CognitiveOrchestrationResult(task=task, result=result)
 
-        if task == "thought":
+        if task in {"cycle", "thought"}:
+            # The full user-facing cycle performs scoped memory retrieval,
+            # native multimodal response generation, and returns an audit trail.
             result = self.system.think(context=context, **options)
             return CognitiveOrchestrationResult(
                 task=task,

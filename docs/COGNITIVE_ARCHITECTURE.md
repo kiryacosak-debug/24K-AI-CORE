@@ -1,0 +1,41 @@
+# 24K AI CORE — Cognitive Architecture
+
+## Integrated runtime
+
+The supported user-facing entry point is `NativeCognitiveSystem.orchestrate`.
+It authenticates the tenant context and delegates to specialist pathways through
+`CognitiveOrchestrator`.
+
+The `cycle` task is the complete conversational cognition path:
+1. Restore tenant/model-scoped semantic memory when a durable store is configured.
+2. Retrieve unified semantic, evidence, episodic, and sourced memory hits.
+3. Build the bounded conversation working context.
+4. Route text and supplied image, video, and audio inputs through native generation.
+5. Return the response together with the memory audit trail.
+
+The `reasoning` task adds evidence-grounded planning and metacognitive deferral.
+The `learning` task trains an isolated candidate, evaluates it under the promotion
+policy, and stages only a promoted candidate. Model activation remains explicit
+and opt-in; learning never silently mutates the active serving model.
+
+## Capability reporting
+
+`NativeCognitiveSystem.status()` reports whether the active runtime exposes:
+central orchestration, metacognitive control, unified memory retrieval,
+controlled learning, and native image, video, and audio perception modules.
+These flags describe configured code paths, not trained competence or quality.
+
+## Boundaries
+
+- Native audio perception is a trainable acoustic token encoder, not a pretrained
+  speech recognizer, speaker identifier, speech synthesizer, or sound classifier.
+- Image and video encoders require suitable training data and learned weights;
+  their presence does not imply broad visual understanding.
+- Durable memory depends on configured stores, tenant context, and migrations.
+- The system does not autonomously execute external actions.
+- Candidate promotion is evidence-gated; activation is a separate explicit action.
+- No claim of human-level, general, infallible, or benchmark-superior intelligence
+  is made by this architecture description.
+
+This document describes code-level integration. Runtime behavior, model quality,
+and deployment remain unverified until the owner authorizes validation.

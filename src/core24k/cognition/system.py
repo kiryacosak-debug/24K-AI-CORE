@@ -108,6 +108,12 @@ class CognitiveSystemStatus:
     evidence_ledger: bool
     execution_feedback: bool
     native_audio_perception: bool
+    central_orchestration: bool
+    metacognitive_control: bool
+    unified_memory_retrieval: bool
+    controlled_learning: bool
+    native_image_perception: bool
+    native_video_perception: bool
 
 
 class _LifecycleServingAdapter:
@@ -1177,6 +1183,12 @@ class NativeCognitiveSystem:
             evidence_ledger=self.cycle.beliefs is not None,
             execution_feedback=self.cycle.observer is not None,
             native_audio_perception=hasattr(active.model, "audio_encoder"),
+            central_orchestration=self.orchestrator is not None,
+            metacognitive_control=callable(getattr(self.cycle, "assess_metacognitive_state", None)),
+            unified_memory_retrieval=callable(getattr(self.cycle.memory, "retrieve_unified", None)),
+            controlled_learning=callable(getattr(self.cycle, "learn_from_corpus", None)),
+            native_image_perception=hasattr(active.model, "vision_encoder"),
+            native_video_perception=hasattr(active.model, "video_encoder"),
         )
 
     def orchestrate(
