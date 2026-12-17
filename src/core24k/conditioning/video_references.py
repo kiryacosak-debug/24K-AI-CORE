@@ -8,6 +8,7 @@ import torch
 
 from ..contracts import GenerationRequest, TaskType
 from ..identity.reference_bank import IdentityReferenceBank
+from ..identity.profile import CharacterIdentityProfileRegistry
 from ..inference.vision_adapters import (
     AuraFaceIdentityFeatureExtractor,
     WholeBodyPoseFeatureExtractor,
@@ -50,12 +51,14 @@ class CharacterVideoConditioning:
         identity_extractor: AuraFaceIdentityFeatureExtractor,
         pose_extractor: WholeBodyPoseFeatureExtractor,
         pose_sequence_loader: TenantPoseSequenceLoader | None = None,
+        profile_registry: CharacterIdentityProfileRegistry | None = None,
     ) -> None:
         self.reference_bank = reference_bank
         self.asset_loader = asset_loader
         self.identity_extractor = identity_extractor
         self.pose_extractor = pose_extractor
         self.pose_sequence_loader = pose_sequence_loader
+        self.profile_registry = profile_registry
 
     def resolve(
         self, request: GenerationRequest, *, tenant_id: str, frames: int,
@@ -66,14 +69,25 @@ class CharacterVideoConditioning:
             raise ValueError("video conditioning requires at least two frames")
         identity = None
         pose = None
-        if request.face_reference_id:
+        profile = None
+        if request.character_id:
+            if self.profile_registry is None:
+                raise RuntimeError("character identity was requested but no profile registry is configured")
+            profile = self.profile_registry.get(request.character_id, request.identity_profile_version)
+        face_reference_id = request.face_reference_id or (profile.canonical_face_reference_id if profile else None)
+        pose_reference_id = request.pose_reference_id or (profile.canonical_pose_reference_id if profile else None)
+        if profile and request.face_reference_id and request.face_reference_id != profile.canonical_face_reference_id:
+            raise PermissionError("face reference conflicts with the selected canonical identity profile")
+        if profile and request.pose_reference_id and request.pose_reference_id != profile.canonical_pose_reference_id:
+            raise PermissionError("pose reference conflicts with the selected canonical identity profile")
+        if face_reference_id:
             try:
-                self.reference_bank.get(request.face_reference_id)
+                self.reference_bank.get(face_reference_id)
             except LookupError as exc:
                 raise PermissionError("face reference is not canonical and approved") from exc
-            asset = self.asset_loader.load(request.face_reference_id, tenant_id=tenant_id)
+            asset = self.asset_loader.load(face_reference_id, tenant_id=tenant_id)
             asset.validate()
-            if asset.reference_id != request.face_reference_id:
+            if asset.reference_id != face_reference_id:
                 raise PermissionError("face loader returned a different reference")
             identity = self.identity_extractor.extract_identity_features(asset.content)
             if tuple(identity.shape) != (1, 512) or not torch.isfinite(identity).all():
@@ -89,10 +103,10 @@ class CharacterVideoConditioning:
                 raise ValueError("pose sequence loader must return [1,T,K,3]")
             if not torch.isfinite(pose).all():
                 raise ValueError("pose sequence contains non-finite keypoints")
-        elif request.pose_reference_id:
-            asset = self.asset_loader.load(request.pose_reference_id, tenant_id=tenant_id)
+        elif pose_reference_id:
+            asset = self.asset_loader.load(pose_reference_id, tenant_id=tenant_id)
             asset.validate()
-            if asset.reference_id != request.pose_reference_id:
+            if asset.reference_id != pose_reference_id:
                 raise PermissionError("pose loader returned a different reference")
             anchor = self.pose_extractor.extract_pose_keypoints(asset.content)
             if anchor.ndim != 3 or anchor.shape[0] != 1 or anchor.shape[-1] != 3:
