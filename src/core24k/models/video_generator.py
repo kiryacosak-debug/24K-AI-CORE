@@ -76,6 +76,8 @@ class NativeVideoGenerator(nn.Module):
         self, input_ids: Tensor, *, attention_mask: Tensor | None = None,
         frames: int = 16, height: int = 256, width: int = 256,
         steps: int = 30, generator: torch.Generator | None = None,
+        identity_features: Tensor | None = None,
+        pose_keypoints: Tensor | None = None,
     ) -> Tensor:
         """Generate [B,T,3,H,W] RGB clips from prompt tokens."""
         if type(frames) is not int or frames < 2:
@@ -105,5 +107,6 @@ class NativeVideoGenerator(nn.Module):
                    frames, latent_height, latent_width),
             steps=steps, device=parameter.device, generator=generator,
             text_context=text.context_states, text_mask=text.attention_mask,
+            identity_features=identity_features, pose_keypoints=pose_keypoints,
         )
         return self.decode_video_latents(latents)
