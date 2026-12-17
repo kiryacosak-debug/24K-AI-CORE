@@ -36,3 +36,7 @@ __all__ += [
     "evaluate_body_geometry_sequence",
     "measure_body_geometry",
 ]
+
+from .image_geometry import BodyGeometryImageEvaluator, ImageLandmarkExtractor
+
+__all__ += ["BodyGeometryImageEvaluator", "ImageLandmarkExtractor"]
