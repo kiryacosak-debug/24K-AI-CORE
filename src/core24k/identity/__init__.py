@@ -70,3 +70,7 @@ __all__ += [
     "PostgresIdentityReferenceBank",
     "TenantBoundIdentityReferenceBank",
 ]
+
+from .private_asset_loader import PrivateAssetIdentityReferenceLoader
+
+__all__ += ["PrivateAssetIdentityReferenceLoader"]
