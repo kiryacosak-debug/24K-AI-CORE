@@ -5,6 +5,7 @@ from hashlib import sha256
 import os
 import tempfile
 from typing import Any, Mapping, Protocol
+from inspect import signature
 
 from ..conditioning.video_references import VideoConditioningResolver
 from ..contracts import (
@@ -244,11 +245,15 @@ class NativeVideoEngine:
                 )
         encoded = self._encode_mp4(output[0], fps=fps)
         digest = sha256(encoded).hexdigest()
+        store_kwargs = {}
+        if "principal_context" in signature(self.artifact_store.put).parameters:
+            store_kwargs["principal_context"] = principal_context
         artifact_uri = self.artifact_store.put(
             tenant_id=tenant_id,
             content=encoded,
             media_type="video/mp4",
             metadata={
+                "profile_id": str(request.parameters.get("profile_id", "")),
                 "model_id": self.info.model_id,
                 "model_version": self.info.version,
                 "task": request.task.value,
@@ -258,6 +263,7 @@ class NativeVideoEngine:
                 "width": str(request.width),
                 "height": str(request.height),
             },
+            **store_kwargs,
         )
         if not isinstance(artifact_uri, str) or not artifact_uri.strip():
             raise RuntimeError("artifact store returned an invalid URI")
