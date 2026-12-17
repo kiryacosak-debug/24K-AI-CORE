@@ -11,7 +11,7 @@ from .plan_feedback import PlanExecutionObserver, PlanObservation
 from .observation_reconciliation import CognitiveObservationReconciler, InvalidCognitiveObservation
 from .revision import ReasoningErrorKind, ReasoningRevisionLedger, RevisionDecision, RevisionProposal, RevisionStatus
 from .revision_postgres import PostgresReasoningRevisionStore
-from .counterfactual import (CounterfactualComparison, CounterfactualEngine, CounterfactualOutcome, CounterfactualPath)
+from .counterfactual import (CounterfactualComparison, CounterfactualEngine, CounterfactualOutcome, CounterfactualPath)\nfrom .counterfactual_experience import (ExperienceGroundedComparison, ExperienceGroundedCounterfactualEngine, VerifiedExperienceEvidence)
 from .revision_evaluation import (EvaluationDisposition, EvaluationRisk, RevisionEvaluation, RevisionProposalEvaluator)
 from .symbolic import ActionOperator, PlanResult, SymbolicPlanner, WorldState
 
@@ -22,7 +22,7 @@ __all__ = [
     "DecisionResult", "DecisionForecastRecord", "ForecastCalibrationSummary", "ExperienceCandidateAudit", "ExperienceDecisionCandidate", "ExperienceDecisionEngine", "ExperienceDecisionResult", "BeliefStatus", "Evidence", "PlanResult", "Proposition",
     "ReasoningErrorKind", "ReasoningRevisionLedger", "PostgresReasoningRevisionStore", "RevisionDecision",
     "RevisionProposal", "RevisionStatus", "RevisionEvaluation", "RevisionProposalEvaluator",
-    "CounterfactualComparison", "CounterfactualEngine", "CounterfactualOutcome", "CounterfactualPath",
+    "CounterfactualComparison", "CounterfactualEngine", "CounterfactualOutcome", "CounterfactualPath",\n    "ExperienceGroundedComparison", "ExperienceGroundedCounterfactualEngine", "VerifiedExperienceEvidence",
     "EvaluationDisposition", "EvaluationRisk", "SymbolicPlanner", "WorldState",
     "project_supported_beliefs", "EvidenceGroundedPlanner", "GroundedPlan",
     "PlanExecutionObserver", "PlanObservation", "CognitiveObservationReconciler",

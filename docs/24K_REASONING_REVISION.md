@@ -92,3 +92,24 @@ The engine does not claim that a symbolic replay predicts the physical world,
 does not execute actions, and does not infer probabilities. Its comparison is
 valid only within the declared state/action model. Real-world outcome evidence
 and calibrated uncertainty remain separate inputs to later decision governance.
+
+
+## Verified episodic experience → counterfactual evidence
+
+`ExperienceGroundedCounterfactualEngine` joins deterministic replay to the
+append-only `LearningLedger`. It indexes only outcomes explicitly marked
+verified and carrying non-empty provenance. A historical record is comparable
+only when its recorded plan action sequence exactly matches the candidate path;
+an optional `context_ref` further restricts the search to one exact context.
+
+For each path, the result reports verified record count, observed successful
+executions, observed failures/deviations, distinct source identifiers, outcome
+IDs, and context references. A success means the recorded execution followed
+the exact planned action sequence and its declared goal was achieved. A failure
+means the verified record did not satisfy both conditions.
+
+This is evidence retrieval, not causal inference. It does not convert observed
+frequencies into probabilities, modify symbolic utility, rewrite memory, update
+the planner, or train model weights. Records with missing provenance, malformed
+payloads, unverified status, or non-exact action sequences are excluded. The
+caller may require an exact context to avoid mixing unlike situations.
