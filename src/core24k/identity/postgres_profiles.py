@@ -62,7 +62,7 @@ class PostgresCharacterIdentityProfileRegistry:
             "attributes": dict(profile.attributes or {}),
         }, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
-    def _decode(self, character_id: str, version: int, payload: Any) -> CharacterIdentityProfile:
+    def _decode(self, character_id: str, version: int, payload: Any, reference_bank: Any | None = None) -> CharacterIdentityProfile:
         state = payload if isinstance(payload, dict) else json.loads(payload)
         raw_body = state.get("body_geometry")
         body = BodyGeometryProfile(**raw_body) if raw_body is not None else None
@@ -74,14 +74,19 @@ class PostgresCharacterIdentityProfileRegistry:
             body_geometry=body,
             attributes=dict(state.get("attributes") or {}),
         )
-        profile.validate(self.reference_bank)
+        profile.validate(reference_bank or self.reference_bank)
         return profile
 
     def for_context(self, context: PrincipalContext) -> "TenantBoundIdentityProfileRegistry":
         """Bind reads to a verified tenant context for conditioning adapters."""
         if not isinstance(context, PrincipalContext):
             raise TypeError("verified PrincipalContext is required")
-        return TenantBoundIdentityProfileRegistry(self, context)
+        reference_bank = (
+            self.reference_bank.for_context(context)
+            if callable(getattr(self.reference_bank, "for_context", None))
+            else self.reference_bank
+        )
+        return TenantBoundIdentityProfileRegistry(self, context, reference_bank)
 
     def register(
         self, profile: CharacterIdentityProfile, *, context: PrincipalContext
@@ -126,7 +131,12 @@ class PostgresCharacterIdentityProfileRegistry:
                     row = cursor.fetchone()
         if row is None:
             raise LookupError("canonical identity profile version is unavailable")
-        return self._decode(character_id, int(row[0]), row[1])
+        reference_bank = (
+            self.reference_bank.for_context(context)
+            if callable(getattr(self.reference_bank, "for_context", None))
+            else self.reference_bank
+        )
+        return self._decode(character_id, int(row[0]), row[1], reference_bank)
 
     def latest_version(
         self, character_id: str, *, context: PrincipalContext
