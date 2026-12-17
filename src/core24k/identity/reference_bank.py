@@ -33,6 +33,15 @@ class IdentityReferenceBank:
             raise ValueError("reference IDs are immutable; create a new versioned ID")
         self._references[reference.reference_id] = reference
 
+    def get(self, reference_id: str) -> IdentityReference:
+        try:
+            return self._references[reference_id]
+        except KeyError as exc:
+            raise LookupError(f"unknown canonical identity reference: {reference_id}") from exc
+
+    def all(self) -> tuple[IdentityReference, ...]:
+        return tuple(self._references.values())
+
     def for_character(self, character_id: str) -> tuple[IdentityReference, ...]:
         return tuple(ref for ref in self._references.values() if ref.character_id == character_id)
 
