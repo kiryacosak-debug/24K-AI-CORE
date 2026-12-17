@@ -50,6 +50,7 @@ from .profile_evaluators import (
     CanonicalProfileImageEvaluatorFactory,
     CanonicalProfileImageReport,
     CanonicalProfileVideoEvaluator,
+    CanonicalProfileVideoEvaluatorFactory,
 )
 
 __all__ += [
@@ -57,6 +58,7 @@ __all__ += [
     "CanonicalProfileImageEvaluatorFactory",
     "CanonicalProfileImageReport",
     "CanonicalProfileVideoEvaluator",
+    "CanonicalProfileVideoEvaluatorFactory",
 ]
 
 from .postgres_profiles import PostgresCharacterIdentityProfileRegistry
