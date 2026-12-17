@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from hashlib import sha256
-from io import BytesIO
+import os
+import tempfile
 from typing import Any, Mapping, Protocol
 
 from ..contracts import (
@@ -84,17 +85,23 @@ class NativeVideoEngine:
         pixels = np.rint(
             np.clip(np.transpose(values, (0, 2, 3, 1)), 0.0, 1.0) * 255.0
         ).astype(np.uint8)
-        buffer = BytesIO()
+        path = None
         try:
+            with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as handle:
+                path = handle.name
             with imageio.get_writer(
-                buffer, format="FFMPEG", mode="I", fps=fps, codec="libx264",
+                path, format="FFMPEG", mode="I", fps=fps, codec="libx264",
                 pixelformat="yuv420p", macro_block_size=1,
             ) as writer:
                 for frame in pixels:
                     writer.append_data(frame)
+            with open(path, "rb") as handle:
+                return handle.read()
         except Exception as exc:
             raise RuntimeError("MP4 encoding failed; verify the approved ffmpeg runtime") from exc
-        return buffer.getvalue()
+        finally:
+            if path and os.path.exists(path):
+                os.unlink(path)
 
     def generate(self, request: GenerationRequest, *, tenant_id: str | None = None) -> GenerationResult:
         request.validate()
