@@ -74,7 +74,17 @@ class PostgresCharacterIdentityProfileRegistry:
             body_geometry=body,
             attributes=dict(state.get("attributes") or {}),
         )
-        profile.validate(reference_bank or self.reference_bank)
+        bank = reference_bank or self.reference_bank
+        profile.validate(bank)
+        for reference_id in (
+            profile.canonical_face_reference_id,
+            profile.canonical_pose_reference_id,
+        ):
+            if reference_id is None:
+                continue
+            reference = bank.get(reference_id)
+            if not reference.rights_verified or not reference.rights_provenance.strip():
+                raise PermissionError("canonical profile references require explicit rights attestation")
         return profile
 
     def for_context(self, context: PrincipalContext) -> "TenantBoundIdentityProfileRegistry":
@@ -100,6 +110,15 @@ class PostgresCharacterIdentityProfileRegistry:
             else self.reference_bank
         )
         profile.validate(reference_bank)
+        for reference_id in (
+            profile.canonical_face_reference_id,
+            profile.canonical_pose_reference_id,
+        ):
+            if reference_id is None:
+                continue
+            reference = reference_bank.get(reference_id)
+            if not reference.rights_verified or not reference.rights_provenance.strip():
+                raise PermissionError("canonical profile references require explicit rights attestation")
         payload = self._encode(profile)
         with self._connection_factory() as connection:
             with connection.transaction():
