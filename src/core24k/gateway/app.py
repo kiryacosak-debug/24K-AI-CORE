@@ -252,7 +252,7 @@ def create_app(
                 spec = getattr(autoencoder, "spec", None)
                 input_range = getattr(spec, "input_range", "zero_to_one")
                 engine.conditioning_resolver = PrecisionEditConditioning(
-                    asset_loader=PrivateAssetEditLoader(assets),
+                    asset_loader=PrivateAssetEditLoader(assets, input_range=input_range),
                     reference_conditioning=character_image_conditioning,
                     input_range=input_range,
                 )
@@ -268,7 +268,7 @@ def create_app(
                 spec = getattr(autoencoder, "spec", None)
                 input_range = getattr(spec, "input_range", "zero_to_one")
                 engine.conditioning_resolver = PrecisionEditConditioning(
-                    asset_loader=PrivateAssetEditLoader(assets),
+                    asset_loader=PrivateAssetEditLoader(assets, input_range=input_range),
                     input_range=input_range,
                 )
     if jobs is None:
