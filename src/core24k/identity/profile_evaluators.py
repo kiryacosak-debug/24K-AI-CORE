@@ -251,9 +251,13 @@ class CanonicalProfileVideoEvaluatorFactory:
     """Wrap a configured temporal evaluator with per-character face continuity."""
 
     def __init__(
-        self, *, profile_registry: Any, reference_bank: Any, asset_loader: Any,
-        identity_extractor: IdentityFeatureExtractor, min_similarity: float = 0.72,
+        self, *, base_evaluator: Any, profile_registry: Any, reference_bank: Any,
+        asset_loader: Any, identity_extractor: IdentityFeatureExtractor,
+        min_similarity: float = 0.72,
     ) -> None:
+        if not callable(getattr(base_evaluator, "evaluate", None)):
+            raise TypeError("base temporal evaluator must provide evaluate()")
+        self.base_evaluator = base_evaluator
         self.profile_registry = profile_registry
         self.reference_bank = reference_bank
         self.asset_loader = asset_loader
@@ -262,10 +266,10 @@ class CanonicalProfileVideoEvaluatorFactory:
 
     def for_request(
         self, request: Any, *, tenant_id: str,
-        principal_context: PrincipalContext | None, base_evaluator: Any,
+        principal_context: PrincipalContext | None,
     ) -> Any:
         if not request.character_id:
-            return base_evaluator
+            return self.base_evaluator
         if principal_context is None or principal_context.tenant.tenant_id != tenant_id:
             raise PermissionError("verified principal context is required for video identity evaluation")
         registry = self.profile_registry
@@ -275,7 +279,7 @@ class CanonicalProfileVideoEvaluatorFactory:
         if callable(getattr(bank, "for_context", None)):
             bank = bank.for_context(principal_context)
         return CanonicalProfileVideoEvaluator(
-            base_evaluator=base_evaluator,
+            base_evaluator=self.base_evaluator,
             profile_registry=registry,
             reference_bank=bank,
             asset_loader=self.asset_loader,
