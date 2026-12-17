@@ -227,12 +227,18 @@ def create_app(
             )
         from core24k.conditioning.image_references import CharacterReferenceConditioning
         from core24k.conditioning.video_references import CharacterVideoConditioning
-        image_conditioning = CharacterReferenceConditioning(
+        from core24k.editing.conditioning import PrecisionEditConditioning
+        from core24k.editing.private_asset_loader import PrivateAssetEditLoader
+        character_image_conditioning = CharacterReferenceConditioning(
             reference_bank=identity_reference_bank,
             asset_loader=identity_asset_loader,
             identity_extractor=identity_feature_extractor,
             pose_extractor=pose_feature_extractor,
             profile_registry=identity_profile_registry,
+        )
+        image_conditioning = PrecisionEditConditioning(
+            asset_loader=PrivateAssetEditLoader(assets),
+            reference_conditioning=character_image_conditioning,
         )
         video_conditioning = CharacterVideoConditioning(
             reference_bank=identity_reference_bank,
