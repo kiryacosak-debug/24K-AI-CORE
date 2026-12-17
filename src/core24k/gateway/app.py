@@ -484,6 +484,16 @@ def create_app(
         finally:
             await file.close()
 
+    @app.get("/v1/assets")
+    def list_private_assets(limit: int = 50, context: PrincipalContext = Depends(principal)) -> dict[str, object]:
+        if assets is None:
+            raise HTTPException(status_code=503, detail="private asset storage is not configured")
+        try:
+            records = assets.list_assets(context, limit=limit)
+            return {"items": [{"asset_id": r.asset_id, "profile_id": r.profile_id, "asset_kind": r.asset_kind.value, "media_type": r.media_type, "byte_size": r.byte_size, "sha256": r.content_sha256} for r in records]}
+        except (AssetStorageError, PermissionError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="asset list is unavailable") from exc
+
     @app.get("/v1/assets/{asset_id}")
     def read_reference_asset(
         asset_id: str,
