@@ -47,12 +47,14 @@ __all__ += ["CharacterIdentityProfile", "CharacterIdentityProfileRegistry"]
 
 from .profile_evaluators import (
     CanonicalProfileImageEvaluator,
+    CanonicalProfileImageEvaluatorFactory,
     CanonicalProfileImageReport,
     CanonicalProfileVideoEvaluator,
 )
 
 __all__ += [
     "CanonicalProfileImageEvaluator",
+    "CanonicalProfileImageEvaluatorFactory",
     "CanonicalProfileImageReport",
     "CanonicalProfileVideoEvaluator",
 ]
