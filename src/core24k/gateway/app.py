@@ -92,6 +92,8 @@ class IdentityReferenceCreateBody(BaseModel):
     role: str = Field(pattern="^(face|pose)$")
     view_angle: str = Field(default="unknown", pattern="^(front|left_profile|right_profile|left_three_quarter|right_three_quarter|unknown)$")
     quality_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    rights_verified: bool = False
+    rights_provenance: str = Field(default="", max_length=1000)
 
 
 class CharacterIdentityProfileCreateBody(BaseModel):
@@ -462,6 +464,11 @@ def create_app(
         expected_kind = (
             AssetKind.FACE_REFERENCE if body.role == "face" else AssetKind.POSE_REFERENCE
         )
+        if not body.rights_verified or not body.rights_provenance.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="explicit rights confirmation and provenance are required",
+            )
         try:
             record, _content = assets.read_private_asset(
                 body.asset_id, context, expected_kind=expected_kind,
@@ -475,6 +482,8 @@ def create_app(
                 view_angle=ViewAngle(body.view_angle),
                 quality_score=body.quality_score,
                 canonical_version=1,
+                rights_verified=body.rights_verified,
+                rights_provenance=body.rights_provenance.strip(),
             )
             identity_reference_bank.add(reference, context=context)
             return {
