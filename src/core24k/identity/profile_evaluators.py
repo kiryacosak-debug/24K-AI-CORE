@@ -11,6 +11,7 @@ from io import BytesIO
 from typing import Any, Protocol, Sequence
 
 from .evaluator import IdentityReport, evaluate_identity
+from core24k.auth.session import PrincipalContext
 from .profile import CharacterIdentityProfileRegistry
 from .reference_bank import IdentityReferenceBank
 
@@ -20,7 +21,7 @@ class IdentityFeatureExtractor(Protocol):
 
 
 class TenantIdentityAssetLoader(Protocol):
-    def load(self, reference_id: str, *, tenant_id: str) -> Any: ...
+    def load(self, reference_id: str, *, tenant_id: str, principal_context: PrincipalContext | None = None) -> Any: ...
 
 
 @dataclass(frozen=True)
@@ -44,8 +45,9 @@ class CanonicalProfileImageEvaluator:
         reference_bank: IdentityReferenceBank,
         asset_loader: TenantIdentityAssetLoader,
         identity_extractor: IdentityFeatureExtractor,
-        geometry_evaluator_factory: Any,
+        geometry_evaluator_factory: Any | None,
         tenant_id: str,
+        principal_context: PrincipalContext | None = None,
         character_id: str,
         profile_version: int | None = None,
         min_similarity: float = 0.72,
@@ -57,8 +59,8 @@ class CanonicalProfileImageEvaluator:
         if not 0.0 <= min_similarity <= 1.0 or not 0.0 <= min_face_quality <= 1.0:
             raise ValueError("identity thresholds must be in [0, 1]")
         self.profile = profile_registry.get(character_id, profile_version)
-        if self.profile.body_geometry is None:
-            raise ValueError("canonical profile has no body geometry")
+        if self.profile.body_geometry is not None and geometry_evaluator_factory is None:
+            raise RuntimeError("canonical body geometry exists but no landmark evaluator is configured")
         self.reference_bank = reference_bank
         self.asset_loader = asset_loader
         self.identity_extractor = identity_extractor
@@ -70,12 +72,15 @@ class CanonicalProfileImageEvaluator:
         face = reference_bank.get(self.profile.canonical_face_reference_id)
         if face.character_id != character_id:
             raise PermissionError("canonical face reference character mismatch")
-        asset = asset_loader.load(self.profile.canonical_face_reference_id, tenant_id=tenant_id)
+        asset = asset_loader.load(self.profile.canonical_face_reference_id, tenant_id=tenant_id, principal_context=principal_context)
         asset.validate()
         if asset.reference_id != self.profile.canonical_face_reference_id:
             raise PermissionError("identity loader returned a different reference")
         self.reference_embedding = self._embedding(identity_extractor.extract_identity_features(asset.content))
-        self.geometry_evaluator = geometry_evaluator_factory(self.profile.body_geometry)
+        self.geometry_evaluator = (
+            geometry_evaluator_factory(self.profile.body_geometry)
+            if self.profile.body_geometry is not None else None
+        )
 
     @staticmethod
     def _embedding(value: Any) -> tuple[float, ...]:
@@ -112,14 +117,14 @@ class CanonicalProfileImageEvaluator:
             face_quality=quality,
             min_face_quality=self.min_face_quality,
         )
-        geometry = self.geometry_evaluator.evaluate(image)
-        accepted = identity.accepted and geometry.accepted
+        geometry = self.geometry_evaluator.evaluate(image) if self.geometry_evaluator is not None else None
+        accepted = identity.accepted and (geometry.accepted if geometry is not None else True)
         reasons = [reason for reason in (identity.reason, getattr(geometry, "reason", None)) if reason]
         return CanonicalProfileImageReport(
             accepted=accepted,
-            score=min(identity.similarity, float(geometry.score)),
-            max_relative_delta=float(geometry.max_relative_delta),
-            ratio_deltas=dict(geometry.ratio_deltas),
+            score=min(identity.similarity, float(geometry.score)) if geometry is not None else identity.similarity,
+            max_relative_delta=float(geometry.max_relative_delta) if geometry is not None else 0.0,
+            ratio_deltas=dict(geometry.ratio_deltas) if geometry is not None else {},
             reason="; ".join(reasons) or None,
             identity=identity,
             geometry=geometry,
@@ -188,3 +193,53 @@ class CanonicalProfileVideoEvaluator:
                 identity_score=min(by_index[index].identity_score, score),
             ))
         return result
+
+
+
+class CanonicalProfileImageEvaluatorFactory:
+    """Create a tenant-bound canonical image quality evaluator per request."""
+
+    def __init__(
+        self, *, profile_registry: Any, reference_bank: Any, asset_loader: Any,
+        identity_extractor: IdentityFeatureExtractor,
+        geometry_evaluator_factory: Any | None = None,
+        min_similarity: float = 0.72, min_face_quality: float = 0.0,
+        face_quality_extractor: Any | None = None,
+    ) -> None:
+        self.profile_registry = profile_registry
+        self.reference_bank = reference_bank
+        self.asset_loader = asset_loader
+        self.identity_extractor = identity_extractor
+        self.geometry_evaluator_factory = geometry_evaluator_factory
+        self.min_similarity = min_similarity
+        self.min_face_quality = min_face_quality
+        self.face_quality_extractor = face_quality_extractor
+
+    def for_request(
+        self, request: Any, *, tenant_id: str,
+        principal_context: PrincipalContext | None,
+    ) -> CanonicalProfileImageEvaluator | None:
+        if not request.character_id:
+            return None
+        if principal_context is None or principal_context.tenant.tenant_id != tenant_id:
+            raise PermissionError("verified principal context is required for canonical quality evaluation")
+        registry = self.profile_registry
+        bank = self.reference_bank
+        if callable(getattr(registry, "for_context", None)):
+            registry = registry.for_context(principal_context)
+        if callable(getattr(bank, "for_context", None)):
+            bank = bank.for_context(principal_context)
+        return CanonicalProfileImageEvaluator(
+            profile_registry=registry,
+            reference_bank=bank,
+            asset_loader=self.asset_loader,
+            identity_extractor=self.identity_extractor,
+            geometry_evaluator_factory=self.geometry_evaluator_factory,
+            tenant_id=tenant_id,
+            character_id=request.character_id,
+            profile_version=request.identity_profile_version,
+            min_similarity=self.min_similarity,
+            min_face_quality=self.min_face_quality,
+            face_quality_extractor=self.face_quality_extractor,
+            principal_context=principal_context,
+        )
