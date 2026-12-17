@@ -207,6 +207,14 @@ class SQLitePrivateStorage:
             raise AssetStorageError("asset is private or unavailable")
         return self._metadata(row)
 
+    def _list_asset_metadata(self, context: PrincipalContext, *, limit: int) -> tuple[AssetMetadata, ...]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT asset_id,tenant_id,owner_subject,profile_id,object_key,asset_kind,content_sha256,media_type,byte_size FROM core_private_assets WHERE tenant_id=? AND owner_subject=? ORDER BY rowid DESC LIMIT ?",
+                (context.tenant.tenant_id, context.principal.user_id, limit),
+            ).fetchall()
+        return tuple(self._metadata(row) for row in rows)
+
     def _delete_asset_metadata(self, asset_id: str, context: PrincipalContext) -> AssetMetadata:
         metadata = self._get_asset_metadata(asset_id, context)
         with self._connect() as db:
@@ -266,3 +274,6 @@ class SQLiteAssetMetadataRepository:
 
     def delete(self, asset_id: str, context: PrincipalContext) -> AssetMetadata:
         return self.storage._delete_asset_metadata(asset_id, context)
+
+    def list_for(self, context: PrincipalContext, *, limit: int) -> tuple[AssetMetadata, ...]:
+        return self.storage._list_asset_metadata(context, limit=limit)
