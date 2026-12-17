@@ -6,7 +6,10 @@ from .image_references import (
 )
 
 __all__ = [
+    "CharacterVideoConditioning", "VideoConditioning", "VideoConditioningResolver",
     "CharacterReferenceConditioning",
     "ReferenceAsset",
     "TenantReferenceLoader",
 ]
+
+from .video_references import CharacterVideoConditioning, VideoConditioning, VideoConditioningResolver
