@@ -173,8 +173,13 @@ class NativeVideoEngine:
             raise RuntimeError("native video model returned an invalid frame batch")
         quality = None
         temporal_metadata = {"status": "not_configured"}
-        if self.temporal_evaluator is not None:
-            signals = self.temporal_evaluator.evaluate(output[0])
+        temporal_evaluator = self.temporal_evaluator
+        if temporal_evaluator is not None and callable(getattr(temporal_evaluator, "for_request", None)):
+            temporal_evaluator = temporal_evaluator.for_request(
+                request, tenant_id=tenant_id, principal_context=principal_context,
+            )
+        if temporal_evaluator is not None:
+            signals = temporal_evaluator.evaluate(output[0])
             if not isinstance(signals, list) or not all(
                 isinstance(signal, FrameSignal) for signal in signals
             ):
