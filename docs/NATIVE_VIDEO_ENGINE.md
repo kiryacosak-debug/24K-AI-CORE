@@ -19,3 +19,24 @@ video conditioning, character identity/pose conditioning across frames, temporal
 quality gating, and a production-trained checkpoint remain separate work.
 The current native model initializes from scratch; code presence is not trained
 video capability. No tests were run during this construction step.
+
+## Character continuity and temporal acceptance
+
+The video Flow-DiT now has distinct learned projections for a canonical face
+embedding (512 dimensions) and per-frame pose keypoints (x, y, confidence).
+The native generator accepts both inputs independently and the training loss
+passes them into the same conditioning path. Architecture revision is now 2;
+revision-1 checkpoints are not assumed compatible.
+
+`CharacterVideoConditioning` loads a tenant-authorized canonical face and
+pose anchor. A single pose reference is explicitly marked
+`repeated_anchor` and repeated across the timeline; it is not misrepresented
+as motion capture. Frame-varying pose sequences can be supplied by a future
+sequence-capable resolver.
+
+An optional `VideoTemporalEvaluator` can measure each decoded frame and
+return identity, anatomy, clothing, landmark-jitter, and motion-smoothness
+signals. When configured, the engine requires exactly one measurement per
+frame and rejects clips that fail the temporal policy before MP4 storage.
+Without a configured evaluator, the output metadata says
+`temporal_quality.status = not_configured`; it is not presented as verified.
