@@ -38,9 +38,8 @@ class VideoConditioningResolver(Protocol):
 class CharacterVideoConditioning:
     """Resolve canonical face identity and a pose anchor as distinct inputs.
 
-    A single pose reference is an anchor and is repeated over the requested
-    timeline. It is not represented as a captured motion sequence; a future
-    sequence adapter can supply frame-varying keypoints through this contract.
+    A single pose reference is repeated as a static anchor. A separate
+    sequence loader supplies frame-varying motion keypoints when available.
     """
 
     def __init__(
