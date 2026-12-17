@@ -97,6 +97,14 @@ class PostgresAssetMetadataRepository:
                         raise AssetStorageError("asset is private or unavailable")
                     return metadata
 
+    def list_for(self, context: PrincipalContext, *, limit: int) -> tuple[AssetMetadata, ...]:
+        with self._connection_factory() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    self._install_tenant(cursor, context)
+                    cursor.execute("SELECT asset_id,tenant_id,owner_subject,profile_id,object_key,asset_kind,content_sha256,media_type,byte_size FROM core_profile_assets WHERE tenant_id=%s AND owner_subject=%s ORDER BY created_at DESC, asset_id DESC LIMIT %s", (context.tenant.tenant_id, context.principal.user_id, limit))
+                    return tuple(self._to_metadata(row) for row in cursor.fetchall())
+
     def delete(self, asset_id: str, context: PrincipalContext) -> AssetMetadata:
         with self._connection_factory() as connection:
             with connection.transaction():
