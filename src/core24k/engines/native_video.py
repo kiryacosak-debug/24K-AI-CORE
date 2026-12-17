@@ -274,6 +274,7 @@ class NativeVideoEngine:
                 "seed": request.seed,
                 "identity_reference_supplied": bool(request.face_reference_id),
                 "pose_reference_supplied": bool(request.pose_reference_id),
+                "pose_sequence_reference_supplied": bool(request.pose_sequence_reference_id),
                 "pose_conditioning_mode": (
                     conditioning.pose_mode if conditioning is not None else "none"
                 ),
