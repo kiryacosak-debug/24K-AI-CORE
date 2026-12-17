@@ -962,3 +962,12 @@ class CognitiveCycle:
             supporting_evidence_ids=supporting_evidence_ids,
             contradicting_evidence_ids=contradicting_evidence_ids,
         )
+
+    def assess_metacognitive_state(self, **signals: Any):
+        """Audit confidence and evidence limits before a result is relied upon."""
+        from core24k.cognition.metacognition import MetacognitiveController
+        controller = getattr(self, "metacognitive_controller", None)
+        if controller is None:
+            controller = MetacognitiveController()
+            self.metacognitive_controller = controller
+        return controller.assess(**signals)
