@@ -238,10 +238,6 @@ def create_app(
             pose_extractor=pose_feature_extractor,
             profile_registry=identity_profile_registry,
         )
-        image_conditioning = PrecisionEditConditioning(
-            asset_loader=PrivateAssetEditLoader(assets),
-            reference_conditioning=character_image_conditioning,
-        )
         video_conditioning = CharacterVideoConditioning(
             reference_bank=identity_reference_bank,
             asset_loader=identity_asset_loader,
@@ -252,19 +248,29 @@ def create_app(
         )
         for engine in image_model_registry.all() if image_model_registry is not None else ():
             if hasattr(engine, "conditioning_resolver") and engine.conditioning_resolver is None:
-                engine.conditioning_resolver = image_conditioning
+                autoencoder = getattr(getattr(engine, "pipeline", None), "autoencoder", None)
+                spec = getattr(autoencoder, "spec", None)
+                input_range = getattr(spec, "input_range", "zero_to_one")
+                engine.conditioning_resolver = PrecisionEditConditioning(
+                    asset_loader=PrivateAssetEditLoader(assets),
+                    reference_conditioning=character_image_conditioning,
+                    input_range=input_range,
+                )
         for engine in video_model_registry.all() if video_model_registry is not None else ():
             if hasattr(engine, "conditioning_resolver") and engine.conditioning_resolver is None:
                 engine.conditioning_resolver = video_conditioning
     elif assets is not None and image_model_registry is not None:
         from core24k.editing.conditioning import PrecisionEditConditioning
         from core24k.editing.private_asset_loader import PrivateAssetEditLoader
-        edit_conditioning = PrecisionEditConditioning(
-            asset_loader=PrivateAssetEditLoader(assets),
-        )
         for engine in image_model_registry.all():
             if hasattr(engine, "conditioning_resolver") and engine.conditioning_resolver is None:
-                engine.conditioning_resolver = edit_conditioning
+                autoencoder = getattr(getattr(engine, "pipeline", None), "autoencoder", None)
+                spec = getattr(autoencoder, "spec", None)
+                input_range = getattr(spec, "input_range", "zero_to_one")
+                engine.conditioning_resolver = PrecisionEditConditioning(
+                    asset_loader=PrivateAssetEditLoader(assets),
+                    input_range=input_range,
+                )
     if jobs is None:
         repository = job_repository or SQLiteGenerationJobRepository(database_path)
         jobs = GenerationJobService(repository, profiles=profiles)
