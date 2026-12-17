@@ -40,3 +40,10 @@ signals. When configured, the engine requires exactly one measurement per
 frame and rejects clips that fail the temporal policy before MP4 storage.
 Without a configured evaluator, the output metadata says
 `temporal_quality.status = not_configured`; it is not presented as verified.
+
+A separate `pose_sequence_reference_id` accepts a tenant-authorized,
+frame-aligned keypoint trajectory through `TenantPoseSequenceLoader`. The
+sequence must contain exactly the requested number of frames and finite
+`[x, y, confidence]` values. It is mutually exclusive with a single pose
+anchor. This enables time-varying motion conditioning without pretending a
+single still pose is captured motion.
