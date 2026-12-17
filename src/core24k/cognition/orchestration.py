@@ -35,11 +35,12 @@ class CognitiveOrchestrator:
     """Coordinate all currently supported user-facing cognitive pathways.
 
     Each task delegates to the canonical NativeCognitiveSystem method, so
-    tenant authorization, memory scoping, metacognitive gating, and specialist
-    subsystem contracts remain enforced at their source.
+    tenant authorization, memory scoping, metacognitive gating, candidate
+    isolation, promotion policy, and specialist subsystem contracts remain
+    enforced at their source. Learning is routed here but never auto-activated.
     """
 
-    TASKS = frozenset({"thought", "conversation", "reasoning", "generation"})
+    TASKS = frozenset({"thought", "conversation", "reasoning", "generation", "learning"})
 
     def __init__(self, system: Any) -> None:
         if system is None:
@@ -51,6 +52,12 @@ class CognitiveOrchestrator:
             raise ValueError(f"task must be one of: {', '.join(sorted(self.TASKS))}")
         if context is None:
             raise ValueError("authenticated context is required")
+
+        if task == "learning":
+            # Candidate training remains isolated and promotion-gated inside the
+            # system. Activation is opt-in and defaults to False there.
+            result = self.system.train_and_release(context=context, **options)
+            return CognitiveOrchestrationResult(task=task, result=result)
 
         if task == "thought":
             result = self.system.think(context=context, **options)
