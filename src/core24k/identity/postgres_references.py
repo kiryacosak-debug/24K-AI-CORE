@@ -45,6 +45,8 @@ class PostgresIdentityReferenceBank:
             view_angle=ViewAngle(str(row[3])),
             quality_score=float(row[4]) if row[4] is not None else None,
             canonical_version=int(row[5]),
+            rights_verified=bool(row[6]),
+            rights_provenance=str(row[7]),
         )
 
     def for_context(self, context: PrincipalContext) -> "TenantBoundIdentityReferenceBank":
@@ -61,6 +63,8 @@ class PostgresIdentityReferenceBank:
             raise ValueError("quality_score must be in [0, 1]")
         if reference.canonical_version < 1:
             raise ValueError("canonical_version must be positive")
+        if reference.rights_verified and not reference.rights_provenance.strip():
+            raise ValueError("verified references require rights provenance")
         with self._connection_factory() as connection:
             with connection.transaction():
                 with connection.cursor() as cursor:
@@ -68,11 +72,13 @@ class PostgresIdentityReferenceBank:
                     cursor.execute("""
                         INSERT INTO core_identity_references
                             (tenant_id, reference_id, character_id, asset_uri,
-                             view_angle, quality_score, canonical_version)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                             view_angle, quality_score, canonical_version,
+                             rights_verified, rights_provenance)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """, (tenant, reference.reference_id, reference.character_id,
                           reference.asset_uri, reference.view_angle.value,
-                          reference.quality_score, reference.canonical_version))
+                          reference.quality_score, reference.canonical_version,
+                          reference.rights_verified, reference.rights_provenance))
 
     def get(
         self, reference_id: str, *, context: PrincipalContext
@@ -86,7 +92,7 @@ class PostgresIdentityReferenceBank:
                     self._install_tenant(cursor, context)
                     cursor.execute("""
                         SELECT reference_id, character_id, asset_uri, view_angle,
-                               quality_score, canonical_version
+                               quality_score, canonical_version, rights_verified, rights_provenance
                         FROM core_identity_references
                         WHERE tenant_id = %s AND reference_id = %s
                     """, (context.tenant.tenant_id, reference_id))
