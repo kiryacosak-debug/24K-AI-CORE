@@ -931,6 +931,43 @@ def create_app(
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail="video generation runtime unavailable") from exc
 
+    @app.get("/v1/models")
+    def list_available_models(
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """List only explicitly registered image/video models and their public capabilities."""
+        del context  # Authentication is required; model metadata contains no tenant data.
+        items: list[dict[str, object]] = []
+        for modality, registry in (
+            ("image", image_model_registry),
+            ("video", video_model_registry),
+        ):
+            if registry is None:
+                continue
+            list_models = getattr(registry, "list_models", None)
+            if not callable(list_models):
+                continue
+            for record in list_models():
+                info = getattr(record, "engine", None)
+                info = getattr(info, "info", None)
+                manifest = getattr(record, "manifest", None)
+                resources = getattr(manifest, "resources", None)
+                if info is None or manifest is None:
+                    continue
+                items.append({
+                    "model_id": str(getattr(manifest, "model_id", info.model_id)),
+                    "version": str(getattr(manifest, "version", info.version)),
+                    "modality": modality,
+                    "tasks": [task.value for task in getattr(manifest, "tasks", ())],
+                    "enabled": bool(getattr(record, "enabled", False)),
+                    "requires_gpu": bool(getattr(resources, "requires_gpu", False)),
+                    "supported_devices": list(getattr(resources, "supported_devices", ())),
+                    "minimum_vram_mb": int(getattr(resources, "minimum_vram_mb", 0)),
+                    "minimum_ram_mb": int(getattr(resources, "minimum_ram_mb", 0)),
+                })
+        items.sort(key=lambda item: (str(item["modality"]), str(item["model_id"])))
+        return {"items": items, "count": len(items)}
+
     @app.get("/health")
     def health() -> dict[str, object]:
         worker_configured = native_worker is not None
