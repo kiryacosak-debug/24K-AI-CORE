@@ -83,6 +83,8 @@ class NativeImageGenerationBody(BaseModel):
     pose_reference_id: str | None = Field(default=None, max_length=128)
     character_id: str | None = Field(default=None, min_length=1, max_length=128)
     identity_profile_version: int | None = Field(default=None, ge=1)
+    source_rights_verified: bool = False
+    source_rights_provenance: str = Field(default="", max_length=1000)
 
 
 class IdentityReferenceCreateBody(BaseModel):
@@ -700,6 +702,10 @@ def create_app(
                 not body.source_image_reference_id or not body.edit_mask_reference_id
             ):
                 raise ValueError("image_edit requires source_image_reference_id and edit_mask_reference_id")
+            if task is TaskType.IMAGE_EDIT and (
+                not body.source_rights_verified or not body.source_rights_provenance.strip()
+            ):
+                raise PermissionError("image_edit requires explicit source rights confirmation and provenance")
             if task is TaskType.TEXT_TO_IMAGE and (
                 body.source_image_reference_id or body.edit_mask_reference_id
             ):
@@ -719,7 +725,11 @@ def create_app(
                 seed=body.seed,
                 width=body.width,
                 height=body.height,
-                parameters={"steps": body.steps},
+                parameters={
+                    "steps": body.steps,
+                    "source_rights_verified": body.source_rights_verified,
+                    "source_rights_provenance": body.source_rights_provenance,
+                },
             )
             result = image_runtime_manager.run(
                 engine, request, tenant_id=context.tenant.tenant_id,
