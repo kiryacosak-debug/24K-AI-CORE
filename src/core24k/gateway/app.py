@@ -167,6 +167,10 @@ def create_app(
     video_runtime_manager: RuntimeManager | None = None,
     identity_reference_bank: object | None = None,
     identity_profile_registry: object | None = None,
+    identity_connection_factory: Callable[[], object] | None = None,
+    identity_feature_extractor: object | None = None,
+    pose_feature_extractor: object | None = None,
+    pose_sequence_loader: object | None = None,
 ) -> FastAPI:
     """Create an app with dependencies supplied by the deployment, never from clients."""
     if not expected_issuer.strip() or not expected_audience.strip():
@@ -187,6 +191,63 @@ def create_app(
         profiles, assets = build_sqlite_private_asset_service(database_path)
     if assets is not None and profiles is None:
         raise ValueError("profile repository is required when private asset uploads are enabled")
+    if identity_connection_factory is not None:
+        if assets is None:
+            raise ValueError("private asset storage is required for durable canonical identity")
+        from core24k.identity.postgres_references import PostgresIdentityReferenceBank
+        from core24k.identity.postgres_profiles import PostgresCharacterIdentityProfileRegistry
+        from core24k.identity.private_asset_loader import PrivateAssetIdentityReferenceLoader
+        identity_reference_bank = identity_reference_bank or PostgresIdentityReferenceBank(identity_connection_factory)
+        identity_profile_registry = identity_profile_registry or PostgresCharacterIdentityProfileRegistry(
+            identity_connection_factory, identity_reference_bank,
+        )
+        identity_asset_loader = PrivateAssetIdentityReferenceLoader(
+            assets=assets, reference_bank=identity_reference_bank,
+        )
+    else:
+        identity_asset_loader = None
+    identity_components = (
+        identity_reference_bank, identity_profile_registry,
+        identity_feature_extractor, pose_feature_extractor,
+    )
+    if any(item is not None for item in identity_components) and not all(
+        item is not None for item in identity_components
+    ):
+        raise ValueError(
+            "canonical generation wiring requires reference bank, profile registry, "
+            "identity extractor and pose extractor together"
+        )
+    if all(item is not None for item in identity_components):
+        if identity_asset_loader is None:
+            if assets is None:
+                raise ValueError("private asset storage is required for canonical identity conditioning")
+            from core24k.identity.private_asset_loader import PrivateAssetIdentityReferenceLoader
+            identity_asset_loader = PrivateAssetIdentityReferenceLoader(
+                assets=assets, reference_bank=identity_reference_bank,
+            )
+        from core24k.conditioning.image_references import CharacterReferenceConditioning
+        from core24k.conditioning.video_references import CharacterVideoConditioning
+        image_conditioning = CharacterReferenceConditioning(
+            reference_bank=identity_reference_bank,
+            asset_loader=identity_asset_loader,
+            identity_extractor=identity_feature_extractor,
+            pose_extractor=pose_feature_extractor,
+            profile_registry=identity_profile_registry,
+        )
+        video_conditioning = CharacterVideoConditioning(
+            reference_bank=identity_reference_bank,
+            asset_loader=identity_asset_loader,
+            identity_extractor=identity_feature_extractor,
+            pose_extractor=pose_feature_extractor,
+            pose_sequence_loader=pose_sequence_loader,
+            profile_registry=identity_profile_registry,
+        )
+        for engine in image_model_registry.all() if image_model_registry is not None else ():
+            if hasattr(engine, "conditioning_resolver") and engine.conditioning_resolver is None:
+                engine.conditioning_resolver = image_conditioning
+        for engine in video_model_registry.all() if video_model_registry is not None else ():
+            if hasattr(engine, "conditioning_resolver") and engine.conditioning_resolver is None:
+                engine.conditioning_resolver = video_conditioning
     if jobs is None:
         repository = job_repository or SQLiteGenerationJobRepository(database_path)
         jobs = GenerationJobService(repository, profiles=profiles)
