@@ -61,6 +61,15 @@ class CognitiveMemorySearchBody(BaseModel):
     limit: int = Field(default=8, ge=1, le=32)
     
 
+class CognitiveToolCallBody(BaseModel):
+    """Client proposal for one server-allowlisted tool invocation."""
+    model_config = ConfigDict(extra="forbid")
+    invocation_id: str = Field(min_length=1, max_length=128)
+    tool_name: str = Field(min_length=1, max_length=128)
+    arguments: dict[str, object] = Field(default_factory=dict)
+    approval_token: str | None = Field(default=None, max_length=2048)
+
+
 def _public_job(job: object) -> dict[str, object]:
     # Explicit allow-list: never serialize lease tokens, worker IDs or raw internals.
     return {
@@ -389,6 +398,47 @@ def create_app(
         except RuntimeError as exc:
             raise HTTPException(
                 status_code=503, detail="unified memory retrieval is not ready",
+            ) from exc
+
+    @app.post("/v1/cognition/tools/execute")
+    def execute_cognitive_tool(
+        body: CognitiveToolCallBody,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Run one explicitly registered tool after scope and approval checks."""
+        if cognitive_system is None:
+            raise HTTPException(
+                status_code=503, detail="native cognitive runtime is not configured",
+            )
+        try:
+            from core24k.tools import ToolInvocation
+
+            routed = cognitive_system.orchestrator.execute(
+                "tool",
+                context=context,
+                invocation=ToolInvocation(
+                    invocation_id=body.invocation_id,
+                    tool_name=body.tool_name,
+                    arguments=body.arguments,
+                ),
+                approval_token=body.approval_token,
+            )
+            execution = routed.result
+            return {
+                "invocation_id": execution.invocation_id,
+                "tool_name": execution.tool_name,
+                "tool_version": execution.tool_version,
+                "result": execution.result,
+            }
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="tool is not registered") from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="tool execution denied") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=503, detail="safe tool execution is not configured",
             ) from exc
 
     @app.get("/health")
