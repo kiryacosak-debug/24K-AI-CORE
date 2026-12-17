@@ -7,6 +7,7 @@ from typing import Any, Protocol
 from ..contracts import GenerationRequest
 from ..engines.native_image import ImageConditioning
 from ..identity.reference_bank import IdentityReferenceBank
+from ..identity.profile import CharacterIdentityProfileRegistry
 from ..inference.vision_adapters import (
     AuraFaceIdentityFeatureExtractor,
     WholeBodyPoseFeatureExtractor,
@@ -50,6 +51,7 @@ class CharacterReferenceConditioning:
         pose_extractor: WholeBodyPoseFeatureExtractor,
         identity_branch: str = "identity",
         pose_branch: str = "pose",
+        profile_registry: CharacterIdentityProfileRegistry | None = None,
     ) -> None:
         if not identity_branch.strip() or not pose_branch.strip():
             raise ValueError("visual branch names are required")
@@ -61,30 +63,42 @@ class CharacterReferenceConditioning:
         self.pose_extractor = pose_extractor
         self.identity_branch = identity_branch
         self.pose_branch = pose_branch
+        self.profile_registry = profile_registry
 
     def resolve(self, request: GenerationRequest, *, tenant_id: str) -> ImageConditioning:
         if not tenant_id.strip():
             raise PermissionError("tenant scope is required")
         visual_inputs: dict[str, Any] = {}
-        if request.face_reference_id:
+        profile = None
+        if request.character_id:
+            if self.profile_registry is None:
+                raise RuntimeError("character identity was requested but no profile registry is configured")
+            profile = self.profile_registry.get(request.character_id, request.identity_profile_version)
+        face_reference_id = request.face_reference_id or (profile.canonical_face_reference_id if profile else None)
+        pose_reference_id = request.pose_reference_id or (profile.canonical_pose_reference_id if profile else None)
+        if profile and request.face_reference_id and request.face_reference_id != profile.canonical_face_reference_id:
+            raise PermissionError("face reference conflicts with the selected canonical identity profile")
+        if profile and request.pose_reference_id and request.pose_reference_id != profile.canonical_pose_reference_id:
+            raise PermissionError("pose reference conflicts with the selected canonical identity profile")
+        if face_reference_id:
             try:
-                self.reference_bank.get(request.face_reference_id)
+                self.reference_bank.get(face_reference_id)
             except LookupError as exc:
                 raise PermissionError(
                     "face reference is not an approved canonical reference"
                 ) from exc
-            asset = self.asset_loader.load(request.face_reference_id, tenant_id=tenant_id)
+            asset = self.asset_loader.load(face_reference_id, tenant_id=tenant_id)
             asset.validate()
-            if asset.reference_id != request.face_reference_id:
+            if asset.reference_id != face_reference_id:
                 raise PermissionError("reference loader returned a different face asset")
             embedding = self.identity_extractor.extract_identity_features(asset.content)
             if tuple(embedding.shape) != (1, 512):
                 raise ValueError("identity extractor must return a [1,512] embedding")
             visual_inputs[self.identity_branch] = embedding.unsqueeze(1)
-        if request.pose_reference_id:
-            asset = self.asset_loader.load(request.pose_reference_id, tenant_id=tenant_id)
+        if pose_reference_id:
+            asset = self.asset_loader.load(pose_reference_id, tenant_id=tenant_id)
             asset.validate()
-            if asset.reference_id != request.pose_reference_id:
+            if asset.reference_id != pose_reference_id:
                 raise PermissionError("reference loader returned a different pose asset")
             keypoints = self.pose_extractor.extract_pose_keypoints(asset.content)
             if len(keypoints.shape) != 3 or keypoints.shape[0] != 1 or keypoints.shape[2] != 3:
