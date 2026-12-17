@@ -187,7 +187,7 @@ class NativeCognitiveWorkspace(nn.Module):
 class NativeCognitiveCore(nn.Module):
     """Causal sequence model with language, value, action, visual and memory paths."""
     architecture_id = "24k-native-cognitive-transformer"
-    architecture_revision = "14"
+    architecture_revision = "15"
 
     def __init__(
         self, *, vocab_size: int, width: int = 256, depth: int = 6,

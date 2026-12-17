@@ -255,6 +255,7 @@ class NativeCognitiveAgent:
         visual_inputs: Mapping[str, Tensor] | None = None,
         images: Tensor | None = None,
         video_clips: Tensor | None = None,
+        audio_waveforms: Tensor | None = None,
         semantic_node_features: Tensor | None = None,
         semantic_edge_index: Tensor | None = None,
         semantic_relation_ids: Tensor | None = None,
@@ -284,13 +285,14 @@ class NativeCognitiveAgent:
         }
         image_batch = None if images is None else images.to(device)
         video_batch = None if video_clips is None else video_clips.to(device)
+        audio_batch = None if audio_waveforms is None else audio_waveforms.to(device)
         graph_nodes = None if semantic_node_features is None else semantic_node_features.to(device)
         graph_edges = None if semantic_edge_index is None else semantic_edge_index.to(device)
         graph_relations = None if semantic_relation_ids is None else semantic_relation_ids.to(device)
         graph_node_mask = None if semantic_node_mask is None else semantic_node_mask.to(device)
         graph_edge_mask = None if semantic_edge_mask is None else semantic_edge_mask.to(device)
         visual_tokens = _visual_prefix_length(
-            model, visual, image_batch, video_batch, graph_nodes,
+            model, visual, image_batch, video_batch, audio_batch, graph_nodes,
         )
         memory_reserve = memory_limit if self.cycle.associative_memory is not None else 0
         text_budget = (
@@ -309,7 +311,7 @@ class NativeCognitiveAgent:
             memory = self.cycle.memory_model_inputs_for_context(
                 model=model, context=context, input_ids=input_ids,
                 attention_mask=mask, visual_inputs=visual,
-                images=image_batch, video_clips=video_batch, limit=memory_limit,
+                images=image_batch, video_clips=video_batch, audio_waveforms=audio_batch, limit=memory_limit,
             )
             if memory is not None:
                 memory = {name: value.to(device) for name, value in memory.items()}
