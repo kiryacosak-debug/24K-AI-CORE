@@ -20,7 +20,7 @@ The previous completeness map described the 04558cd revision. Main advanced to 6
 
 ## Major missing system capabilities
 
-1. Typed multimodal message envelope and media preprocessing for image/video/audio/files.
+1. Typed multimodal message envelope and file/document ingestion remain incomplete. Image, PCM-WAV audio and video-byte preprocessing now have bounded entry points into native CORE memory; broader container/codec coverage, timestamped segments, audio-video synchronization and unified asset references remain open.
 2. Production conversational serving: trained language checkpoint, tokenizer compatibility, streaming, context manager, structured tool calls.
 3. Hybrid retrieval, reranking, document processing, source verification and freshness.
 4. Safe tool execution sandbox, permission enforcement and prompt-injection isolation.
@@ -45,3 +45,14 @@ Training must not start for a model family until its interfaces, compatible comp
 - No production use of unreviewed weights or datasets.
 - No claims of completion from class existence or synthetic outputs.
 - No training on data without documented rights.
+
+
+## Multimodal media-ingestion increment
+
+The `build/multimodal-media-ingestion` branch adds:
+- bounded image sanitization and conversion to the native RGB tensor contract, connected through `NativeCognitiveSystem.ingest_image_experience`;
+- bounded PCM-WAV decoding, mono downmix and 16 kHz resampling, connected through `ingest_audio_experience`;
+- bounded video-byte decoding and evenly spaced RGB frame sampling, connected through `ingest_video_experience`;
+- explicit rights/provenance checks at each public ingestion entry point, with all modalities routed through the existing tenant-scoped `ingest_experience` memory path.
+
+These are preprocessing and routing integrations, not proof of trained semantic perception. The audio path is not ASR, and the video path currently samples visual frames without extracting or synchronizing the audio track. No tests were run for this increment, per the current build instruction.
