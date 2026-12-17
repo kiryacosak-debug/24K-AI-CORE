@@ -10,7 +10,9 @@ class RuntimeManager:
         self.policy = policy
         self.resources = resources
 
-    def run(\n        self, engine: Engine, request: GenerationRequest, *, tenant_id: str | None = None,\n    ) -> GenerationResult:
+    def run(
+        self, engine: Engine, request: GenerationRequest, *, tenant_id: str | None = None,
+    ) -> GenerationResult:
         request.validate()
         decision = self.policy.evaluate_model(engine.info)
         if not decision.allowed:
