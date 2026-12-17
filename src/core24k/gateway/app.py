@@ -24,6 +24,7 @@ from core24k.profiles.access import ProfileRecord, ProfileVisibility
 from core24k.profiles.store import ProfileRepository
 from core24k.storage.private_assets import AssetKind, AssetStorageError, PrivateAssetService
 from core24k.storage.factory import build_sqlite_private_asset_service
+from core24k.storage.private_artifact_store import PrivateAssetArtifactStore
 from core24k.scheduling.worker_protocol import NonceStore
 from core24k.scheduling.worker_transport import (
     WorkerSecretResolver, WorkerTransportScheduler, create_worker_router,
@@ -202,6 +203,14 @@ def create_app(
         profiles, assets = build_sqlite_private_asset_service(database_path)
     if assets is not None and profiles is None:
         raise ValueError("profile repository is required when private asset uploads are enabled")
+    if assets is not None:
+        private_artifact_store = PrivateAssetArtifactStore(assets)
+        for engine in image_model_registry.all() if image_model_registry is not None else ():
+            if hasattr(engine, "artifact_store"):
+                engine.artifact_store = private_artifact_store
+        for engine in video_model_registry.all() if video_model_registry is not None else ():
+            if hasattr(engine, "artifact_store"):
+                engine.artifact_store = private_artifact_store
     if identity_connection_factory is not None:
         if assets is None:
             raise ValueError("private asset storage is required for durable canonical identity")
@@ -808,6 +817,8 @@ def create_app(
             )
         try:
             engine = image_model_registry.get(body.model_id)
+            if not body.profile_id:
+                raise ValueError("native generation requires a private profile_id for artifact storage")
             task = TaskType(body.task)
             if task is TaskType.IMAGE_EDIT and (
                 not body.source_image_reference_id or not body.edit_mask_reference_id
@@ -892,6 +903,8 @@ def create_app(
             )
         try:
             engine = video_model_registry.get(body.model_id)
+            if not body.profile_id:
+                raise ValueError("native generation requires a private profile_id for artifact storage")
             request = GenerationRequest(
                 task=TaskType.TEXT_TO_VIDEO,
                 prompt=body.prompt,
