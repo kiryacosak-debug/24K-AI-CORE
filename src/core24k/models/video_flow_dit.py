@@ -143,6 +143,8 @@ class VideoFlowDiT(nn.Module):
             nn.Linear(width, width * 4), nn.SiLU(), nn.Linear(width * 4, width)
         )
         self.text_projection = nn.Linear(context_dim, width)
+        self.identity_projection = nn.Linear(512, width)
+        self.pose_projection = nn.Linear(3, width)
         self.blocks = nn.ModuleList(
             VideoFlowBlock(width, heads, mlp_ratio) for _ in range(depth)
         )
@@ -158,6 +160,8 @@ class VideoFlowDiT(nn.Module):
         self, noisy_latents: Tensor, time: Tensor, *,
         text_context: Optional[Tensor] = None,
         text_mask: Optional[Tensor] = None,
+        identity_features: Optional[Tensor] = None,
+        pose_keypoints: Optional[Tensor] = None,
     ) -> Tensor:
         if noisy_latents.ndim != 5:
             raise ValueError("video latents must have shape [B,C,T,H,W]")
@@ -184,6 +188,28 @@ class VideoFlowDiT(nn.Module):
             text_context = self.text_projection(text_context)
         elif text_mask is not None:
             raise ValueError("text_mask cannot be supplied without text_context")
+
+        visual_contexts = []
+        if identity_features is not None:
+            if identity_features.ndim != 3 or identity_features.shape[0] != batch or identity_features.shape[-1] != 512:
+                raise ValueError("identity_features must have shape [B,N,512]")
+            if not torch.isfinite(identity_features).all():
+                raise ValueError("identity_features must be finite")
+            visual_contexts.append(self.identity_projection(identity_features))
+        if pose_keypoints is not None:
+            if pose_keypoints.ndim != 4 or pose_keypoints.shape[0] != batch or pose_keypoints.shape[1] != frames or pose_keypoints.shape[-1] != 3:
+                raise ValueError("pose_keypoints must have shape [B,T,K,3]")
+            if not torch.isfinite(pose_keypoints).all():
+                raise ValueError("pose_keypoints must be finite")
+            visual_contexts.append(self.pose_projection(pose_keypoints.reshape(batch, -1, 3)))
+        if visual_contexts:
+            visual = torch.cat(visual_contexts, dim=1)
+            text_context = visual if text_context is None else torch.cat((text_context, visual), dim=1)
+            if text_mask is not None:
+                visual_mask = torch.ones(
+                    (batch, visual.shape[1]), device=text_mask.device, dtype=text_mask.dtype,
+                )
+                text_mask = torch.cat((text_mask, visual_mask), dim=1)
 
         patches = self.patch_embed(noisy_latents)
         _, _, grid_t, grid_h, grid_w = patches.shape
@@ -221,6 +247,8 @@ def sample_video_flow(
     steps: int, device: torch.device, generator: torch.Generator,
     text_context: Optional[Tensor] = None,
     text_mask: Optional[Tensor] = None,
+    identity_features: Optional[Tensor] = None,
+    pose_keypoints: Optional[Tensor] = None,
     on_step: Optional[Callable[[int, int], None]] = None,
 ) -> Tensor:
     """Deterministic Euler integration from Gaussian latent video noise."""
@@ -244,7 +272,8 @@ def sample_video_flow(
     for index in range(steps):
         time = torch.full((batch,), index * dt, device=device, dtype=torch.float32)
         velocity = model(
-            latents, time, text_context=text_context, text_mask=text_mask
+            latents, time, text_context=text_context, text_mask=text_mask,
+            identity_features=identity_features, pose_keypoints=pose_keypoints,
         )
         latents = latents + velocity * dt
         if on_step is not None:
