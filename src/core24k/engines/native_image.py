@@ -30,7 +30,7 @@ class ImageConditioning:
 
 
 class ImageConditioningResolver(Protocol):
-    def resolve(self, request: GenerationRequest, *, tenant_id: str) -> ImageConditioning: ...
+    def resolve(self, request: GenerationRequest, *, tenant_id: str, principal_context: Any | None = None) -> ImageConditioning: ...
 
 
 class NativeFlowImageEngine:
@@ -130,7 +130,7 @@ class NativeFlowImageEngine:
             conditioning = self.conditioning_resolver.resolve(request, tenant_id=tenant_id, principal_context=principal_context)
             if not isinstance(conditioning, ImageConditioning):
                 raise TypeError("conditioning resolver must return ImageConditioning")
-        elif request.reference_ids or request.face_reference_id or request.pose_reference_id:
+        elif request.reference_ids or request.face_reference_id or request.pose_reference_id or request.character_id:
             raise RuntimeError("reference conditioning was requested but no resolver is configured")
         if request.task is TaskType.IMAGE_EDIT and (
             conditioning.source_images is None or conditioning.edit_mask is None
