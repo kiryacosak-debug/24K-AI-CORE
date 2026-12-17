@@ -63,8 +63,11 @@ class NativeFlowImageEngine:
         self._info = info
         self.artifact_store = artifact_store
         self.conditioning_resolver = conditioning_resolver
-        if body_geometry_evaluator is not None and not callable(getattr(body_geometry_evaluator, "evaluate", None)):
-            raise TypeError("body_geometry_evaluator must provide evaluate()")
+        if body_geometry_evaluator is not None and not any(
+            callable(getattr(body_geometry_evaluator, name, None))
+            for name in ("evaluate", "for_request")
+        ):
+            raise TypeError("body_geometry_evaluator must provide evaluate() or for_request()")
         self.body_geometry_evaluator = body_geometry_evaluator
         self.max_pixels = max_pixels
         self.max_steps = max_steps
@@ -151,8 +154,13 @@ class NativeFlowImageEngine:
         if getattr(result.images, "shape", None) is None or result.images.shape[0] != 1:
             raise RuntimeError("native image pipeline returned an invalid batch")
         geometry_quality = None
-        if self.body_geometry_evaluator is not None:
-            geometry_report = self.body_geometry_evaluator.evaluate(result.images[0])
+        geometry_evaluator = self.body_geometry_evaluator
+        if geometry_evaluator is not None and callable(getattr(geometry_evaluator, "for_request", None)):
+            geometry_evaluator = geometry_evaluator.for_request(
+                request, tenant_id=tenant_id, principal_context=principal_context,
+            )
+        if geometry_evaluator is not None:
+            geometry_report = geometry_evaluator.evaluate(result.images[0])
             from ..contracts import QualityDimension, QualityReport
             if not all(hasattr(geometry_report, name) for name in (
                 "accepted", "score", "max_relative_delta", "ratio_deltas", "identity",
