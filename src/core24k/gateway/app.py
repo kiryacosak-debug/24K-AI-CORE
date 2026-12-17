@@ -603,6 +603,23 @@ def create_app(
                 "status": result.status,
                 "artifacts": list(result.artifacts),
                 "metadata": dict(result.metadata),
+                "quality": (
+                    {
+                        "accepted": result.quality.accepted,
+                        "dimensions": [
+                            {
+                                "name": item.name,
+                                "score": item.score,
+                                "passed": item.passed,
+                                "weight": item.weight,
+                                "details": item.details,
+                            }
+                            for item in result.quality.dimensions
+                        ],
+                        "hard_failures": list(result.quality.hard_failures),
+                    }
+                    if result.quality is not None else None
+                ),
             }
         except LookupError as exc:
             raise HTTPException(status_code=404, detail="video model is not registered") from exc
