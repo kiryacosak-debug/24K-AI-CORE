@@ -60,3 +60,13 @@ __all__ += [
 from .postgres_profiles import PostgresCharacterIdentityProfileRegistry
 
 __all__ += ["PostgresCharacterIdentityProfileRegistry"]
+
+from .postgres_references import (
+    PostgresIdentityReferenceBank,
+    TenantBoundIdentityReferenceBank,
+)
+
+__all__ += [
+    "PostgresIdentityReferenceBank",
+    "TenantBoundIdentityReferenceBank",
+]
