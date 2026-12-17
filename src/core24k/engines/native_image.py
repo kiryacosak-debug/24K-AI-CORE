@@ -110,7 +110,7 @@ class NativeFlowImageEngine:
         Image.fromarray(pixels.astype(np.uint8), mode="RGB").save(buffer, format="PNG", optimize=True)
         return buffer.getvalue()
 
-    def generate(self, request: GenerationRequest, *, tenant_id: str | None = None) -> GenerationResult:
+    def generate(self, request: GenerationRequest, *, tenant_id: str | None = None, principal_context: Any | None = None) -> GenerationResult:
         request.validate()
         if not self.supports(request.task):
             raise ValueError(f"image engine does not support task: {request.task.value}")
@@ -127,7 +127,7 @@ class NativeFlowImageEngine:
             raise ValueError(f"steps must be an integer in [1, {self.max_steps}]")
         conditioning = ImageConditioning()
         if self.conditioning_resolver is not None:
-            conditioning = self.conditioning_resolver.resolve(request, tenant_id=tenant_id)
+            conditioning = self.conditioning_resolver.resolve(request, tenant_id=tenant_id, principal_context=principal_context)
             if not isinstance(conditioning, ImageConditioning):
                 raise TypeError("conditioning resolver must return ImageConditioning")
         elif request.reference_ids or request.face_reference_id or request.pose_reference_id:
