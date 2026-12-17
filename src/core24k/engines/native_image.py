@@ -112,6 +112,10 @@ class NativeFlowImageEngine:
             raise ValueError(f"image engine does not support task: {request.task.value}")
         if not tenant_id or not tenant_id.strip():
             raise PermissionError("authenticated tenant scope is required for image artifacts")
+        if request.negative_prompt.strip():
+            raise ValueError(
+                "negative prompts are not supported by this native text-encoder contract"
+            )
         if request.width * request.height > self.max_pixels:
             raise ValueError("requested image exceeds configured pixel limit")
         steps = request.parameters.get("steps", 30)
