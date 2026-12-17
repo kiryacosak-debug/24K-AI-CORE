@@ -31,6 +31,7 @@ class CognitiveAgentResult:
     plan_recorded:bool
     decision_confidence:float
     decision_deferred:bool
+    metacognitive_assessment:Any|None=None
 def _visual_prefix_length(
     model: NativeCognitiveCore,
     visual_inputs: Mapping[str, Tensor] | None,
@@ -173,8 +174,31 @@ class NativeCognitiveAgent:
             bool(out.decision_defer[0].item())
             if out.decision_defer is not None else False
         )
-        # A low-confidence neural policy cannot authorize an action plan.
-        # The symbolic planner receives no operators until confidence recovers.
+        # Reconcile the neural confidence signal with explicit, sourced beliefs.
+        # The metacognitive gate can only restrict autonomy, never authorize
+        # unsupported actions or mutate the underlying belief ledger.
+        evidence_records = tuple(
+            evidence
+            for proposition in known_propositions
+            for evidence in self.cycle.beliefs.evidence_for(proposition)
+        )
+        source_count = len({item.source.casefold() for item in evidence_records if item.supports})
+        contested_count = sum(
+            1 for proposition in known_propositions
+            if self.cycle.beliefs.assess(proposition).status.value == "contested"
+        )
+        metacognitive_assessment = self.cycle.assess_metacognitive_state(
+            confidence=decision_confidence,
+            evidence_count=sum(1 for item in evidence_records if item.supports),
+            independent_source_count=source_count,
+            unresolved_conflicts=contested_count,
+            output_finite=bool(torch.isfinite(probs).all()) and bool(torch.isfinite(out.value).all()),
+        )
+        decision_deferred = decision_deferred or (
+            metacognitive_assessment.disposition.value != "proceed"
+        )
+        # A low-confidence or weakly grounded policy cannot authorize a plan.
+        # The symbolic planner receives no operators until evidence recovers.
         permitted_actions = () if decision_deferred else actions
         if decision_deferred or not permitted_actions:
             plan=self.cycle.plan(
@@ -214,7 +238,7 @@ class NativeCognitiveAgent:
             )
         att=None if out.memory_attention is None else tuple(float(x) for x in out.memory_attention[0].cpu().tolist())
         selected_action = None if decision_deferred or not plan.plan.actions else plan.plan.actions[0]
-        return CognitiveAgentResult(snap.version.version,plan_id,plan,selected_action,scores,float(out.value[0].item()),att,recorded,decision_confidence,decision_deferred)
+        return CognitiveAgentResult(snap.version.version,plan_id,plan,selected_action,scores,float(out.value[0].item()),att,recorded,decision_confidence,decision_deferred,metacognitive_assessment)
 
     def generate(
         self,
