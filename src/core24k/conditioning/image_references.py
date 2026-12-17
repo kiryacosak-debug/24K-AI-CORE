@@ -78,7 +78,7 @@ class CharacterReferenceConditioning:
         pose_reference_id = request.pose_reference_id or (profile.canonical_pose_reference_id if profile else None)
         if profile and request.face_reference_id and request.face_reference_id != profile.canonical_face_reference_id:
             raise PermissionError("face reference conflicts with the selected canonical identity profile")
-        if profile and request.pose_reference_id and request.pose_reference_id != profile.canonical_pose_reference_id:
+        if profile and profile.canonical_pose_reference_id and request.pose_reference_id and request.pose_reference_id != profile.canonical_pose_reference_id:
             raise PermissionError("pose reference conflicts with the selected canonical identity profile")
         if face_reference_id:
             try:
