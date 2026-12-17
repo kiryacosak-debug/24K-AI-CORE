@@ -12,6 +12,9 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from core24k.contracts import GenerationRequest, TaskType
+from core24k.registry import ModelRegistry
+from core24k.runtime import RuntimeManager
 from core24k.auth.session import (
     AuthenticationError, IdentityVerifier, PrincipalContext, authenticate_bearer_token,
 )
@@ -43,6 +46,20 @@ class SubmitBody(BaseModel):
     profile_id: str | None = Field(default=None, max_length=128)
     parameters: dict[str, object] = Field(default_factory=dict)
     max_attempts: int = Field(default=3, ge=1, le=10)
+
+
+class NativeImageGenerationBody(BaseModel):
+    """Bounded text-to-image request with independent identity and pose refs."""
+    model_config = ConfigDict(extra="forbid")
+    model_id: str = Field(min_length=1, max_length=128)
+    prompt: str = Field(min_length=1, max_length=12000)
+    negative_prompt: str = Field(default="", max_length=4000)
+    width: int = Field(default=1024, ge=64, le=4096)
+    height: int = Field(default=1024, ge=64, le=4096)
+    seed: int | None = Field(default=None, ge=0, le=2**63 - 1)
+    steps: int = Field(default=30, ge=1, le=100)
+    face_reference_id: str | None = Field(default=None, max_length=128)
+    pose_reference_id: str | None = Field(default=None, max_length=128)
 
 
 class CognitiveTurnBody(BaseModel):
@@ -104,6 +121,8 @@ def create_app(
     worker_nonce_store: NonceStore | None = None,
     resource_outbox_worker: object | None = None,
     cognitive_system: object | None = None,
+    image_model_registry: ModelRegistry | None = None,
+    image_runtime_manager: RuntimeManager | None = None,
 ) -> FastAPI:
     """Create an app with dependencies supplied by the deployment, never from clients."""
     if not expected_issuer.strip() or not expected_audience.strip():
@@ -112,6 +131,8 @@ def create_app(
                          worker_nonce_store is not None)
     if any(worker_configured) and not all(worker_configured):
         raise ValueError("remote worker scheduler, secret resolver and nonce store must be configured together")
+    if (image_model_registry is None) != (image_runtime_manager is None):
+        raise ValueError("image generation registry and runtime must be configured together")
     if jobs is not None and job_repository is not None:
         raise ValueError('supply either jobs or job_repository, not both')
     if profiles is None and assets is None:
@@ -186,6 +207,7 @@ def create_app(
     app.state.resource_outbox_enabled = resource_outbox_worker is not None
     app.state.remote_worker_enabled = resource_scheduler is not None
     app.state.cognitive_enabled = cognitive_system is not None
+    app.state.native_image_generation_enabled = image_model_registry is not None
     if resource_scheduler is not None and worker_secret_resolver is not None and worker_nonce_store is not None:
         app.include_router(create_worker_router(
             resource_scheduler, worker_secret_resolver, worker_nonce_store, clock=clock,
@@ -440,6 +462,48 @@ def create_app(
             raise HTTPException(
                 status_code=503, detail="safe tool execution is not configured",
             ) from exc
+
+    @app.post("/v1/generation/image")
+    def generate_native_image(
+        body: NativeImageGenerationBody,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Run an explicitly selected, license- and resource-governed image engine."""
+        if image_model_registry is None or image_runtime_manager is None:
+            raise HTTPException(
+                status_code=503, detail="native image generation is not configured",
+            )
+        try:
+            engine = image_model_registry.get(body.model_id)
+            request = GenerationRequest(
+                task=TaskType.TEXT_TO_IMAGE,
+                prompt=body.prompt,
+                negative_prompt=body.negative_prompt,
+                face_reference_id=body.face_reference_id,
+                pose_reference_id=body.pose_reference_id,
+                seed=body.seed,
+                width=body.width,
+                height=body.height,
+                parameters={"steps": body.steps},
+            )
+            result = image_runtime_manager.run(
+                engine, request, tenant_id=context.tenant.tenant_id,
+            )
+            return {
+                "request_id": result.request_id,
+                "model_id": result.model_id,
+                "status": result.status,
+                "artifacts": list(result.artifacts),
+                "metadata": dict(result.metadata),
+            }
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="image model is not registered") from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="image generation is not authorized") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail="image generation runtime unavailable") from exc
 
     @app.get("/health")
     def health() -> dict[str, object]:
