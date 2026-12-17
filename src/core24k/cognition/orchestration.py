@@ -40,7 +40,7 @@ class CognitiveOrchestrator:
     enforced at their source. Learning is routed here but never auto-activated.
     """
 
-    TASKS = frozenset({"cycle", "thought", "conversation", "reasoning", "generation", "learning"})
+    TASKS = frozenset({"cycle", "thought", "conversation", "reasoning", "generation", "learning", "tool"})
 
     def __init__(self, system: Any) -> None:
         if system is None:
@@ -52,6 +52,10 @@ class CognitiveOrchestrator:
             raise ValueError(f"task must be one of: {', '.join(sorted(self.TASKS))}")
         if context is None:
             raise ValueError("authenticated context is required")
+
+        if task == "tool":
+            result = self.system.execute_tool(context=context, **options)
+            return CognitiveOrchestrationResult(task=task, result=result)
 
         if task == "learning":
             # Candidate training remains isolated and promotion-gated inside the
