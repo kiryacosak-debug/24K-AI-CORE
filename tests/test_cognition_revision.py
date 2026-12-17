@@ -136,7 +136,7 @@ def test_proposal_requires_verified_outcome_reference_and_unique_ids():
         learning, proposal_id="revision-1", prediction_id="prediction-1",
         error_kind=ReasoningErrorKind.EXECUTION, diagnosis="Execution failed.",
         revised_conclusion="Retry only after resource availability is confirmed.",
-        supporting_evidence_ids=("outcome-1",), created_at=NOW,
+        supporting_evidence_ids=("outcome-1", "source-A", "source-B"), created_at=NOW,
     )
     with pytest.raises(ValueError, match="duplicate proposal_id"):
         revisions.propose(
@@ -145,11 +145,13 @@ def test_proposal_requires_verified_outcome_reference_and_unique_ids():
             revised_conclusion="Another candidate.", supporting_evidence_ids=("outcome-1",),
             created_at=NOW,
         )
+    evaluation = ready_evaluation(proposal, learning, "evaluation-3")
+    revisions.decide(
+        proposal.proposal_id, decision_id="decision-1", accept=True,
+        rationale="Accepted after independent evidence review.",
+        decided_at=NOW, evaluation=evaluation,
+    )
     with pytest.raises(ValueError, match="one final decision"):
-        revisions.decide(
-            proposal.proposal_id, decision_id="decision-1", accept=True,
-            rationale="Accepted.", decided_at=NOW,
-        )
         revisions.decide(
             proposal.proposal_id, decision_id="decision-2", accept=False,
             rationale="Conflicting decision.", decided_at=NOW,
