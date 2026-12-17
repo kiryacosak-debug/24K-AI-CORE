@@ -17,7 +17,7 @@ class NativeVideoGenerator(nn.Module):
     """
 
     architecture_id = "24k-native-video-generator"
-    architecture_revision = "1"
+    architecture_revision = "2"
 
     def __init__(
         self, *, vocab_size: int, latent_channels: int = 16,
@@ -94,6 +94,14 @@ class NativeVideoGenerator(nn.Module):
         if attention_mask is not None:
             attention_mask = attention_mask.to(device=parameter.device, dtype=torch.bool)
         text = self.encode_prompts(input_ids, attention_mask)
+        if identity_features is not None:
+            identity_features = identity_features.to(
+                device=parameter.device, dtype=parameter.dtype,
+            )
+        if pose_keypoints is not None:
+            pose_keypoints = pose_keypoints.to(
+                device=parameter.device, dtype=parameter.dtype,
+            )
         latent_height, latent_width = height // factor, width // factor
         if (frames % self.video_flow.temporal_patch_size or
                 latent_height % self.video_flow.patch_size or
