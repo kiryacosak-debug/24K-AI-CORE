@@ -151,6 +151,7 @@ class Engine(Protocol):
     def supports(self, task: TaskType) -> bool: ...
     def generate(
         self, request: GenerationRequest, *, tenant_id: str | None = None,
+        principal_context: Any | None = None,
     ) -> GenerationResult: ...
 
 
