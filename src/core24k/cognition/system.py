@@ -482,6 +482,54 @@ class NativeCognitiveSystem:
             protected=protected,
         )
 
+    def ingest_audio_experience(
+        self,
+        *,
+        context: PrincipalContext,
+        entry_id: str,
+        audio_bytes: bytes,
+        description: str,
+        source: str,
+        license_id: str,
+        rights_verified: bool,
+        salience: float = 0.8,
+        confidence: float = 1.0,
+        protected: bool = False,
+    ) -> Any:
+        """Decode bounded PCM audio and route it into native CORE memory.
+
+        Audio is normalized to mono float32 at 16 kHz. This creates an acoustic
+        representation only; it does not transcribe speech or identify speakers.
+        """
+        self._authorize(context)
+        if rights_verified is not True:
+            raise PermissionError("audio ingestion requires verified usage rights")
+        if not isinstance(description, str) or not description.strip():
+            raise ValueError("audio description must be non-empty")
+
+        from core24k.data.audio_preprocessing import AudioPreprocessor
+
+        normalized = AudioPreprocessor().normalize(audio_bytes)
+        active = self.runtime.resolve_active(self.model_id)
+        model = active.model
+        if not hasattr(model, "audio_encoder"):
+            raise RuntimeError("active CORE model has no native audio encoder")
+        device = next(model.parameters()).device
+        waveform = torch.from_numpy(normalized.waveform.copy()).unsqueeze(0)
+        waveform = waveform.to(device=device, dtype=torch.float32)
+        return self.ingest_experience(
+            context=context,
+            entry_id=entry_id,
+            content=description.strip(),
+            source=source,
+            license_id=license_id,
+            rights_verified=True,
+            salience=salience,
+            confidence=confidence,
+            audio_waveforms=waveform,
+            protected=protected,
+        )
+
     def _semantic_context_ref(self, context: PrincipalContext) -> str:
         return f"{context.tenant.tenant_id}:{self.model_id}"
 
