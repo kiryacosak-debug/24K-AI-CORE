@@ -73,3 +73,22 @@ free-text conclusion.
 decision stores the evaluation ID and risk in its JSON audit record. Rejection
 remains available without an evaluation. No evaluation or decision changes
 planner behavior, policy, memory, or model weights.
+
+
+## Counterfactual replay engine
+
+`CounterfactualEngine` replays a baseline action sequence and one or more
+alternative sequences from the same explicit `WorldState`, using the declared
+`ActionOperator` preconditions and effects. It reports applicability, missing
+preconditions, achieved/missed goals, state differences, action costs, and
+utility deltas under caller-supplied fact values.
+
+All paths are hypothetical and deterministic. A path with an unmet precondition
+is reported as inapplicable; it is never silently repaired. Utility is only the
+sum of explicitly supplied fact values minus declared action costs. Missing
+fact values contribute zero and are not learned estimates.
+
+The engine does not claim that a symbolic replay predicts the physical world,
+does not execute actions, and does not infer probabilities. Its comparison is
+valid only within the declared state/action model. Real-world outcome evidence
+and calibrated uncertainty remain separate inputs to later decision governance.
