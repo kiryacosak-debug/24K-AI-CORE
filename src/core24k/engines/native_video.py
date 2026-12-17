@@ -136,7 +136,7 @@ class NativeVideoEngine:
             raise ValueError(f"steps must be an integer in [1, {self.max_steps}]")
         if request.negative_prompt.strip():
             raise ValueError("negative prompts are not supported by this native text-encoder contract")
-        if (request.face_reference_id or request.pose_reference_id or request.pose_sequence_reference_id) and self.conditioning_resolver is None:
+        if (request.face_reference_id or request.pose_reference_id or request.pose_sequence_reference_id or request.character_id) and self.conditioning_resolver is None:
             raise RuntimeError("video identity/pose references require a conditioning resolver")
         conditioning = (
             self.conditioning_resolver.resolve(request, tenant_id=tenant_id, frames=frames, principal_context=principal_context)
