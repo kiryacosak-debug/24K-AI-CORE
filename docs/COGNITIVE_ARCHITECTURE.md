@@ -29,6 +29,13 @@ These flags describe configured code paths, not trained competence or quality.
 
 - Native audio perception is a trainable acoustic token encoder, not a pretrained
   speech recognizer, speaker identifier, speech synthesizer, or sound classifier.
+- The authenticated audio-turn route accepts bounded uncompressed PCM WAV uploads,
+  stores them as private profile assets after an explicit account-holder rights
+  attestation, converts them to mono 16 kHz, and passes acoustic tokens through the
+  existing conversation and memory cycle. It does not produce a transcript.
+- Audio ingestion currently accepts WAV only; MP3, AAC, OGG, FLAC, and browser-recorded
+  codecs are not decoded by this boundary. Rights provenance is an account-holder
+  assertion and is not independently verified.
 - Image and video encoders require suitable training data and learned weights;
   their presence does not imply broad visual understanding.
 - Durable memory depends on configured stores, tenant context, and migrations.
