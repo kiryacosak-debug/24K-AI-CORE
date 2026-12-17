@@ -64,6 +64,7 @@ class CharacterVideoConditioning:
 
     def resolve(
         self, request: GenerationRequest, *, tenant_id: str, frames: int,
+        principal_context: PrincipalContext | None = None,
     ) -> VideoConditioning:
         if not tenant_id.strip():
             raise PermissionError("tenant scope is required")
