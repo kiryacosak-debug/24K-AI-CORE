@@ -51,6 +51,8 @@ class PostgresExperienceConsolidationStore:
     def _encode(value: ExperienceConsolidation) -> tuple[str, str]:
         if not isinstance(value, ExperienceConsolidation):
             raise TypeError("consolidation must be an ExperienceConsolidation")
+        if any(item.context_ref != value.context_ref for item in value.experiences):
+            raise ValueError("all consolidated experiences must match the snapshot context")
         payload_obj = {
             "schema_version": 1,
             "context_ref": value.context_ref,
@@ -87,6 +89,8 @@ class PostgresExperienceConsolidationStore:
             raise ValueError("unsupported experience consolidation snapshot schema")
         experiences = []
         for item in state.get("experiences", ()):
+            if item.get("context_ref") != state.get("context_ref"):
+                raise ValueError("snapshot contains an experience from another context")
             outcomes = tuple(ConsolidatedOutcome(
                 outcome=outcome["outcome"],
                 episode_count=int(outcome["episode_count"]),
@@ -117,12 +121,12 @@ class PostgresExperienceConsolidationStore:
         self, consolidation: ExperienceConsolidation, *,
         context: PrincipalContext, expected_revision: int | None = None,
     ) -> int:
+        payload, digest = self._encode(consolidation)
         tenant, scope = self._scope(context, consolidation.context_ref)
         if type(expected_revision) is not int and expected_revision is not None:
             raise ValueError("expected_revision must be a non-negative integer")
         if expected_revision is not None and expected_revision < 0:
             raise ValueError("expected_revision must be a non-negative integer")
-        payload, digest = self._encode(consolidation)
         with self._connection_factory() as connection:
             with connection.transaction():
                 with connection.cursor() as cursor:
@@ -173,6 +177,9 @@ class PostgresExperienceConsolidationStore:
         consolidation = self._decode(row[1])
         if consolidation.context_ref != scope:
             raise ValueError("stored consolidation context does not match requested scope")
+        _, actual_digest = self._encode(consolidation)
+        if actual_digest != str(row[2]).strip():
+            raise ValueError("stored experience consolidation digest mismatch")
         return PersistedExperienceConsolidation(
             revision=int(row[0]), consolidation=consolidation,
             digest=str(row[2]), created_at=row[3],
@@ -197,10 +204,16 @@ class PostgresExperienceConsolidationStore:
                         (tenant, scope, limit),
                     )
                     rows = cursor.fetchall()
-        return tuple(
-            PersistedExperienceConsolidation(
-                revision=int(row[0]), consolidation=self._decode(row[1]),
+        history = []
+        for row in reversed(rows):
+            consolidation = self._decode(row[1])
+            if consolidation.context_ref != scope:
+                raise ValueError("stored consolidation context does not match requested scope")
+            _, actual_digest = self._encode(consolidation)
+            if actual_digest != str(row[2]).strip():
+                raise ValueError("stored experience consolidation digest mismatch")
+            history.append(PersistedExperienceConsolidation(
+                revision=int(row[0]), consolidation=consolidation,
                 digest=str(row[2]), created_at=row[3],
-            )
-            for row in reversed(rows)
-        )
+            ))
+        return tuple(history)
