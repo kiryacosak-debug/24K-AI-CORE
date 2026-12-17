@@ -91,6 +91,7 @@ class PersistentAssociativeMemory:
         occurred_at: datetime, attention_mask: Tensor | None = None,
         visual_inputs: Any = None, images: Tensor | None = None,
         video_clips: Tensor | None = None,
+        audio_waveforms: Tensor | None = None,
         protected: bool = False,
     ) -> ConsolidationResult:
         """Encode an accepted experience with native 24K weights and consolidate it."""
@@ -108,7 +109,7 @@ class PersistentAssociativeMemory:
             model.eval()
             keys, values = encoder(
                 input_ids, attention_mask, visual_inputs, images=images,
-                video_clips=video_clips,
+                video_clips=video_clips, audio_waveforms=audio_waveforms,
             )
         finally:
             model.train(was_training)
@@ -126,7 +127,7 @@ class PersistentAssociativeMemory:
         self, model: Any, input_ids: Tensor, *, context: PrincipalContext,
         attention_mask: Tensor | None = None, visual_inputs: Any = None,
         images: Tensor | None = None, video_clips: Tensor | None = None,
-        limit: int = 8,
+        audio_waveforms: Tensor | None = None, limit: int = 8,
     ) -> NeuralMemoryBatch:
         """Encode current text/visual context and retrieve matching durable memories."""
         encoder = getattr(model, "encode_memory_experience", None)
@@ -137,7 +138,7 @@ class PersistentAssociativeMemory:
             model.eval()
             keys, _ = encoder(
                 input_ids, attention_mask, visual_inputs, images=images,
-                video_clips=video_clips,
+                video_clips=video_clips, audio_waveforms=audio_waveforms,
             )
         finally:
             model.train(was_training)
