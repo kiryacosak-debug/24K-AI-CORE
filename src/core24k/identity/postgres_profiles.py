@@ -77,6 +77,12 @@ class PostgresCharacterIdentityProfileRegistry:
         profile.validate(self.reference_bank)
         return profile
 
+    def for_context(self, context: PrincipalContext) -> "TenantBoundIdentityProfileRegistry":
+        """Bind reads to a verified tenant context for conditioning adapters."""
+        if not isinstance(context, PrincipalContext):
+            raise TypeError("verified PrincipalContext is required")
+        return TenantBoundIdentityProfileRegistry(self, context)
+
     def register(
         self, profile: CharacterIdentityProfile, *, context: PrincipalContext
     ) -> None:
