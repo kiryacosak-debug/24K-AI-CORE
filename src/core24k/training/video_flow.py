@@ -25,6 +25,8 @@ def video_flow_matching_loss(
     *,
     text_context: Tensor | None = None,
     text_mask: Tensor | None = None,
+    identity_features: Tensor | None = None,
+    pose_keypoints: Tensor | None = None,
     temporal_weight: float = 0.1,
     generator: torch.Generator | None = None,
 ) -> VideoFlowLoss:
@@ -61,6 +63,7 @@ def video_flow_matching_loss(
     target_velocity = clean_video_latents - noise
     predicted_velocity = model(
         noisy, time, text_context=text_context, text_mask=text_mask,
+        identity_features=identity_features, pose_keypoints=pose_keypoints,
     )
     if predicted_velocity.shape != target_velocity.shape:
         raise RuntimeError("video model output shape differs from target velocity")
@@ -85,6 +88,8 @@ def train_video_flow_step(
     *,
     text_context: Tensor | None = None,
     text_mask: Tensor | None = None,
+    identity_features: Tensor | None = None,
+    pose_keypoints: Tensor | None = None,
     temporal_weight: float = 0.1,
     gradient_clip_norm: float = 1.0,
     generator: torch.Generator | None = None,
@@ -99,6 +104,7 @@ def train_video_flow_step(
     losses = video_flow_matching_loss(
         model, clean_video_latents,
         text_context=text_context, text_mask=text_mask,
+        identity_features=identity_features, pose_keypoints=pose_keypoints,
         temporal_weight=temporal_weight, generator=generator,
     )
     if not torch.isfinite(losses.total):
