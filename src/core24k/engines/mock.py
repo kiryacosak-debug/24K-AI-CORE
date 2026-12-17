@@ -37,6 +37,7 @@ class MockEngine(Engine):
 
     def generate(
         self, request: GenerationRequest, *, tenant_id: str | None = None,
+        principal_context: Any | None = None,
     ) -> GenerationResult:
         request.validate()
         return GenerationResult(
