@@ -20,6 +20,8 @@ def native_video_training_loss(
     model: NativeVideoGenerator, clips: Tensor, input_ids: Tensor, *,
     attention_mask: Tensor | None = None, train_autoencoder: bool = False,
     temporal_weight: float = 0.1,
+    identity_features: Tensor | None = None,
+    pose_keypoints: Tensor | None = None,
     generator: torch.Generator | None = None,
 ) -> NativeVideoTrainingResult:
     """Encode RGB clips, condition on native text, and train temporal flow jointly."""
@@ -38,6 +40,7 @@ def native_video_training_loss(
     losses = video_flow_matching_loss(
         model.video_flow, latents, text_context=text.context_states,
         text_mask=text.attention_mask, temporal_weight=temporal_weight,
+        identity_features=identity_features, pose_keypoints=pose_keypoints,
         generator=generator,
     )
     return NativeVideoTrainingResult(losses, tuple(latents.shape))
@@ -48,6 +51,8 @@ def train_native_video_step(
     clips: Tensor, input_ids: Tensor, *, attention_mask: Tensor | None = None,
     train_autoencoder: bool = False, temporal_weight: float = 0.1,
     gradient_clip_norm: float = 1.0,
+    identity_features: Tensor | None = None,
+    pose_keypoints: Tensor | None = None,
     generator: torch.Generator | None = None,
 ) -> NativeVideoTrainingResult:
     if not isinstance(optimizer, torch.optim.Optimizer):
@@ -59,6 +64,7 @@ def train_native_video_step(
     result = native_video_training_loss(
         model, clips, input_ids, attention_mask=attention_mask,
         train_autoencoder=train_autoencoder, temporal_weight=temporal_weight,
+        identity_features=identity_features, pose_keypoints=pose_keypoints,
         generator=generator,
     )
     if not bool(torch.isfinite(result.flow.total)):
