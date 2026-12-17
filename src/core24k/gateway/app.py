@@ -175,6 +175,11 @@ def create_app(
     identity_feature_extractor: object | None = None,
     pose_feature_extractor: object | None = None,
     pose_sequence_loader: object | None = None,
+    body_landmark_extractor: object | None = None,
+    face_quality_extractor: object | None = None,
+    min_identity_similarity: float = 0.72,
+    min_face_quality: float = 0.0,
+    max_body_ratio_delta: float = 0.18,
 ) -> FastAPI:
     """Create an app with dependencies supplied by the deployment, never from clients."""
     if not expected_issuer.strip() or not expected_audience.strip():
@@ -231,6 +236,8 @@ def create_app(
             )
         from core24k.conditioning.image_references import CharacterReferenceConditioning
         from core24k.conditioning.video_references import CharacterVideoConditioning
+        from core24k.identity.profile_evaluators import CanonicalProfileImageEvaluatorFactory
+        from core24k.identity.image_geometry import BodyGeometryImageEvaluator
         from core24k.editing.conditioning import PrecisionEditConditioning
         from core24k.editing.private_asset_loader import PrivateAssetEditLoader
         character_image_conditioning = CharacterReferenceConditioning(
@@ -239,6 +246,24 @@ def create_app(
             identity_extractor=identity_feature_extractor,
             pose_extractor=pose_feature_extractor,
             profile_registry=identity_profile_registry,
+        )
+        geometry_factory = (
+            lambda profile: BodyGeometryImageEvaluator(
+                landmark_extractor=body_landmark_extractor,
+                profile=profile,
+                max_relative_delta=max_body_ratio_delta,
+            )
+            if body_landmark_extractor is not None else None
+        )
+        image_quality_factory = CanonicalProfileImageEvaluatorFactory(
+            profile_registry=identity_profile_registry,
+            reference_bank=identity_reference_bank,
+            asset_loader=identity_asset_loader,
+            identity_extractor=identity_feature_extractor,
+            geometry_evaluator_factory=geometry_factory,
+            min_similarity=min_identity_similarity,
+            min_face_quality=min_face_quality,
+            face_quality_extractor=face_quality_extractor,
         )
         video_conditioning = CharacterVideoConditioning(
             reference_bank=identity_reference_bank,
@@ -258,6 +283,8 @@ def create_app(
                     reference_conditioning=character_image_conditioning,
                     input_range=input_range,
                 )
+            if hasattr(engine, "body_geometry_evaluator") and engine.body_geometry_evaluator is None:
+                engine.body_geometry_evaluator = image_quality_factory
         for engine in video_model_registry.all() if video_model_registry is not None else ():
             if hasattr(engine, "conditioning_resolver") and engine.conditioning_resolver is None:
                 engine.conditioning_resolver = video_conditioning
