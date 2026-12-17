@@ -45,6 +45,15 @@ class SubmitBody(BaseModel):
     max_attempts: int = Field(default=3, ge=1, le=10)
 
 
+class CognitiveTurnBody(BaseModel):
+    """Bounded user turn routed to the authenticated native cognitive runtime."""
+    model_config = ConfigDict(extra="forbid")
+    message: str = Field(min_length=1, max_length=12000)
+    conversation_id: str = Field(min_length=1, max_length=128)
+    max_new_tokens: int = Field(default=128, ge=1, le=512)
+    memory_limit: int = Field(default=8, ge=1, le=32)
+
+
 def _public_job(job: object) -> dict[str, object]:
     # Explicit allow-list: never serialize lease tokens, worker IDs or raw internals.
     return {
@@ -78,6 +87,7 @@ def create_app(
     worker_secret_resolver: WorkerSecretResolver | None = None,
     worker_nonce_store: NonceStore | None = None,
     resource_outbox_worker: object | None = None,
+    cognitive_system: object | None = None,
 ) -> FastAPI:
     """Create an app with dependencies supplied by the deployment, never from clients."""
     if not expected_issuer.strip() or not expected_audience.strip():
@@ -159,6 +169,7 @@ def create_app(
     app.state.native_worker_enabled = native_worker is not None
     app.state.resource_outbox_enabled = resource_outbox_worker is not None
     app.state.remote_worker_enabled = resource_scheduler is not None
+    app.state.cognitive_enabled = cognitive_system is not None
     if resource_scheduler is not None and worker_secret_resolver is not None and worker_nonce_store is not None:
         app.include_router(create_worker_router(
             resource_scheduler, worker_secret_resolver, worker_nonce_store, clock=clock,
@@ -273,6 +284,63 @@ def create_app(
             )
         except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
             raise HTTPException(status_code=404, detail="asset is private or unavailable") from exc
+
+    @app.post("/v1/cognition/turn")
+    def cognitive_turn(
+        body: CognitiveTurnBody,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Run an authenticated conversation + memory-retrieval cycle in CORE."""
+        if cognitive_system is None:
+            raise HTTPException(
+                status_code=503, detail="native cognitive runtime is not configured",
+            )
+        try:
+            orchestrator = getattr(cognitive_system, "orchestrator", None)
+            execute = getattr(orchestrator, "execute", None)
+            if not callable(execute):
+                raise HTTPException(
+                    status_code=503, detail="native cognitive orchestrator is unavailable",
+                )
+            routed = execute(
+                "cycle",
+                context=context,
+                message=body.message,
+                conversation_id=body.conversation_id,
+                memory_limit=body.memory_limit,
+                max_new_tokens=body.max_new_tokens,
+            )
+            thought = routed.result
+            conversation = thought.conversation
+            response = conversation.response
+            hits = [
+                {
+                    "status": str(getattr(hit, "status", "unknown")),
+                }
+                for hit in thought.memory_hits
+            ]
+            return {
+                "conversation_id": conversation.conversation_id,
+                "response": response.text,
+                "history_turns": conversation.history_turns,
+                "memory": {
+                    "retrieved": len(hits),
+                    "evidence": hits,
+                },
+                "model_version": str(getattr(
+                    getattr(response, "model_version", None), "version", "active",
+                )),
+            }
+        except HTTPException:
+            raise
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="cognitive access denied") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=503, detail="native cognitive runtime is not ready",
+            ) from exc
 
     @app.get("/health")
     def health() -> dict[str, object]:
