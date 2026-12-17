@@ -34,7 +34,9 @@ frame-aligned pose sequences remain separate conditioning inputs.
    using `face_reference` or `pose_reference`.
 2. Register each asset through
    `POST /v1/characters/{character_id}/identity-references`.
-   The caller must explicitly attest rights and provide a rights basis.
+   The caller must explicitly attest rights and provide a rights basis. This is an
+account-holder attestation recorded with provenance, not an external legal
+verification service.
 3. Create the immutable canonical version through
    `POST /v1/characters/{character_id}/identity-profiles`.
 4. Generate with `character_id` and optional
@@ -50,6 +52,8 @@ Upload source and mask as private assets of kind `other`. The mask must be
 pure black/white: black protects, white is editable. Submit source first and
 mask second through the image-edit request. The request must also include
 `source_rights_verified=true` and a non-empty `source_rights_provenance`.
+This is an explicit account-holder attestation; private ownership alone is not
+treated as proof of usage rights.
 The loader checks both assets belong to the same private profile and tenant.
 The pipeline's final protected-pixel composite preserves the source exactly
 outside the editable mask.
