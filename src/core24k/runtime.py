@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .contracts import Engine, GenerationRequest, GenerationResult, ResourceProbe
+from .auth.session import PrincipalContext
 from .policy import LicensePolicy
 
 
@@ -12,8 +13,12 @@ class RuntimeManager:
 
     def run(
         self, engine: Engine, request: GenerationRequest, *, tenant_id: str | None = None,
+        principal_context: PrincipalContext | None = None,
     ) -> GenerationResult:
         request.validate()
+        if principal_context is not None:
+            if tenant_id != principal_context.tenant.tenant_id:
+                raise PermissionError("runtime tenant does not match verified principal context")
         decision = self.policy.evaluate_model(engine.info)
         if not decision.allowed:
             raise PermissionError("engine blocked by governance: " + "; ".join(decision.reasons))
@@ -27,4 +32,4 @@ class RuntimeManager:
             raise RuntimeError("insufficient available RAM for selected engine")
         if self.resources.device_type() not in requirements.supported_devices:
             raise RuntimeError("current device is not supported by selected engine")
-        return engine.generate(request, tenant_id=tenant_id)
+        return engine.generate(request, tenant_id=tenant_id, principal_context=principal_context)
