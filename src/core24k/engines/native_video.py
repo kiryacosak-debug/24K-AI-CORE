@@ -6,7 +6,8 @@ import os
 import tempfile
 from typing import Any, Mapping, Protocol
 
-from ..conditioning.video_references import VideoConditioningResolver\nfrom ..contracts import (
+from ..conditioning.video_references import VideoConditioningResolver
+from ..contracts import (
     EngineCapabilities, GenerationRequest, GenerationResult, ModelInfo, Modality,
     QualityDimension, QualityReport, TaskType,
 )
