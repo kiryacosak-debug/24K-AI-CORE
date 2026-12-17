@@ -71,6 +71,10 @@ class PrecisionEditConditioning:
     def resolve(self, request: GenerationRequest, *, tenant_id: str, principal_context: PrincipalContext | None = None) -> ImageConditioning:
         if not tenant_id.strip():
             raise PermissionError("tenant scope is required")
+        if self.reference_conditioning is None and (
+            request.face_reference_id or request.pose_reference_id or request.character_id
+        ):
+            raise RuntimeError("identity references require a canonical image conditioning resolver")
         base = (
             self.reference_conditioning.resolve(request, tenant_id=tenant_id, principal_context=principal_context)
             if self.reference_conditioning is not None
