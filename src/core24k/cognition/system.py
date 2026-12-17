@@ -530,6 +530,63 @@ class NativeCognitiveSystem:
             protected=protected,
         )
 
+    def ingest_video_experience(
+        self,
+        *,
+        context: PrincipalContext,
+        entry_id: str,
+        video_bytes: bytes,
+        description: str,
+        source: str,
+        license_id: str,
+        rights_verified: bool,
+        salience: float = 0.8,
+        confidence: float = 1.0,
+        protected: bool = False,
+    ) -> Any:
+        """Sample a bounded video clip and route it into native CORE memory.
+
+        The clip is represented as RGB frames at a fixed sampling rate/count.
+        This is visual-temporal perception, not speech transcription or audio
+        extraction; accompanying audio must use ingest_audio_experience.
+        """
+        self._authorize(context)
+        if rights_verified is not True:
+            raise PermissionError("video ingestion requires verified usage rights")
+        if not isinstance(description, str) or not description.strip():
+            raise ValueError("video description must be non-empty")
+
+        from core24k.data.video_preprocessing import VideoPreprocessor
+
+        active = self.runtime.resolve_active(self.model_id)
+        model = active.model
+        if not hasattr(model, "video_encoder"):
+            raise RuntimeError("active CORE model has no native video encoder")
+        encoder = model.video_encoder
+        temporal_patch = int(getattr(encoder, "temporal_patch_size", 2))
+        frame_size = int(getattr(encoder, "patch_size", 16)) * 16
+        frame_count = max(temporal_patch, 16)
+        frame_count = ((frame_count + temporal_patch - 1) // temporal_patch) * temporal_patch
+        normalized = VideoPreprocessor(
+            frame_count=frame_count,
+            frame_size=frame_size,
+        ).normalize(video_bytes)
+        device = next(model.parameters()).device
+        clips = torch.from_numpy(normalized.frames.copy()).unsqueeze(0)
+        clips = clips.to(device=device, dtype=torch.float32)
+        return self.ingest_experience(
+            context=context,
+            entry_id=entry_id,
+            content=description.strip(),
+            source=source,
+            license_id=license_id,
+            rights_verified=True,
+            salience=salience,
+            confidence=confidence,
+            video_clips=clips,
+            protected=protected,
+        )
+
     def _semantic_context_ref(self, context: PrincipalContext) -> str:
         return f"{context.tenant.tenant_id}:{self.model_id}"
 
