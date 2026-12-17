@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Callable, Mapping, Protocol
 
-from core24k.auth.session import PrincipalContext, require_same_tenant
+from core24k.auth.session import PrincipalContext
 
 
 class ToolRisk(str, Enum):
@@ -77,6 +77,64 @@ class ToolAuthorizer(Protocol):
         ...
 
 
+class ToolScopeProvider(Protocol):
+    """Resolve permissions from trusted server-side identity/tenant state."""
+    def scopes_for(self, context: PrincipalContext) -> frozenset[str]: ...
+
+
+class ApprovalVerifier(Protocol):
+    """Verify a one-use, invocation-bound approval issued outside the model."""
+    def verify(
+        self, *, context: PrincipalContext, invocation: ToolInvocation, token: str,
+    ) -> bool: ...
+
+
+class ScopedToolAuthorizer:
+    """Enforce declared scopes and verify explicit approvals for risky operations."""
+
+    def __init__(
+        self,
+        scope_provider: ToolScopeProvider,
+        approval_verifier: ApprovalVerifier | None = None,
+    ) -> None:
+        if not callable(getattr(scope_provider, "scopes_for", None)):
+            raise TypeError("scope_provider must implement scopes_for()")
+        if approval_verifier is not None and not callable(
+            getattr(approval_verifier, "verify", None)
+        ):
+            raise TypeError("approval_verifier must implement verify()")
+        self.scope_provider = scope_provider
+        self.approval_verifier = approval_verifier
+
+    def authorize(
+        self,
+        *,
+        context: PrincipalContext,
+        invocation: ToolInvocation,
+        spec: ToolSpec,
+        approval_token: str | None,
+    ) -> ToolAuthorization:
+        granted = self.scope_provider.scopes_for(context)
+        if not isinstance(granted, frozenset):
+            raise TypeError("scope provider must return a frozenset of scopes")
+        missing = set(spec.required_scopes) - granted
+        if missing:
+            return ToolAuthorization(
+                False, False, "missing required scopes: " + ", ".join(sorted(missing)),
+            )
+        if not spec.approval_required:
+            return ToolAuthorization(True, True)
+        if not approval_token or self.approval_verifier is None:
+            return ToolAuthorization(False, False, "verified explicit approval is required")
+        approved = self.approval_verifier.verify(
+            context=context, invocation=invocation, token=approval_token,
+        )
+        return ToolAuthorization(
+            bool(approved), bool(approved),
+            "" if approved else "approval token is invalid, expired, or not bound to this invocation",
+        )
+
+
 class ToolRegistry:
     """Closed registry: tools exist only after explicit server-side registration."""
 
@@ -131,8 +189,7 @@ class ToolExecutor:
         if not isinstance(context, PrincipalContext):
             raise TypeError("authenticated PrincipalContext is required")
         spec = self.registry.get(invocation.tool_name)
-        # Bind every invocation to the authenticated tenant; no caller-supplied tenant.
-        require_same_tenant(context.tenant.tenant_id, context)
+        # Authorization derives permissions from the verified context, never request fields.
         authorization = self.authorizer.authorize(
             context=context,
             invocation=invocation,
