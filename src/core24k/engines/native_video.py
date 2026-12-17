@@ -117,7 +117,7 @@ class NativeVideoEngine:
             if path and os.path.exists(path):
                 os.unlink(path)
 
-    def generate(self, request: GenerationRequest, *, tenant_id: str | None = None) -> GenerationResult:
+    def generate(self, request: GenerationRequest, *, tenant_id: str | None = None, principal_context: Any | None = None) -> GenerationResult:
         request.validate()
         if not self.supports(request.task):
             raise ValueError(f"video engine does not support task: {request.task.value}")
@@ -139,7 +139,7 @@ class NativeVideoEngine:
         if (request.face_reference_id or request.pose_reference_id or request.pose_sequence_reference_id) and self.conditioning_resolver is None:
             raise RuntimeError("video identity/pose references require a conditioning resolver")
         conditioning = (
-            self.conditioning_resolver.resolve(request, tenant_id=tenant_id, frames=frames)
+            self.conditioning_resolver.resolve(request, tenant_id=tenant_id, frames=frames, principal_context=principal_context)
             if self.conditioning_resolver is not None
             else None
         )
