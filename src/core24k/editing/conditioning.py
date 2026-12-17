@@ -21,6 +21,7 @@ class EditSource:
     channels: int
     rights_verified: bool
     provenance: str
+    profile_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ class EditMask:
     values: torch.Tensor
     width: int
     height: int
+    profile_id: str = ""
 
 
 class TenantEditAssetLoader(Protocol):
@@ -85,6 +87,8 @@ class PrecisionEditConditioning:
         mask = self.asset_loader.load_mask(mask_id, tenant_id=tenant_id, principal_context=principal_context)
         if source.reference_id != source_id or mask.reference_id != mask_id:
             raise PermissionError("edit asset loader returned a different reference")
+        if source.profile_id and mask.profile_id and source.profile_id != mask.profile_id:
+            raise PermissionError("source image and edit mask must belong to the same private profile")
         rights_verified = request.parameters.get("source_rights_verified") is True
         rights_provenance = request.parameters.get("source_rights_provenance", "")
         if not rights_verified or not isinstance(rights_provenance, str) or not rights_provenance.strip():
