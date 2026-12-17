@@ -88,9 +88,13 @@ def create_app(
         raise ValueError("remote worker scheduler, secret resolver and nonce store must be configured together")
     if jobs is not None and job_repository is not None:
         raise ValueError('supply either jobs or job_repository, not both')
+    if profiles is None and assets is None:
+        profiles, assets = build_sqlite_private_asset_service(database_path)
+    if assets is not None and profiles is None:
+        raise ValueError("profile repository is required when private asset uploads are enabled")
     if jobs is None:
         repository = job_repository or SQLiteGenerationJobRepository(database_path)
-        jobs = GenerationJobService(repository)
+        jobs = GenerationJobService(repository, profiles=profiles)
     if resource_scheduler is not None and resource_outbox_worker is None:
         repository = jobs.repository
         required_repository_methods = (
@@ -109,10 +113,6 @@ def create_app(
         dispatcher = GenerationResourceOutboxDispatcher(repository, resource_scheduler)
         reconciler = GenerationResourceReconciler(repository, resource_scheduler)
         resource_outbox_worker = GenerationOutboxWorker(dispatcher, reconciler)
-    if profiles is None and assets is None:
-        profiles, assets = build_sqlite_private_asset_service(database_path)
-    if assets is not None and profiles is None:
-        raise ValueError("profile repository is required when private asset uploads are enabled")
     worker_thread: Thread | None = None
     outbox_thread: Thread | None = None
 
