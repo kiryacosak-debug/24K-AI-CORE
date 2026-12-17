@@ -37,12 +37,14 @@ class PrivateAssetIdentityReferenceLoader:
         asset_id = reference.asset_uri[len(prefix):]
         if not asset_id:
             raise PermissionError("canonical identity reference has an invalid asset URI")
+        if not reference.rights_verified or not reference.rights_provenance.strip():
+            raise PermissionError("canonical identity reference has no explicit rights attestation")
         record, content = self.assets.read_private_asset(asset_id, principal_context)
         if record.asset_kind not in (AssetKind.FACE_REFERENCE, AssetKind.POSE_REFERENCE):
             raise PermissionError("asset is not approved for identity or pose conditioning")
         return ReferenceAsset(
             reference_id=reference_id,
             content=content,
-            rights_verified=True,
-            provenance=f"private_asset:{record.content_sha256}",
+            rights_verified=reference.rights_verified,
+            provenance=f"{reference.rights_provenance};private_asset:{record.content_sha256}",
         )
