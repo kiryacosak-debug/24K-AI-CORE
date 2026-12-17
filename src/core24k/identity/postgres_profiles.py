@@ -91,8 +91,15 @@ class PostgresCharacterIdentityProfileRegistry:
     def register(
         self, profile: CharacterIdentityProfile, *, context: PrincipalContext
     ) -> None:
+        if not isinstance(profile, CharacterIdentityProfile):
+            raise TypeError("profile must be a CharacterIdentityProfile")
         character_id = self._scope(context, profile.character_id)
-        profile.validate(self.reference_bank)
+        reference_bank = (
+            self.reference_bank.for_context(context)
+            if callable(getattr(self.reference_bank, "for_context", None))
+            else self.reference_bank
+        )
+        profile.validate(reference_bank)
         payload = self._encode(profile)
         with self._connection_factory() as connection:
             with connection.transaction():
