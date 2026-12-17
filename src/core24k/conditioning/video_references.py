@@ -22,6 +22,13 @@ class VideoConditioning:
     pose_mode: str = "none"
 
 
+class TenantPoseSequenceLoader(Protocol):
+    """Load rights-cleared, tenant-owned frame-aligned pose keypoints."""
+    def load_pose_sequence(
+        self, reference_id: str, *, tenant_id: str, frames: int,
+    ) -> torch.Tensor: ...
+
+
 class VideoConditioningResolver(Protocol):
     def resolve(
         self, request: GenerationRequest, *, tenant_id: str, frames: int,
@@ -43,11 +50,13 @@ class CharacterVideoConditioning:
         asset_loader: TenantReferenceLoader,
         identity_extractor: AuraFaceIdentityFeatureExtractor,
         pose_extractor: WholeBodyPoseFeatureExtractor,
+        pose_sequence_loader: TenantPoseSequenceLoader | None = None,
     ) -> None:
         self.reference_bank = reference_bank
         self.asset_loader = asset_loader
         self.identity_extractor = identity_extractor
         self.pose_extractor = pose_extractor
+        self.pose_sequence_loader = pose_sequence_loader
 
     def resolve(
         self, request: GenerationRequest, *, tenant_id: str, frames: int,
@@ -71,7 +80,17 @@ class CharacterVideoConditioning:
             if tuple(identity.shape) != (1, 512) or not torch.isfinite(identity).all():
                 raise ValueError("identity extractor must return finite [1,512] features")
             identity = identity.unsqueeze(1)
-        if request.pose_reference_id:
+        if request.pose_sequence_reference_id:
+            if self.pose_sequence_loader is None:
+                raise RuntimeError("pose sequence requested but no sequence loader is configured")
+            pose = self.pose_sequence_loader.load_pose_sequence(
+                request.pose_sequence_reference_id, tenant_id=tenant_id, frames=frames,
+            )
+            if pose.ndim != 4 or pose.shape[0] != 1 or pose.shape[1] != frames or pose.shape[-1] != 3:
+                raise ValueError("pose sequence loader must return [1,T,K,3]")
+            if not torch.isfinite(pose).all():
+                raise ValueError("pose sequence contains non-finite keypoints")
+        elif request.pose_reference_id:
             asset = self.asset_loader.load(request.pose_reference_id, tenant_id=tenant_id)
             asset.validate()
             if asset.reference_id != request.pose_reference_id:
@@ -85,5 +104,5 @@ class CharacterVideoConditioning:
         return VideoConditioning(
             identity_features=identity,
             pose_keypoints=pose,
-            pose_mode="repeated_anchor" if pose is not None else "none",
+            pose_mode=("sequence" if request.pose_sequence_reference_id else "repeated_anchor") if pose is not None else "none",
         )
