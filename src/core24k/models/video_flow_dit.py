@@ -116,7 +116,7 @@ class VideoFlowDiT(nn.Module):
     """Native latent video transformer predicting spatiotemporal flow velocity."""
 
     architecture_id = "24k-video-flow-dit"
-    architecture_revision = "1"
+    architecture_revision = "2"
 
     def __init__(
         self, *, latent_channels: int = 16, width: int = 512,
