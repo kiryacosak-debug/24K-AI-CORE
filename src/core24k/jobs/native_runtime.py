@@ -12,6 +12,7 @@ from core24k.conditioning.cognitive import CognitiveCoreTextConditioner
 from core24k.jobs.engine import GenerationJobRepository, JobOperation
 from core24k.jobs.native_backend import (
     NativeImageBackend,
+    NativeReferenceConditioner,
     NativeVideoBackend,
     PrivateAssetStore,
     TrainedModelProof,
@@ -64,7 +65,7 @@ def create_native_backends(
     video_model_proof: TrainedModelProof,
     autoencoder_proof: TrainedModelProof,
     device: torch.device,
-    reference_conditioner: Any | None = None,
+    reference_conditioner: NativeReferenceConditioner | None = None,
 ) -> tuple[NativeImageBackend, NativeVideoBackend]:
     """Compose Generate/Edit/Video around one shared, active cognitive brain.
 
