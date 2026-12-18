@@ -26,7 +26,7 @@ from core24k.storage.private_assets import AssetKind, AssetStorageError, Private
 @dataclass(frozen=True)
 class NativeReferenceConfig:
     context_dim: int = 768
-    image_size: int = 224
+    image_size: int = 160
     vision_width: int = 384
     vision_depth: int = 8
     vision_heads: int = 6
