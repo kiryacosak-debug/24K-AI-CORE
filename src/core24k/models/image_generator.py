@@ -21,7 +21,7 @@ class NativeImageGenerator(nn.Module):
     """
 
     architecture_id = "24k-native-image-generator"
-    architecture_revision = "3"
+    architecture_revision = "4"
 
     def __init__(
         self, *, vocab_size: int, latent_channels: int = 16,
@@ -43,6 +43,7 @@ class NativeImageGenerator(nn.Module):
         self.autoencoder = NativeLatentAutoencoder(
             latent_channels=latent_channels, base_channels=vae_base_channels,
         )
+        self.generation_ready = False
         self.flow = FlowDiT(
             latent_channels=latent_channels, width=flow_width, depth=flow_depth,
             heads=flow_heads, patch_size=flow_patch_size, context_dim=context_dim,
@@ -71,6 +72,8 @@ class NativeImageGenerator(nn.Module):
         edit_mask: Tensor | None = None,
     ) -> Tensor:
         """Generate or edit RGB images; edit_mask=1 marks pixels allowed to change."""
+        if not self.generation_ready:
+            raise RuntimeError("native image generator requires an approved trained checkpoint")
         if type(height) is not int or type(width) is not int or height < 16 or width < 16:
             raise ValueError("height and width must be integers of at least 16")
         if height % 16 or width % 16:
