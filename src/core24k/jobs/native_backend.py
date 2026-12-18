@@ -38,6 +38,8 @@ class NativeReferenceConditioner(Protocol):
     def encode(
         self, asset_ref: str, role: str, *, assets: PrivateAssetStore,
         context: object, device: torch.device,
+        character_id: str | None = None,
+        identity_profile_version: int | None = None,
     ) -> tuple[Tensor, Tensor]: ...
 
 
@@ -103,6 +105,8 @@ def _condition(
             seen.add(asset_ref)
             ref_tokens, ref_mask = reference_conditioner.encode(
                 asset_ref, role, assets=assets, context=principal_context, device=device,
+                character_id=payload.get("character_id"),  # type: ignore[union-attr]
+                identity_profile_version=payload.get("identity_profile_version"),  # type: ignore[union-attr]
             )
             if (
                 ref_tokens.ndim != 3 or ref_tokens.shape[0] != 1
