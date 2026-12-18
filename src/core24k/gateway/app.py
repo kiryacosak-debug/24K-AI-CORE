@@ -613,6 +613,25 @@ def create_app(
             )
             thought = routed.result
             conversation = thought.conversation
+            audio_experience_status = "not_configured"
+            associative_memory = getattr(getattr(cognitive_system, "cycle", None), "associative_memory", None)
+            if associative_memory is not None:
+                from uuid import uuid4
+                experience_content = (
+                    transcription.strip() if isinstance(transcription, str) and transcription.strip()
+                    else prompt
+                )
+                cognitive_system.ingest_experience(
+                    context=context,
+                    entry_id=uuid4().hex,
+                    content=experience_content,
+                    source=f"private-audio-asset:{record.asset_id}",
+                    license_id=f"user-attested-audio:{record.content_sha256}",
+                    rights_verified=True,
+                    confidence=0.8 if transcription else 0.6,
+                    audio_waveforms=waveform,
+                )
+                audio_experience_status = "persisted_in_associative_memory"
             return {
                 "conversation_id": conversation.conversation_id,
                 "response": conversation.response.text,
@@ -628,6 +647,7 @@ def create_app(
                     "perception": "native_acoustic_tokens",
                     "transcription": transcription,
                     "transcription_status": transcription_status,
+                    "experience_memory_status": audio_experience_status,
                 },
                 "memory": {"retrieved": len(thought.memory_hits)},
             }
