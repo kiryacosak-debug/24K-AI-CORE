@@ -89,3 +89,10 @@ This is not yet dense semantic RAG: no trained embedding index or cross-encoder
 reranker is implied. Native associative memory and the semantic graph remain
 separate retrieval/reasoning mechanisms until their query and evaluation
 contracts are integrated.
+
+Authenticated source ingestion is available at `POST /v1/cognition/memory/records`.
+It requires content, source, license identifier, provenance and an explicit
+rights attestation. The server stamps the tenant and creation time; a rights
+attestation is a user claim, not independent legal verification. Search is
+available at `POST /v1/cognition/memory/search` and returns ranked records with
+source/evidence metadata.
