@@ -34,7 +34,7 @@ def prepare_speech_training_batch(
     sample_rate: int = 16000,
     frame_length: int = 400,
     hop_length: int = 320,
-    max_duration_seconds: float = 300.0,
+    max_duration_seconds: float = 40.0,
 ) -> SpeechTrainingBatch:
     """Pad mono waveforms and encode aligned transcripts for CTC training."""
     if not records:
@@ -66,6 +66,8 @@ def prepare_speech_training_batch(
         encoded = tokenizer.encode(record.transcript.strip())
         if not encoded:
             raise ValueError("transcript produced no tokenizer tokens")
+        if input_lengths[-1] < len(encoded):
+            raise ValueError("audio is too short to align with its transcript under CTC")
         waves.append(waveform.detach().to(dtype=torch.float32))
         targets.extend(encoded)
         input_lengths.append(1 + (int(waveform.numel()) - frame_length) // hop_length)
