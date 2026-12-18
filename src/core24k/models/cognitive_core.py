@@ -40,6 +40,7 @@ class CognitiveOutput:
     semantic_video_logits: Tensor | None = None
     predicted_video_outcomes: Tensor | None = None
     workspace_state: Tensor | None = None
+    speech_ctc_logits: Tensor | None = None
 
 
 class NeuralAssociativeReader(nn.Module):
@@ -187,7 +188,7 @@ class NativeCognitiveWorkspace(nn.Module):
 class NativeCognitiveCore(nn.Module):
     """Causal sequence model with language, value, action, visual and memory paths."""
     architecture_id = "24k-native-cognitive-transformer"
-    architecture_revision = "15"
+    architecture_revision = "16"
 
     def __init__(
         self, *, vocab_size: int, width: int = 256, depth: int = 6,
@@ -237,6 +238,10 @@ class NativeCognitiveCore(nn.Module):
             width=width, sample_rate=audio_sample_rate,
             max_audio_tokens=max_audio_tokens, depth=2, heads=heads,
         )
+        # CTC vocabulary uses native byte-BPE IDs plus one blank class.
+        self.audio_ctc_head = nn.Linear(width, vocab_size + 1)
+        # Set True only when loading a checkpoint with verified speech-CTC training metadata.
+        self.speech_recognition_ready = False
         self.visual_tokenizer = (
             VisualConditionTokenizer(
                 self.visual_input_dims, {name: width for name in self.visual_input_dims},
@@ -377,6 +382,8 @@ class NativeCognitiveCore(nn.Module):
             if audio_waveforms.shape[0] != batch_size:
                 raise ValueError("audio batch size must match input_ids")
             audio_tokens = self.audio_encoder(audio_waveforms)
+            if include_speech_logits:
+                speech_ctc_logits = self.audio_ctc_head(audio_tokens)
             visual_tokens.append(audio_tokens)
             visual_masks.append(torch.ones(
                 audio_tokens.shape[:2], device=input_ids.device, dtype=torch.bool,
@@ -428,6 +435,7 @@ class NativeCognitiveCore(nn.Module):
         images: Tensor | None = None,
         video_clips: Tensor | None = None,
         audio_waveforms: Tensor | None = None,
+        include_speech_logits: bool = False,
         memory_keys: Tensor | None = None, memory_values: Tensor | None = None,
         memory_mask: Tensor | None = None,
         semantic_node_features: Tensor | None = None,
@@ -462,6 +470,7 @@ class NativeCognitiveCore(nn.Module):
         visual_masks: list[Tensor] = []
         semantic_visual_tokens: list[Tensor] = []
         video_frame_embeddings = None
+        speech_ctc_logits = None
         predicted_video_next_states = None
         predicted_video_outcomes = None
         image_tokens_for_alignment = None
@@ -768,9 +777,18 @@ class NativeCognitiveCore(nn.Module):
             predicted_action_calibration, decision_confidence, decision_defer,
             text_video_alignment_logits,
             semantic_text_logits, semantic_image_logits, semantic_video_logits,
-            predicted_video_outcomes, workspace_state,
+            predicted_video_outcomes, workspace_state, speech_ctc_logits,
         )
 
+
+    def speech_logits(self, audio_waveforms: Tensor) -> Tensor:
+        """Return framewise CTC logits only for a checkpoint marked speech-trained."""
+        if not self.speech_recognition_ready:
+            raise RuntimeError("speech recognition checkpoint is not trained or verified")
+        if not isinstance(audio_waveforms, Tensor) or audio_waveforms.ndim != 2:
+            raise ValueError("audio_waveforms must have shape [batch, samples]")
+        tokens = self.audio_encoder(audio_waveforms)
+        return self.audio_ctc_head(tokens)
 
     @torch.inference_mode()
     def generate(
