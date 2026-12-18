@@ -30,10 +30,10 @@ class CoreDeploymentDependencies:
     repository: GenerationJobRepository
     profiles: ProfileRepository
     assets: PrivateAssetService
-    cognitive_system: Any
-    model_bundle: NativeModelBundle
-    worker_context: PrincipalContext
-    worker_id: str
+    cognitive_system: Any | None = None
+    model_bundle: NativeModelBundle | None = None
+    worker_context: PrincipalContext | None = None
+    worker_id: str | None = None
     reference_conditioner: NativeReferenceConditioner | None = None
     gateway_options: Mapping[str, object] = field(default_factory=dict)
     idle_poll_seconds: float = 1.0
@@ -80,19 +80,61 @@ def create_deployment_app(
 ) -> Any:
     """Create the complete gateway + native worker ASGI application."""
     dependencies = load_deployment_dependencies(environ)
-    return create_native_core_app(
+    native_parts = (
+        dependencies.cognitive_system is not None,
+        dependencies.model_bundle is not None,
+        dependencies.worker_context is not None,
+        dependencies.worker_id is not None,
+    )
+    if any(native_parts) and not all(native_parts):
+        raise ValueError(
+            "native execution requires cognitive_system, verified model_bundle, "
+            "worker_context, and worker_id together"
+        )
+    if all(native_parts):
+        return create_native_core_app(
+            verifier=dependencies.verifier,
+            expected_issuer=dependencies.expected_issuer,
+            expected_audience=dependencies.expected_audience,
+            repository=dependencies.repository,
+            profiles=dependencies.profiles,
+            assets=dependencies.assets,
+            cognitive_system=dependencies.cognitive_system,
+            model_bundle=dependencies.model_bundle,
+            worker_context=dependencies.worker_context,
+            worker_id=dependencies.worker_id,
+            reference_conditioner=dependencies.reference_conditioner,
+            gateway_options=dependencies.gateway_options,
+            idle_poll_seconds=dependencies.idle_poll_seconds,
+            lease_seconds=dependencies.lease_seconds,
+        )
+
+    # The complete gateway/UI can run before native checkpoints are trained.
+    # No worker or inference backend is fabricated; unavailable tasks fail closed.
+    from core24k.gateway.app import create_app
+
+    options = dict(dependencies.gateway_options)
+    reserved = {
+        "verifier", "expected_issuer", "expected_audience", "job_repository",
+        "profiles", "assets", "cognitive_system", "native_worker",
+    }
+    conflicts = reserved.intersection(options)
+    if conflicts:
+        raise ValueError(
+            "gateway_options cannot override deployment-owned dependencies: "
+            + ", ".join(sorted(conflicts))
+        )
+    app = create_app(
         verifier=dependencies.verifier,
         expected_issuer=dependencies.expected_issuer,
         expected_audience=dependencies.expected_audience,
-        repository=dependencies.repository,
+        job_repository=dependencies.repository,
         profiles=dependencies.profiles,
         assets=dependencies.assets,
         cognitive_system=dependencies.cognitive_system,
-        model_bundle=dependencies.model_bundle,
-        worker_context=dependencies.worker_context,
-        worker_id=dependencies.worker_id,
-        reference_conditioner=dependencies.reference_conditioner,
-        gateway_options=dependencies.gateway_options,
-        idle_poll_seconds=dependencies.idle_poll_seconds,
-        lease_seconds=dependencies.lease_seconds,
+        **options,
     )
+    app.state.deployment_mode = "control_plane"
+    app.state.native_model_bundle = None
+    app.state.native_reference_conditioner = None
+    return app
