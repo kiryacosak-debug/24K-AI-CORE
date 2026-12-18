@@ -1160,6 +1160,7 @@ def create_app(
         return {
             "status": "ok",
             "component": "gateway",
+            "deployment_mode": getattr(app.state, "deployment_mode", "native" if native_worker is not None else "gateway_only"),
             "native_worker": "running" if worker_alive else "not_configured",
             "resource_outbox": "running" if outbox_alive else "not_configured",
             "readiness": {
