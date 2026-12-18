@@ -522,7 +522,7 @@ def create_app(
             await file.close()
             raise HTTPException(status_code=413, detail="audio upload exceeds the 32 MiB limit")
         try:
-            normalized = AudioPreprocessor().normalize(content)
+            normalized = AudioPreprocessor(max_duration_seconds=40.0).normalize(content)
             record = assets.upload_audio_input(
                 profile_id=profile_id, content=content,
                 rights_verified=rights_verified,
