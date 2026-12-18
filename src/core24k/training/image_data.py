@@ -56,6 +56,7 @@ def prepare_native_image_training_batch(
     if expected_visual_keys - configured_visual:
         raise ValueError("dataset contains unconfigured visual-conditioning branches")
     has_edit = records[0].source_image is not None
+    seen_record_ids: set[str] = set()
     for index, record in enumerate(records):
         if record.rights_verified is not True:
             raise PermissionError("every image training record requires an explicit rights attestation")
@@ -75,6 +76,9 @@ def prepare_native_image_training_batch(
             if name in visual_rows and value.shape != visual_rows[name][0].shape:
                 raise ValueError(f"{name} visual conditioning shapes must match across records")
             visual_rows.setdefault(name, []).append(value)
+        if record.record_id in seen_record_ids:
+            raise ValueError("record IDs must be unique within a training batch")
+        seen_record_ids.add(record.record_id)
         if (record.source_image is None) != (record.preserve_mask is None):
             raise ValueError("edit training requires both source_image and preserve_mask")
         if (record.source_image is not None) != has_edit:
