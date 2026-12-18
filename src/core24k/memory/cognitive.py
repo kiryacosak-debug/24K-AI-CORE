@@ -563,16 +563,78 @@ class CognitiveMemory:
                 links=(),
             ))
 
+        # Hybrid ranking: BM25-style lexical relevance across the complete
+        # candidate set, fused with independent semantic/evidence/episode/source
+        # channel ranks using reciprocal-rank fusion. This is deterministic and
+        # does not pretend that untrained embeddings are available.
+        import math
+        from collections import Counter
+
+        tokenized = [
+            tuple(part.casefold() for part in re.findall(r"[\\w'-]+", item.content))
+            for item in hits
+        ]
+        document_count = len(tokenized)
+        average_length = (
+            sum(len(tokens) for tokens in tokenized) / document_count
+            if document_count else 0.0
+        )
+        document_frequency: Counter[str] = Counter()
+        for tokens in tokenized:
+            document_frequency.update(set(tokens))
+        bm25_scores: list[float] = []
+        for tokens in tokenized:
+            frequencies = Counter(tokens)
+            length_norm = (
+                1.2 * (1.0 - 0.75 + 0.75 * len(tokens) / average_length)
+                if average_length > 0 else 1.0
+            )
+            score_value = 0.0
+            for term in terms:
+                frequency = frequencies.get(term, 0)
+                if not frequency:
+                    continue
+                df = document_frequency[term]
+                inverse_frequency = math.log(
+                    1.0 + (document_count - df + 0.5) / (df + 0.5)
+                )
+                score_value += inverse_frequency * (
+                    frequency * 2.2 / (frequency + length_norm)
+                )
+            bm25_scores.append(score_value)
+
+        channel_rows: dict[str, list[int]] = {}
+        for index, item in enumerate(hits):
+            channel_rows.setdefault(item.kind, []).append(index)
+        reciprocal_rank: dict[int, float] = {}
+        for indices in channel_rows.values():
+            indices.sort(key=lambda index: (
+                -hits[index].score, -bm25_scores[index],
+                hits[index].content, hits[index].source,
+            ))
+            for rank, index in enumerate(indices, start=1):
+                reciprocal_rank[index] = 1.0 / (60.0 + rank)
+
+        max_bm25 = max(bm25_scores, default=0.0)
         priority = {
             "supported": 0, "verified_outcome": 1, "contested": 2,
             "refuted": 3, "assumption": 4, "unverified": 5, "unknown": 6,
             "evidence_mismatch": 6, "source_record_unverified_claim": 7,
         }
-        hits.sort(key=lambda item: (
+        ranked_hits = []
+        for index, item in enumerate(hits):
+            lexical = bm25_scores[index] / max_bm25 if max_bm25 > 0 else 0.0
+            fused = 0.7 * lexical + 0.3 * (reciprocal_rank.get(index, 0.0) * 61.0)
+            ranked_hits.append(UnifiedMemoryHit(
+                kind=item.kind, status=item.status, content=item.content,
+                score=fused, source=item.source, evidence_ids=item.evidence_ids,
+                links=item.links,
+            ))
+        ranked_hits.sort(key=lambda item: (
             -item.score, priority.get(item.status, 99), item.kind,
             item.content, item.source,
         ))
-        return tuple(hits[:limit])
+        return tuple(ranked_hits[:limit])
 
     def semantic_context_text(
         self, query: str, *, context_ref: str, tenant_id: str | None = None,
