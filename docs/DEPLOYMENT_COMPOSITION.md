@@ -86,3 +86,18 @@ the face/pose extractor dependencies. The queued native UI currently passes
 private asset references; canonical character profile/version resolution must
 still be connected to the queued job contract before identity locks can be
 claimed as active in that path.
+
+## Canonical identity dependencies for native reference conditioning
+
+When constructing `load_native_reference_conditioner`, supply:
+- `PrivateAssetIdentityReferenceLoader(assets=private_asset_service, reference_bank=identity_reference_bank)`;
+- the same tenant-scoped-capable identity profile registry used by the gateway;
+- verified face and pose extractors;
+- the trained reference projection checkpoint and manifest.
+
+The native worker accepts canonical reference IDs, not the underlying asset IDs,
+for `face_reference_id` and `pose_reference_id`. Each request must include
+`character_id`; it may include `identity_profile_version` to pin an immutable
+profile version. The gateway and worker independently confirm that the selected
+IDs are the canonical references for that character/version. General image
+references remain private asset IDs and cannot be face/pose/audio assets.
