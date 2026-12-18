@@ -57,3 +57,11 @@
   - `/health` exposes deployment mode.
   - Commits: `5f94d23595d6e48606ae8e2ff83a71d225387bfd`, `e1d1c09445a384ee65b9d383743915c2e1b84485`, `0665e323d53a28048935c11ec1a65e2f6398b633`.
   - No tests, CI, or deployment run.
+
+- Safe tool execution gateway integration (2026-12-18):
+  - Added authenticated `POST /v1/cognition/tools/execute` using the existing `CognitiveToolCallBody` and typed `ToolInvocation`.
+  - The route delegates only to the injected server-side executor; closed registry, tenant scopes, explicit approval tokens and argument validation remain enforced by the existing safety runtime. No shell, eval, arbitrary code, or default tools were added.
+  - `NativeCognitiveSystem.with_postgres_memory` now accepts a deployment-owned `tool_executor` and passes it into the integrated cognitive system.
+  - Health readiness reports whether a safe tool executor is configured.
+  - Commits: `7362bbecfa9a7bfb293052e280a839b252f28b91`, `28df61083dd7aa79d20446dcfaa0f099127c0fe4`, `de5f3ac2e88e8a52d4457cc5484d9fa2de9c1b64`.
+  - No tests, CI, or deployment run.
