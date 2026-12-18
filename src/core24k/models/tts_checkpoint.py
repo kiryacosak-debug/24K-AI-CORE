@@ -1,4 +1,4 @@
-"""Safe, metadata-bound checkpoint save/load for native 24K TTS models."""
+"""Safe, provenance-bound checkpoint lifecycle for native 24K TTS."""
 from __future__ import annotations
 
 import os
@@ -10,14 +10,28 @@ import torch
 
 from core24k.models.text_to_speech import NativeMelVocoder, NativeTextToMel
 
-
 CHECKPOINT_SCHEMA = "24k-tts-checkpoint-v1"
 
 
+def _primitive(value: Any) -> bool:
+    if value is None or type(value) in (str, int, float, bool):
+        return True
+    if isinstance(value, list):
+        return all(_primitive(item) for item in value)
+    if isinstance(value, dict):
+        return all(isinstance(key, str) and _primitive(item) for key, item in value.items())
+    return False
+
+
 def _validate_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
-    required = ("checkpoint_id", "tokenizer_id", "tokenizer_vocab_size", "pad_token_id", "sample_rate", "mel_bins",
-                "fft_size", "hop_length", "speaker_scope", "training_dataset_id")
+    required = (
+        "checkpoint_id", "tokenizer_id", "tokenizer_vocab_size", "pad_token_id",
+        "sample_rate", "mel_bins", "fft_size", "hop_length", "speaker_scope",
+        "training_dataset_id", "authorized_speaker_ids", "consent_record_ids",
+    )
     clean = dict(metadata)
+    if not _primitive(clean):
+        raise ValueError("checkpoint metadata must contain JSON-like primitive values only")
     for key in required:
         if key not in clean:
             raise ValueError(f"TTS checkpoint metadata missing {key}")
@@ -29,76 +43,70 @@ def _validate_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError(f"{key} must be a positive integer")
     if clean["fft_size"] < clean["hop_length"]:
         raise ValueError("fft_size must be greater than or equal to hop_length")
-    speaker_ids = clean.get("authorized_speaker_ids")
+    speaker_ids = clean["authorized_speaker_ids"]
     if not isinstance(speaker_ids, list) or not speaker_ids or any(type(x) is not int or x < 0 for x in speaker_ids):
-        raise ValueError("authorized_speaker_ids must be a non-empty list of non-negative integers")
+        raise ValueError("authorized_speaker_ids must be non-empty non-negative integers")
     if len(set(speaker_ids)) != len(speaker_ids):
         raise ValueError("authorized_speaker_ids must be unique")
-    if not isinstance(clean.get("consent_record_ids"), list) or not clean["consent_record_ids"]:
-        raise ValueError("consent_record_ids are required")
-    if any(not isinstance(x, str) or not x.strip() for x in clean["consent_record_ids"]):
+    consent_ids = clean["consent_record_ids"]
+    if not isinstance(consent_ids, list) or not consent_ids or any(not isinstance(x, str) or not x.strip() for x in consent_ids):
         raise ValueError("consent_record_ids must contain non-empty strings")
     return clean
+
+
+def _architecture(acoustic_model: NativeTextToMel, vocoder: NativeMelVocoder) -> dict[str, Any]:
+    return {
+        "acoustic": {
+            "id": acoustic_model.architecture_id,
+            "revision": acoustic_model.architecture_revision,
+            "vocab_size": acoustic_model.vocab_size,
+            "mel_bins": acoustic_model.mel_bins,
+            "width": acoustic_model.width,
+            "depth": acoustic_model.depth,
+            "heads": acoustic_model.heads,
+            "max_text_tokens": acoustic_model.max_text_tokens,
+            "max_mel_frames": acoustic_model.max_mel_frames,
+            "pad_token_id": acoustic_model.pad_token_id,
+            "speaker_count": acoustic_model.speaker_embedding.num_embeddings,
+        },
+        "vocoder": {
+            "id": vocoder.architecture_id,
+            "revision": vocoder.architecture_revision,
+            "mel_bins": vocoder.mel_bins,
+            "channels": vocoder.channels,
+            "upsample_factors": list(vocoder.upsample_factors),
+        },
+    }
+
+
+def _validate_model_match(
+    metadata: Mapping[str, Any], acoustic_model: NativeTextToMel,
+    vocoder: NativeMelVocoder,
+) -> None:
+    if metadata["tokenizer_vocab_size"] != acoustic_model.vocab_size:
+        raise ValueError("tokenizer vocabulary size does not match acoustic model")
+    if metadata["pad_token_id"] != acoustic_model.pad_token_id:
+        raise ValueError("tokenizer PAD ID does not match acoustic model")
+    if metadata["mel_bins"] != acoustic_model.mel_bins or metadata["mel_bins"] != vocoder.mel_bins:
+        raise ValueError("mel-bin metadata does not match both TTS modules")
+    if metadata["hop_length"] != int(torch.tensor(vocoder.upsample_factors).prod().item()):
+        raise ValueError("mel hop length must equal the vocoder upsampling product")
+    if any(x >= acoustic_model.speaker_embedding.num_embeddings for x in metadata["authorized_speaker_ids"]):
+        raise ValueError("authorized speaker ID is outside model speaker table")
 
 
 def save_tts_checkpoint(
     path: str | Path, acoustic_model: NativeTextToMel, vocoder: NativeMelVocoder,
     *, metadata: Mapping[str, Any],
 ) -> None:
-    """Atomically save state dictionaries plus primitive provenance metadata."""
+    """Atomically save model weights and primitive, rights-aware provenance."""
     meta = _validate_metadata(metadata)
-    if meta["tokenizer_vocab_size"] != acoustic_model.vocab_size:
-        raise ValueError("tokenizer vocabulary size does not match acoustic model")
-    if meta["pad_token_id"] != acoustic_model.pad_token_id:
-        raise ValueError("tokenizer PAD ID does not match acoustic model")
-    if meta["hop_length"] != int(torch.tensor(vocoder.upsample_factors).prod().item()):
-        raise ValueError("mel hop length must equal the vocoder upsampling product")
-    if meta["pad_token_id"] != acoustic_model.pad_token_id:
-        raise ValueError("tokenizer PAD ID does not match acoustic model")
-    if meta["hop_length"] != int(torch.tensor(vocoder.upsample_factors).prod().item()):
-        raise ValueError("mel hop length must equal the vocoder upsampling product")
-    if meta["mel_bins"] != acoustic_model.mel_bins or meta["mel_bins"] != vocoder.mel_bins:
-        raise ValueError("mel-bin metadata does not match both TTS modules")
-    if any(x >= acoustic_model.speaker_embedding.num_embeddings for x in meta["authorized_speaker_ids"]):
-        raise ValueError("authorized speaker ID is outside model speaker table")
+    _validate_model_match(meta, acoustic_model, vocoder)
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    architecture = {
-        "acoustic": {
-            "id": acoustic_model.architecture_id, "revision": acoustic_model.architecture_revision,
-            "vocab_size": acoustic_model.vocab_size, "mel_bins": acoustic_model.mel_bins,
-            "width": acoustic_model.width, "depth": acoustic_model.depth, "heads": acoustic_model.heads,
-            "max_text_tokens": acoustic_model.max_text_tokens,
-            "max_mel_frames": acoustic_model.max_mel_frames,
-            "pad_token_id": acoustic_model.pad_token_id,
-            "speaker_count": acoustic_model.speaker_embedding.num_embeddings,
-        },
-        "vocoder": {
-            "id": vocoder.architecture_id, "revision": vocoder.architecture_revision,
-            "mel_bins": vocoder.mel_bins, "channels": vocoder.channels,
-            "upsample_factors": list(vocoder.upsample_factors),
-        },
-    }
-    architecture = {
-        "acoustic": {
-            "id": acoustic_model.architecture_id, "revision": acoustic_model.architecture_revision,
-            "vocab_size": acoustic_model.vocab_size, "mel_bins": acoustic_model.mel_bins,
-            "width": acoustic_model.width, "depth": acoustic_model.depth, "heads": acoustic_model.heads,
-            "max_text_tokens": acoustic_model.max_text_tokens,
-            "max_mel_frames": acoustic_model.max_mel_frames,
-            "pad_token_id": acoustic_model.pad_token_id,
-            "speaker_count": acoustic_model.speaker_embedding.num_embeddings,
-        },
-        "vocoder": {
-            "id": vocoder.architecture_id, "revision": vocoder.architecture_revision,
-            "mel_bins": vocoder.mel_bins, "channels": vocoder.channels,
-            "upsample_factors": list(vocoder.upsample_factors),
-        },
-    }
     payload = {
         "schema": CHECKPOINT_SCHEMA,
-        "architecture": architecture,
-        "architecture": architecture,
+        "architecture": _architecture(acoustic_model, vocoder),
         "metadata": meta,
         "acoustic_state": acoustic_model.state_dict(),
         "vocoder_state": vocoder.state_dict(),
@@ -118,7 +126,7 @@ def load_approved_tts_checkpoint(
     *, expected_metadata: Mapping[str, Any], approval_record_id: str,
     map_location: str | torch.device = "cpu",
 ) -> tuple[dict[str, Any], frozenset[int]]:
-    """Load weights only; mark models ready only after metadata and approval match."""
+    """Load tensor-only state safely; readiness is enabled only after all gates pass."""
     if not isinstance(approval_record_id, str) or not approval_record_id.strip():
         raise PermissionError("an explicit checkpoint approval record is required")
     expected = _validate_metadata(expected_metadata)
@@ -131,56 +139,11 @@ def load_approved_tts_checkpoint(
     metadata = _validate_metadata(payload.get("metadata", {}))
     if metadata != expected:
         raise PermissionError("checkpoint provenance/configuration does not match deployment expectations")
-    expected_architecture = {
-        "acoustic": {
-            "id": acoustic_model.architecture_id, "revision": acoustic_model.architecture_revision,
-            "vocab_size": acoustic_model.vocab_size, "mel_bins": acoustic_model.mel_bins,
-            "width": acoustic_model.width, "depth": acoustic_model.depth, "heads": acoustic_model.heads,
-            "max_text_tokens": acoustic_model.max_text_tokens,
-            "max_mel_frames": acoustic_model.max_mel_frames,
-            "pad_token_id": acoustic_model.pad_token_id,
-            "speaker_count": acoustic_model.speaker_embedding.num_embeddings,
-        },
-        "vocoder": {
-            "id": vocoder.architecture_id, "revision": vocoder.architecture_revision,
-            "mel_bins": vocoder.mel_bins, "channels": vocoder.channels,
-            "upsample_factors": list(vocoder.upsample_factors),
-        },
-    }
-    if payload.get("architecture") != expected_architecture:
+    _validate_model_match(metadata, acoustic_model, vocoder)
+    if payload.get("architecture") != _architecture(acoustic_model, vocoder):
         raise ValueError("checkpoint architecture does not match instantiated TTS models")
-    expected_architecture = {
-        "acoustic": {
-            "id": acoustic_model.architecture_id, "revision": acoustic_model.architecture_revision,
-            "vocab_size": acoustic_model.vocab_size, "mel_bins": acoustic_model.mel_bins,
-            "width": acoustic_model.width, "depth": acoustic_model.depth, "heads": acoustic_model.heads,
-            "max_text_tokens": acoustic_model.max_text_tokens,
-            "max_mel_frames": acoustic_model.max_mel_frames,
-            "pad_token_id": acoustic_model.pad_token_id,
-            "speaker_count": acoustic_model.speaker_embedding.num_embeddings,
-        },
-        "vocoder": {
-            "id": vocoder.architecture_id, "revision": vocoder.architecture_revision,
-            "mel_bins": vocoder.mel_bins, "channels": vocoder.channels,
-            "upsample_factors": list(vocoder.upsample_factors),
-        },
-    }
-    if payload.get("architecture") != expected_architecture:
-        raise ValueError("checkpoint architecture does not match instantiated TTS models")
-    if metadata["tokenizer_vocab_size"] != acoustic_model.vocab_size:
-        raise ValueError("checkpoint tokenizer vocabulary does not match acoustic model")
-    if metadata["pad_token_id"] != acoustic_model.pad_token_id:
-        raise ValueError("checkpoint PAD ID does not match acoustic model")
-    if metadata["hop_length"] != int(torch.tensor(vocoder.upsample_factors).prod().item()):
-        raise ValueError("checkpoint hop length does not match vocoder upsampling product")
-    if metadata["pad_token_id"] != acoustic_model.pad_token_id:
-        raise ValueError("checkpoint PAD ID does not match acoustic model")
-    if metadata["hop_length"] != int(torch.tensor(vocoder.upsample_factors).prod().item()):
-        raise ValueError("checkpoint hop length does not match vocoder upsampling product")
-    if metadata["mel_bins"] != acoustic_model.mel_bins or metadata["mel_bins"] != vocoder.mel_bins:
-        raise ValueError("checkpoint mel configuration does not match models")
-    if any(x >= acoustic_model.speaker_embedding.num_embeddings for x in metadata["authorized_speaker_ids"]):
-        raise ValueError("checkpoint speaker scope exceeds acoustic model speaker table")
+    if not isinstance(payload.get("acoustic_state"), dict) or not isinstance(payload.get("vocoder_state"), dict):
+        raise ValueError("checkpoint state dictionaries are missing")
     acoustic_model.load_state_dict(payload["acoustic_state"], strict=True)
     vocoder.load_state_dict(payload["vocoder_state"], strict=True)
     acoustic_model.eval()
@@ -190,13 +153,12 @@ def load_approved_tts_checkpoint(
     return metadata, frozenset(metadata["authorized_speaker_ids"])
 
 
-
 def load_native_speech_synthesis_service(
     path: str | Path, acoustic_model: NativeTextToMel, vocoder: NativeMelVocoder,
     *, tokenizer: object, expected_metadata: Mapping[str, Any],
     approval_record_id: str, map_location: str | torch.device = "cpu",
 ) -> object:
-    """Load a verified checkpoint and return the ready-to-inject synthesis service."""
+    """Load a verified checkpoint and return a ready-to-inject synthesis service."""
     metadata, speaker_ids = load_approved_tts_checkpoint(
         path, acoustic_model, vocoder, expected_metadata=expected_metadata,
         approval_record_id=approval_record_id, map_location=map_location,
