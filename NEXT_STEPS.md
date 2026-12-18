@@ -12,7 +12,7 @@ Work top-to-bottom. Do not reopen completed items unless source inspection shows
 
 ## Second progress bar — cognitive architecture integration
 7. Reconcile all cognitive modules into one lifecycle and persistence map.
-8. Partially completed: BM25 + reciprocal-rank fusion, tenant-scoped PostgreSQL provenance, and authenticated search route are integrated. Remaining: dense embedding retrieval from the native encoder/associative memory, trained or validated reranker, injection-safe source chunking, and retrieval quality evaluation.
+8. Partially completed: authenticated source ingestion/search, tenant-scoped PostgreSQL provenance, BM25 + reciprocal-rank fusion, and epistemic/source metadata are integrated. Remaining: dense embedding retrieval from the native encoder/associative memory, trained or validated reranker, injection-safe source chunking, and retrieval quality evaluation.
 9. Safe tool route and existing scope/approval gate are now connected. Remaining: add bounded isolated execution, timeout/resource limits, durable audit trail, and injection-resistant input/output handling before registering operational tools.
 10. Connect feedback, consolidation, calibration, experiment registration, evaluation, and gated model promotion into one durable learning loop.
 
