@@ -34,7 +34,7 @@ def train_native_image_batch(
         raise ValueError("preservation weight is only configurable for edit batches")
     result = train_native_image_step(
         model, optimizer, batch.images, batch.input_ids,
-        attention_mask=batch.attention_mask,
+        attention_mask=batch.attention_mask, visual_inputs=batch.visual_inputs,
         source_images=batch.source_images, preserve_mask=batch.preserve_mask,
         preservation_weight=preservation_weight if editing else 0.0,
         train_autoencoder=train_autoencoder,
