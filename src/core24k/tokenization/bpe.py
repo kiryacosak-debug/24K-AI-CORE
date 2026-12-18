@@ -11,6 +11,7 @@ class NativeBPETokenizer:
     """A reversible UTF-8 byte BPE tokenizer with no external vocabulary or model."""
 
     FORMAT_VERSION = 1
+    TOKENIZER_ID = "24k-byte-bpe-v1"
     BYTE_VOCAB_SIZE = 256
     PAD_ID = 256
     BOS_ID = 257
