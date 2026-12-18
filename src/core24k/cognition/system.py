@@ -288,13 +288,21 @@ class NativeCognitiveSystem:
             semantic_store = SQLiteSemanticMemoryStore(
                 semantic_database_path or forecast_database_path,
             )
-        conversation_store = None
         if conversation_connection_factory is not None:
             from core24k.memory.conversation_postgres import PostgresConversationStore
             conversation_store = PostgresConversationStore(conversation_connection_factory)
-        elif conversation_database_path is not None:
+        else:
+            # Conversation history must survive process restarts even when a
+            # local deployment does not provide a separate conversation path.
+            # Reuse the configured forecast database path rather than silently
+            # falling back to process-local working memory.
             from core24k.memory.conversation_persistence import SQLiteConversationStore
-            conversation_store = SQLiteConversationStore(conversation_database_path)
+            durable_conversation_path = conversation_database_path or forecast_database_path
+            if durable_conversation_path is None:
+                raise ValueError(
+                    "configure conversation_connection_factory or a durable conversation database path"
+                )
+            conversation_store = SQLiteConversationStore(durable_conversation_path)
         experience_store = None
         if experience_connection_factory is not None:
             from core24k.memory.experience_postgres import PostgresExperienceConsolidationStore
