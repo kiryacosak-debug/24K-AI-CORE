@@ -110,4 +110,5 @@ def create_native_core_app(
     app.state.generation_repository = repository
     app.state.private_asset_service = assets
     app.state.native_model_bundle = model_bundle
+    app.state.native_reference_conditioner = reference_conditioner
     return app
