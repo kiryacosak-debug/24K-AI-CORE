@@ -1,0 +1,43 @@
+# 24K AI CORE — Next Construction Steps
+
+Work top-to-bottom. Do not reopen completed items unless source inspection shows a regression.
+
+## First progress bar — complete software application
+1. **Supply concrete deployment provider:** the ASGI entrypoint now supports checkpoint-free control-plane mode and verified native mode. Remaining: provide deployment-owned verified auth, durable job repository, profiles and private storage. Native model bundle and worker context can be added later without blocking the control-plane app shell.
+2. **Queue contract guardrails implemented:** no-worker submissions are rejected, native worker requests must use its loaded bundle, and the UI no longer auto-selects an unrelated registry engine. Remaining: expose model readiness/checkpoint status in the UI and implement multi-bundle routing only when it exists.
+3. **Native visual conditioner and canonical identity path implemented:** verified-checkpoint adapter, tenant-bound profile/reference resolution, UI profile version propagation, and gateway validation are connected. Remaining: provide trained projection checkpoint and verified face/pose extractors through the deployment provider. Do not mark runtime-ready before these exist.
+4. **Cognitive request path source-wired:** gateway `/v1/cognition/turn` routes through `CognitiveOrchestrator.execute('cycle')` → `NativeCognitiveSystem.think()` → tenant-scoped unified memory + durable conversation → `NativeCognitiveAgent.generate()` → verified active checkpoint. Text generation now runs in eval/inference mode. Remaining: supply a real verified cognitive checkpoint and matching tokenizer/ontology via deployment provider, then reconcile/verify end-to-end after user approval.
+5. **Audio source path partially connected:** private rights-attested upload → bounded WAV normalization → native acoustic tokens → cognitive orchestration; optional CTC decode is inference-only and remains `not_trained` without an approved checkpoint. Remaining: connect durable audio experience/transcript persistence and verify the ASR/TTS runtime dependencies after user approval.
+6. **Close operational status:** expose capability/readiness states that distinguish configured, checkpoint-ready, worker-running, and trained. The UI must not imply a feature is ready when only a route exists.
+
+## Second progress bar — cognitive architecture integration
+7. Reconcile all cognitive modules into one lifecycle and persistence map.
+8. Partially completed: authenticated source ingestion/search, tenant-scoped PostgreSQL provenance, BM25 + reciprocal-rank fusion, and epistemic/source metadata are integrated. Remaining: dense embedding retrieval from the native encoder/associative memory, trained or validated reranker, injection-safe source chunking, and retrieval quality evaluation.
+9. Safe tool route and existing scope/approval gate are now connected. Remaining: add bounded isolated execution, timeout/resource limits, durable audit trail, and injection-resistant input/output handling before registering operational tools.
+10. Connect feedback, consolidation, calibration, experiment registration, evaluation, and gated model promotion into one durable learning loop.
+
+## Only after both bars
+- Dataset curation and license/provenance validation.
+- Training runs for language, vision/identity/pose, image, video, ASR/audio, and TTS as separate model tracks.
+- Checkpoint validation and inference integration.
+- User-approved tests, CI, deployment, and live acceptance.
+
+Current next coding target: step 4, cognitive runtime reconciliation. Durable conversation persistence, checkpoint-free app startup, and truthful checkpoint/worker readiness are now wired. Next inspect the tokenizer/model/runtime contract and semantic retrieval path, then close any remaining mismatches without rebuilding existing cognitive modules.
+
+
+## Latest audio integration
+- [x] Link rights-attested private audio turns to existing associative-memory ingestion when configured; expose `persisted_in_associative_memory` or `not_configured` in the response.
+- [ ] Configure the durable associative-memory backend in the deployment provider and verify real persisted audio retrieval after user approval.
+- [ ] Continue ASR/TTS training and checkpoint integration as separate model tracks.
+
+
+## Latest application integration
+- [x] Add an explicit readiness contract to `/health`: `readiness.ready` and `readiness.missing_components`, separate from gateway liveness.
+- [ ] Use the readiness report to finish wiring the deployment provider's durable stores, trained checkpoint bundle, identity conditioner and worker process.
+- [ ] Validate full Generate/Edit/Video execution only after user approval; no tests, CI or deployment have been run.
+
+
+## Latest job lifecycle integration
+- [x] Expose the existing persisted job event history through authenticated `GET /v1/jobs/{job_id}/events`, with a response allow-list that excludes internal identifiers and lease data.
+- [ ] Connect the existing application UI to job status + event timeline, then validate full job lifecycle after user approval.
+- [ ] Continue deployment provider wiring for durable PostgreSQL repository, private assets and verified model bundle.
