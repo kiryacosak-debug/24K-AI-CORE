@@ -37,7 +37,7 @@ class TTSTrainingBatch:
 
 def prepare_tts_training_batch(
     records: Sequence[TTSTrainingRecord], *,
-    pad_token_id: int = 0, max_text_tokens: int = 512,
+    pad_token_id: int = 256, max_text_tokens: int = 512,
     max_mel_frames: int = 4096, mel_bins: int = 80,
     max_speaker_id: int = 0,
 ) -> TTSTrainingBatch:
