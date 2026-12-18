@@ -1185,6 +1185,8 @@ def create_app(
                 record, _content = assets.read_private_asset(source_asset_id, context)
                 if record.profile_id != body.profile_id:
                     raise HTTPException(status_code=404, detail="source asset is private or unavailable")
+                if getattr(record.asset_kind, "value", record.asset_kind) != "other":
+                    raise HTTPException(status_code=422, detail="precision edit source must be uploaded as an Other private asset")
             except HTTPException:
                 raise
             except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
@@ -1206,6 +1208,8 @@ def create_app(
                 mask_record, _mask_content = assets.read_private_asset(edit_mask_asset_id, context)
                 if mask_record.profile_id != body.profile_id:
                     raise HTTPException(status_code=404, detail="edit mask is private or unavailable")
+                if getattr(mask_record.asset_kind, "value", mask_record.asset_kind) != "other":
+                    raise HTTPException(status_code=422, detail="precision edit mask must be uploaded as an Other private asset")
             except HTTPException:
                 raise
             except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
