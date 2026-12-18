@@ -12,7 +12,7 @@ from typing import Any, Mapping
 import torch
 
 from core24k.jobs.checkpoints import LoadedNativeCheckpoint, load_verified_checkpoint
-from core24k.jobs.native_backend import PrivateAssetStore
+from core24k.jobs.native_backend import NativeReferenceConditioner, PrivateAssetStore
 from core24k.models.flow_dit import FlowDiT
 from core24k.models.latent_autoencoder import NativeLatentAutoencoder
 from core24k.models.video_flow_dit import VideoFlowDiT
@@ -28,7 +28,8 @@ class NativeModelBundle:
     device: torch.device
 
     def build_backends(
-        self, *, cognitive_system: Any, assets: PrivateAssetStore
+        self, *, cognitive_system: Any, assets: PrivateAssetStore,
+        reference_conditioner: NativeReferenceConditioner | None = None,
     ) -> tuple[Any, Any]:
         """Attach both generators to the same live cognitive model and asset store."""
         from core24k.jobs.native_runtime import create_native_backends
@@ -43,6 +44,7 @@ class NativeModelBundle:
             video_model_proof=self.video.proof,
             autoencoder_proof=self.autoencoder.proof,
             device=self.device,
+            reference_conditioner=reference_conditioner,
         )
 
 
