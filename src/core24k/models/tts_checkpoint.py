@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 import torch
 
@@ -25,7 +25,7 @@ def _primitive(value: Any) -> bool:
 
 def _validate_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     required = (
-        "checkpoint_id", "tokenizer_id", "tokenizer_vocab_size", "pad_token_id",
+        "checkpoint_id", "approval_record_id", "tokenizer_id", "tokenizer_vocab_size", "pad_token_id",
         "sample_rate", "mel_bins", "fft_size", "hop_length", "speaker_scope",
         "training_dataset_id", "authorized_speaker_ids", "consent_record_ids",
     )
@@ -35,7 +35,7 @@ def _validate_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     for key in required:
         if key not in clean:
             raise ValueError(f"TTS checkpoint metadata missing {key}")
-    for key in ("checkpoint_id", "tokenizer_id", "speaker_scope", "training_dataset_id"):
+    for key in ("checkpoint_id", "approval_record_id", "tokenizer_id", "speaker_scope", "training_dataset_id"):
         if not isinstance(clean[key], str) or not clean[key].strip():
             raise ValueError(f"{key} must be a non-empty string")
     for key in ("tokenizer_vocab_size", "pad_token_id", "sample_rate", "mel_bins", "fft_size", "hop_length"):
@@ -124,11 +124,14 @@ def save_tts_checkpoint(
 def load_approved_tts_checkpoint(
     path: str | Path, acoustic_model: NativeTextToMel, vocoder: NativeMelVocoder,
     *, expected_metadata: Mapping[str, Any], approval_record_id: str,
+    approval_verifier: Callable[[Mapping[str, Any], str], bool],
     map_location: str | torch.device = "cpu",
 ) -> tuple[dict[str, Any], frozenset[int]]:
     """Load tensor-only state safely; readiness is enabled only after all gates pass."""
     if not isinstance(approval_record_id, str) or not approval_record_id.strip():
         raise PermissionError("an explicit checkpoint approval record is required")
+    if not callable(approval_verifier):
+        raise TypeError("a trusted approval_verifier callback is required")
     expected = _validate_metadata(expected_metadata)
     try:
         payload = torch.load(path, map_location=map_location, weights_only=True)
@@ -139,6 +142,10 @@ def load_approved_tts_checkpoint(
     metadata = _validate_metadata(payload.get("metadata", {}))
     if metadata != expected:
         raise PermissionError("checkpoint provenance/configuration does not match deployment expectations")
+    if metadata["approval_record_id"] != approval_record_id:
+        raise PermissionError("approval record ID does not match checkpoint metadata")
+    if approval_verifier(metadata, approval_record_id) is not True:
+        raise PermissionError("checkpoint approval could not be verified by the trusted registry")
     _validate_model_match(metadata, acoustic_model, vocoder)
     if payload.get("architecture") != _architecture(acoustic_model, vocoder):
         raise ValueError("checkpoint architecture does not match instantiated TTS models")
@@ -158,12 +165,13 @@ def load_approved_tts_checkpoint(
 def load_native_speech_synthesis_service(
     path: str | Path, acoustic_model: NativeTextToMel, vocoder: NativeMelVocoder,
     *, tokenizer: object, expected_metadata: Mapping[str, Any],
-    approval_record_id: str, map_location: str | torch.device = "cpu",
+    approval_record_id: str, approval_verifier: Callable[[Mapping[str, Any], str], bool], map_location: str | torch.device = "cpu",
 ) -> object:
     """Load a verified checkpoint and return a ready-to-inject synthesis service."""
     metadata, speaker_ids = load_approved_tts_checkpoint(
         path, acoustic_model, vocoder, expected_metadata=expected_metadata,
-        approval_record_id=approval_record_id, map_location=map_location,
+        approval_record_id=approval_record_id, approval_verifier=approval_verifier,
+        map_location=map_location,
     )
     from core24k.models.speech_synthesis_service import NativeSpeechSynthesisService
     if getattr(tokenizer, "vocab_size", None) != metadata["tokenizer_vocab_size"]:
