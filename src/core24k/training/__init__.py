@@ -11,6 +11,8 @@ from .tts_data import TTSTrainingBatch, TTSTrainingRecord, prepare_tts_training_
 from .tts_training import TTSTrainingStep, VocoderTrainingStep, train_tts_step, train_vocoder_step
 from .speech_data import SpeechTrainingBatch, SpeechTrainingRecord, prepare_speech_training_batch
 from .speech_training import SpeechRecognitionTrainingStep, train_speech_recognition_step
+from .image_data import NativeImageTrainingBatch, NativeImageTrainingRecord, prepare_native_image_training_batch
+from .image_batch_training import NativeImageBatchStep, train_native_image_batch
 
 __all__ = [
     "GenerationFeedbackLoss", "train_generation_feedback_step",
@@ -25,4 +27,6 @@ __all__ = [
     "TTSTrainingStep", "VocoderTrainingStep", "train_tts_step", "train_vocoder_step",
     "SpeechTrainingBatch", "SpeechTrainingRecord", "prepare_speech_training_batch",
     "SpeechRecognitionTrainingStep", "train_speech_recognition_step",
+    "NativeImageTrainingBatch", "NativeImageTrainingRecord", "prepare_native_image_training_batch",
+    "NativeImageBatchStep", "train_native_image_batch",
 ]
