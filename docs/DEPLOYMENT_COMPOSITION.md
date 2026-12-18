@@ -67,3 +67,22 @@ Registered direct-engine IDs are not silently treated as aliases for the
 native bundle. If neither an in-process native worker nor a distributed worker
 scheduler is configured, the gateway rejects job submission instead of
 creating work that can never be claimed.
+
+## Native visual reference conditioner
+
+The optional `reference_conditioner` can be created with
+`load_native_reference_conditioner` from
+`core24k.conditioning.native_reference`. The loader requires:
+- a `NativeReferenceConfig` whose context dimension matches both image and
+  video DiT text-context dimensions;
+- a checkpoint and JSON manifest for architecture
+  `24k-native-reference-projection`, revision `1`, with SHA-256 digest and
+  at least one completed training step;
+- a configured, verified face identity extractor and whole-body pose extractor.
+
+The adapter enforces tenant-authorized private asset reads and expected asset
+roles. It is not inference-ready without the trained projection checkpoint and
+the face/pose extractor dependencies. The queued native UI currently passes
+private asset references; canonical character profile/version resolution must
+still be connected to the queued job contract before identity locks can be
+claimed as active in that path.
