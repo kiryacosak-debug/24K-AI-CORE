@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-18
 Branch: `build/multimodal-media-ingestion`
-Latest source integration: native cognitive text generation now explicitly runs in evaluation + inference mode (`847dc95b2f00bfbe76a7e8bb8fa6b033819ce380`).
+Latest source integration: native cognitive text generation and optional CTC speech decoding now explicitly run in evaluation + inference mode (`847dc95b2f00bfbe76a7e8bb8fa6b033819ce380`, `a0310bc604e41c934396c1d964085e09966ad2cd`).
 
 ## Mission and hard boundaries
 - Build the complete independent 24K AI CORE application, not only the cognitive kernel.
