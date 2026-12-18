@@ -28,6 +28,9 @@ class NativeSpeechSynthesisService:
             raise ValueError("acoustic checkpoint is not marked synthesis-ready")
         if getattr(vocoder, "vocoder_ready", False) is not True:
             raise ValueError("vocoder checkpoint is not marked synthesis-ready")
+        speaker_table = getattr(acoustic_model, "speaker_embedding", None)
+        if speaker_table is None or any(x >= speaker_table.num_embeddings for x in authorized_speaker_ids):
+            raise ValueError("authorized speaker IDs must exist in the acoustic checkpoint speaker table")
         if not callable(getattr(tokenizer, "encode", None)):
             raise TypeError("tokenizer must provide encode(text)")
         self.acoustic_model = acoustic_model
