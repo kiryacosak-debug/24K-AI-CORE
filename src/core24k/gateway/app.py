@@ -1485,12 +1485,18 @@ def create_app(
     @app.get("/v1/jobs/{job_id}/events")
     def list_job_events(
         job_id: str,
+        after_sequence: int = 0,
+        limit: int = 100,
         context: PrincipalContext = __import__("fastapi").Depends(principal),
     ) -> dict[str, object]:
-        """Return the authenticated owner's sanitized lifecycle timeline for a job."""
+        """Return a bounded incremental lifecycle timeline for the authenticated owner."""
+        if after_sequence < 0 or not 1 <= limit <= 500:
+            raise HTTPException(status_code=422, detail="invalid event cursor or limit")
         try:
             # events_for performs the same tenant/owner visibility check as get().
             events = jobs.repository.events_for(job_id, context)
+            page = tuple(event for event in events if event.sequence > after_sequence)[:limit]
+            next_sequence = page[-1].sequence if page else after_sequence
             return {
                 "job_id": job_id,
                 "items": [
@@ -1502,8 +1508,10 @@ def create_app(
                         "reason_code": event.reason_code,
                         "created_at": event.created_at,
                     }
-                    for event in events
+                    for event in page
                 ],
+                "next_after_sequence": next_sequence,
+                "has_more": bool(page and any(event.sequence > next_sequence for event in events)),
             }
         except JobNotFound as exc:
             raise HTTPException(status_code=404, detail="job not found") from exc
