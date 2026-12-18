@@ -1189,6 +1189,29 @@ def create_app(
                 raise
             except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
                 raise HTTPException(status_code=404, detail="source asset is private or unavailable") from exc
+        edit_mask_asset_id = payload.get("edit_mask_asset_id")
+        if body.operation is JobOperation.EDIT:
+            if not isinstance(source_asset_id, str) or not source_asset_id:
+                raise HTTPException(status_code=422, detail="Edit requires a source image asset")
+            if not isinstance(edit_mask_asset_id, str) or not edit_mask_asset_id:
+                raise HTTPException(status_code=422, detail="precision Edit requires a binary mask asset")
+            if payload.get("source_rights_verified") is not True:
+                raise HTTPException(status_code=422, detail="Edit requires explicit source rights confirmation")
+            provenance = payload.get("source_rights_provenance")
+            if not isinstance(provenance, str) or not provenance.strip() or len(provenance) > 1000:
+                raise HTTPException(status_code=422, detail="Edit requires source rights provenance")
+            if assets is None or body.profile_id is None:
+                raise HTTPException(status_code=503, detail="private edit asset storage is not configured")
+            try:
+                mask_record, _mask_content = assets.read_private_asset(edit_mask_asset_id, context)
+                if mask_record.profile_id != body.profile_id:
+                    raise HTTPException(status_code=404, detail="edit mask is private or unavailable")
+            except HTTPException:
+                raise
+            except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
+                raise HTTPException(status_code=404, detail="edit mask is private or unavailable") from exc
+        elif edit_mask_asset_id is not None:
+            raise HTTPException(status_code=422, detail="edit mask is only valid for Edit")
         # Resolve all visual references at the gateway boundary. A worker must
         # never receive a cross-profile asset reference, even if a caller forges
         # job parameters outside the first-party UI.
