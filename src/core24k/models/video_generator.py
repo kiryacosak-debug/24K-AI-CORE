@@ -17,7 +17,7 @@ class NativeVideoGenerator(nn.Module):
     """
 
     architecture_id = "24k-native-video-generator"
-    architecture_revision = "2"
+    architecture_revision = "3"
 
     def __init__(
         self, *, vocab_size: int, latent_channels: int = 16,
@@ -36,6 +36,7 @@ class NativeVideoGenerator(nn.Module):
         self.autoencoder = NativeLatentAutoencoder(
             latent_channels=latent_channels, base_channels=vae_base_channels,
         )
+        self.generation_ready = False
         self.video_flow = VideoFlowDiT(
             latent_channels=latent_channels, width=video_width,
             depth=video_depth, heads=video_heads, patch_size=video_patch_size,
@@ -79,7 +80,9 @@ class NativeVideoGenerator(nn.Module):
         identity_features: Tensor | None = None,
         pose_keypoints: Tensor | None = None,
     ) -> Tensor:
-        """Generate [B,T,3,H,W] RGB clips from prompt tokens."""
+        """Generate [B,T,3,H,W] RGB clips from an approved trained checkpoint."""
+        if self.generation_ready is not True:
+            raise RuntimeError("native video generation requires a verified approved checkpoint")
         if type(frames) is not int or frames < 2:
             raise ValueError("frames must be an integer of at least two")
         if type(height) is not int or type(width) is not int or min(height, width) < 8:
