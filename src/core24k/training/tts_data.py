@@ -37,7 +37,7 @@ class TTSTrainingBatch:
 
 def prepare_tts_training_batch(
     records: Sequence[TTSTrainingRecord], *,
-    pad_token_id: int = 256, max_text_tokens: int = 512,
+    vocab_size: int = 259, pad_token_id: int = 256, max_text_tokens: int = 512,
     max_mel_frames: int = 4096, mel_bins: int = 80,
     max_speaker_id: int = 0,
 ) -> TTSTrainingBatch:
@@ -48,7 +48,7 @@ def prepare_tts_training_batch(
     """
     if not records:
         raise ValueError("at least one TTS training record is required")
-    if min(max_text_tokens, max_mel_frames, mel_bins) <= 0 or pad_token_id < 0 or max_speaker_id < 0:
+    if min(vocab_size, max_text_tokens, max_mel_frames, mel_bins) <= 0 or not 0 <= pad_token_id < vocab_size or max_speaker_id < 0:
         raise ValueError("invalid TTS batch limits")
     validated = []
     for record in records:
@@ -64,7 +64,7 @@ def prepare_tts_training_batch(
         pitch = [float(x) for x in record.token_pitch]
         energy = [float(x) for x in record.token_energy]
         count = len(ids)
-        if not 1 <= count <= max_text_tokens or any(x < 0 for x in ids) or any(x == pad_token_id for x in ids):
+        if not 1 <= count <= max_text_tokens or any(x < 0 or x >= vocab_size for x in ids) or any(x == pad_token_id for x in ids):
             raise ValueError("token IDs are empty, padded, or outside configured bounds")
         if not (len(durations) == len(pitch) == len(energy) == count):
             raise ValueError("duration, pitch and energy must align one-to-one with text tokens")
@@ -159,7 +159,7 @@ def waveform_to_log_mel(
         raise ValueError("waveform must be a mono floating-point tensor")
     if not bool(torch.isfinite(waveform).all()):
         raise ValueError("waveform contains non-finite samples")
-    if min(sample_rate, mel_bins, fft_size, hop_length) <= 0 or waveform.numel() < hop_length:
+    if min(sample_rate, mel_bins, fft_size, hop_length) <= 0 or fft_size < hop_length or waveform.numel() < hop_length:
         raise ValueError("invalid mel settings or waveform shorter than one hop")
     nyquist = sample_rate / 2.0
     upper = nyquist if max_frequency is None else float(max_frequency)
