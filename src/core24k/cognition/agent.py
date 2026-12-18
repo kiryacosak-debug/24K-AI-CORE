@@ -315,25 +315,29 @@ class NativeCognitiveAgent:
             )
             if memory is not None:
                 memory = {name: value.to(device) for name, value in memory.items()}
-        generated = model.generate(
-            input_ids,
-            max_new_tokens=max_new_tokens,
-            attention_mask=mask,
-            visual_inputs=visual,
-            images=image_batch,
-            video_clips=video_batch,
-            audio_waveforms=audio_batch,
-            semantic_node_features=graph_nodes,
-            semantic_edge_index=graph_edges,
-            semantic_relation_ids=graph_relations,
-            semantic_node_mask=graph_node_mask,
-            semantic_edge_mask=graph_edge_mask,
-            **(memory or {}),
-            temperature=temperature,
-            top_k=top_k,
-            do_sample=do_sample,
-            eos_token_id=self.tokenizer.EOS_ID,
-        )
+        # Generation is inference-only. Keep it in eval mode and disable autograd
+        # so each conversational turn does not retain a training graph in memory.
+        model.eval()
+        with torch.inference_mode():
+            generated = model.generate(
+                input_ids,
+                max_new_tokens=max_new_tokens,
+                attention_mask=mask,
+                visual_inputs=visual,
+                images=image_batch,
+                video_clips=video_batch,
+                audio_waveforms=audio_batch,
+                semantic_node_features=graph_nodes,
+                semantic_edge_index=graph_edges,
+                semantic_relation_ids=graph_relations,
+                semantic_node_mask=graph_node_mask,
+                semantic_edge_mask=graph_edge_mask,
+                **(memory or {}),
+                temperature=temperature,
+                top_k=top_k,
+                do_sample=do_sample,
+                eos_token_id=self.tokenizer.EOS_ID,
+            )
         continuation = tuple(int(value) for value in generated[0, len(token_ids):].tolist())
         return CognitiveGenerationResult(
             model_version=snapshot.version.version,
