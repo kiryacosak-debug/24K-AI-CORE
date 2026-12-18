@@ -39,7 +39,7 @@ class NativeTextToMel(nn.Module):
     def __init__(
         self, *, vocab_size: int, mel_bins: int = 80, width: int = 256,
         depth: int = 4, heads: int = 4, max_text_tokens: int = 512,
-        max_mel_frames: int = 4096, pad_token_id: int = 0,
+        max_mel_frames: int = 4096, pad_token_id: int = 256,
         speaker_count: int = 1,
     ) -> None:
         super().__init__()
