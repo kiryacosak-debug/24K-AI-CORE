@@ -42,10 +42,12 @@ def _metadata(value: Mapping[str, Any]) -> dict[str, Any]:
     for key in ("tokenizer_vocab_size", "pad_token_id", "training_steps"):
         if type(result[key]) is not int or result[key] <= 0:
             raise ValueError(f"{key} must be a positive integer")
+    if result["pad_token_id"] >= result["tokenizer_vocab_size"]:
+        raise ValueError("PAD token ID must be inside tokenizer vocabulary")
     if result["quality_gate_passed"] is not True:
         raise PermissionError("image checkpoint has not passed the external quality gate")
     consents = result["consent_record_ids"]
-    if not isinstance(consents, list) or not consents or any(not isinstance(x, str) or not x.strip() for x in consents):
+    if not isinstance(consents, list) or not consents or any(not isinstance(x, str) or not x.strip() for x in consents) or len(set(consents)) != len(consents):
         raise ValueError("image checkpoint requires explicit dataset consent references")
     return result
 
