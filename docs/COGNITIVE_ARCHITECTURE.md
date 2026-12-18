@@ -54,6 +54,7 @@ These flags describe configured code paths, not trained competence or quality.
 - Audio ingestion currently accepts WAV only; MP3, AAC, OGG, FLAC, and browser-recorded
   codecs are not decoded by this boundary. Rights provenance is an account-holder
   assertion and is not independently verified.
+- Native image generation now includes a rights-aware dataset batch builder, a joint text/latent-autoencoder/FlowDiT optimizer entry point, and an architecture-bound approved-checkpoint loader. Inference is gated until an explicitly approved trained checkpoint is loaded. The generator and training pipeline remain untrained; no image weights, dataset, detector, pose estimator, or quality evaluator are bundled. See `NATIVE_IMAGE_GENERATION.md`.
 - Image and video encoders require suitable training data and learned weights;
   their presence does not imply broad visual understanding.
 - Durable memory depends on configured stores, tenant context, and migrations.
