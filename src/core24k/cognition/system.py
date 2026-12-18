@@ -757,6 +757,7 @@ class NativeCognitiveSystem:
             context_ref=self._semantic_context_ref(context),
             tenant_id=context.tenant.tenant_id,
             limit=limit,
+            context=context,
         )
 
     def converse(
