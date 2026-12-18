@@ -1,0 +1,30 @@
+# 24K AI CORE — Module Registry
+
+Status meanings:
+- **Present**: source module exists.
+- **Integrated in code**: explicit adapter or call path connects it to another module.
+- **Runtime-ready**: required runtime resources/configuration are available. This is not implied by source code.
+- **Trained**: approved trained weights/checkpoint exist and have been loaded. Architecture alone is not trained.
+
+| Area | Existing implementation | Integration status | Remaining to close software bar |
+|---|---|---|---|
+| Gateway/UI | `gateway/app.py`, `gateway/ui.html` | Present; routes and UI connected | One deployment composition with real dependencies; align model selector and queue contract |
+| Application composition | `application.py`, `jobs/application.py` | Gateway and native worker now share repository/assets/cognition in explicit factory | Deployment config and actual service dependencies |
+| Job lifecycle | `jobs/engine.py`, `jobs/postgres.py`, `jobs/sqlite.py` | Gateway queue and worker abstractions exist | Select and supply durable DB repository in deployment |
+| Native worker | `jobs/worker.py`, `jobs/native_runtime.py` | Generate/Edit/Video operation mapping exists | Runtime checkpoints, identity conditioner, worker deployment |
+| Private media | `storage/private_assets.py`, `jobs/private_tensor_assets.py` | Native outputs can be stored; gateway lists/reads assets | Production storage configuration and lifecycle policies |
+| Gallery | `gateway/ui.html`, `/v1/assets` | Private gallery previews images/video/audio; job result preview exists | Confirm end-to-end in a live runtime |
+| Precision Edit | `editing/private_asset_loader.py`, `jobs/native_backend.py` | Source/mask load, rights/provenance checks, protected-pixel compositing integrated | Trained edit/generation model and operational runtime |
+| Identity/profile | `identity/`, `conditioning/image_references.py`, `conditioning/video_references.py` | Canonical profile and reference contracts exist; gateway has optional wiring | Trained face/pose/body extractors and native worker conditioner |
+| Native image | `models/flow_dit.py`, `engines/native_image.py`, `jobs/native_backend.py` | Architecture and verified-checkpoint loader exist | Approved trained weights, VAE, inference host |
+| Native video | `models/video_flow_dit.py`, `engines/native_video.py`, `jobs/native_backend.py` | Architecture, export, and temporal evaluation gate exist | Trained temporal weights, motion conditioning, inference host |
+| Conversation/language | `cognition/`, `conditioning/cognitive.py`, gateway turn route | Cognitive route and serving adapter exist | Confirm single cognitive runtime construction and trained language model |
+| Memory/retrieval | cognitive memory and persistence modules | Multiple memory paths exist | Reconcile hybrid index/search/reranker and durable runtime wiring |
+| Safe tools | cognition/tool policy and gateway execution route | Policy/approval route exists | Production allowlisted tool registry and isolated executor hardening |
+| Audio ingest | `data/audio_preprocessing.py`, audio turn route | Upload/preprocessing and cognitive route exist | Runtime ASR/encoder, persistent transcript/audio experience wiring |
+| Speech output | TTS architecture/service route | Route is dependency-injected | Trained TTS checkpoint and configured service |
+| Learning/calibration | `learning/`, cognition feedback/consolidation modules | Architecture and feedback paths exist | One connected durable learning loop; controlled promotion pipeline |
+| Search/RAG | semantic/episodic retrieval modules | Retrieval exists in parts | Unified hybrid search/index/rerank and source-aware retrieval |
+| Training pipeline | training/checkpoint/evaluation modules | Scaffolding and gates exist | Curated licensed datasets, trainers, compute, approved checkpoints |
+
+No row should be promoted to Runtime-ready or Trained without explicit evidence recorded in this repository.
