@@ -65,3 +65,12 @@
   - Health readiness reports whether a safe tool executor is configured.
   - Commits: `7362bbecfa9a7bfb293052e280a839b252f28b91`, `28df61083dd7aa79d20446dcfaa0f099127c0fe4`, `de5f3ac2e88e8a52d4457cc5484d9fa2de9c1b64`.
   - No tests, CI, or deployment run.
+
+- Hybrid retrieval and durable source provenance (2026-12-18):
+  - Unified retrieval now computes corpus-aware BM25 lexical scores across candidate memories and fuses independent semantic-relation, evidence, verified-episode and source-record channel ranks using reciprocal-rank fusion.
+  - Added `PostgresProvenanceMemory`: append-only tenant-scoped records with rights/license/provenance metadata, tags, confidence, and tenant-authenticated retrieval.
+  - Integrated provenance storage into `NativeCognitiveSystem.with_postgres_memory`; it uses the supplied provenance connection factory or the primary PostgreSQL connection factory.
+  - Propagated authenticated tenant context from `NativeCognitiveSystem.retrieve_unified_memory` through `CognitiveMemory.retrieve_unified` to persistent provenance retrieval.
+  - Health readiness reports persistent provenance source-store configuration.
+  - Commits: `15d3dd2aa8dfc9f88d87339f2c505fb8a5d3c4cb`, `4273dbdd713d7f54f11287e2c10638c751f7c76d`, `417cd6b1961f9031b36fc82ad3af8a2b3ea43c16`, `2e4670c74a243486b388f9f801914dfe7ea88a36`, `d21a3090e6d99b01cf313136d45c9d4e655e494b`, `db3697ea3bcb8257620db221b7529ba334661cdc`, `701443e97fdb7391abd4961fa171321206434ae8`, `fcb02d8e4a20600a6eae4a7b6a51d08cd12bfd61`, `9a66576f2f7e0ae0eb9bd30c147b99135f04d37a`, `29cd37d7b83677795971e4f3e6a5597fcf7a4c2a`, `292faafdfe4ab6dcc89fb302d9bb1813dd631a1b`.
+  - No tests, CI, or deployment run.
