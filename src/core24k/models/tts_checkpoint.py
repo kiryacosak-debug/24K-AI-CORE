@@ -169,6 +169,8 @@ def load_native_speech_synthesis_service(
 ) -> object:
     """Load a verified checkpoint and return a ready-to-inject synthesis service."""
     expected = _validate_metadata(expected_metadata)
+    if getattr(tokenizer, "TOKENIZER_ID", None) != expected["tokenizer_id"]:
+        raise ValueError("provided tokenizer identity does not match checkpoint")
     if getattr(tokenizer, "vocab_size", None) != expected["tokenizer_vocab_size"]:
         raise ValueError("provided tokenizer does not match checkpoint vocabulary")
     if getattr(tokenizer, "PAD_ID", None) != expected["pad_token_id"]:
