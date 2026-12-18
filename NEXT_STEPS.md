@@ -29,3 +29,9 @@ Current next coding target: step 4, cognitive runtime reconciliation. Durable co
 - [x] Link rights-attested private audio turns to existing associative-memory ingestion when configured; expose `persisted_in_associative_memory` or `not_configured` in the response.
 - [ ] Configure the durable associative-memory backend in the deployment provider and verify real persisted audio retrieval after user approval.
 - [ ] Continue ASR/TTS training and checkpoint integration as separate model tracks.
+
+
+## Latest application integration
+- [x] Add an explicit readiness contract to `/health`: `readiness.ready` and `readiness.missing_components`, separate from gateway liveness.
+- [ ] Use the readiness report to finish wiring the deployment provider's durable stores, trained checkpoint bundle, identity conditioner and worker process.
+- [ ] Validate full Generate/Edit/Video execution only after user approval; no tests, CI or deployment have been run.
