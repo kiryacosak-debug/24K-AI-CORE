@@ -27,4 +27,7 @@ Status meanings:
 | Search/RAG | semantic/episodic retrieval modules | Retrieval exists in parts | Unified hybrid search/index/rerank and source-aware retrieval |
 | Training pipeline | training/checkpoint/evaluation modules | Scaffolding and gates exist | Curated licensed datasets, trainers, compute, approved checkpoints |
 
+
+| Audio experience memory | `gateway/app.py`, `cognition/system.py` | Rights-attested audio turns call the existing associative-memory ingestion path when configured; API reports persistence state | Configure durable associative memory in deployment; confirm end-to-end after approval. ASR remains untrained until an approved checkpoint is loaded |
+
 No row should be promoted to Runtime-ready or Trained without explicit evidence recorded in this repository.
