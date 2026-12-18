@@ -45,3 +45,20 @@ verify architecture revision, tokenizer vocabulary, sample rate, speaker scope,
 training provenance and approval metadata, then expose authenticated audio
 generation and playback. Until then, CORE must not present random weights as
 speech.
+
+## Serving integration
+
+`NativeSpeechSynthesisService` is the checkpoint-gated serving boundary. It
+requires synthesis-ready acoustic and vocoder modules, checkpoint and approval
+record identifiers, and an explicit allowlist of speaker IDs that exist in the
+checkpoint's speaker table. It emits mono 16-bit PCM WAV at the configured sample
+rate (24 kHz by default). The default vocoder upsampling product is 256 samples
+per mel frame.
+
+The authenticated gateway accepts `POST /v1/cognition/speech/generate`
+when a deployment injects the approved service. The route first verifies access
+to the requested private profile, then returns `audio/wav` with private,
+no-store headers. The CORE web UI includes text, authorized speaker ID, pace,
+pitch and energy controls plus explicit playback. Without an injected approved
+checkpoint service the route returns unavailable; random model weights cannot
+generate user-facing voice output.
