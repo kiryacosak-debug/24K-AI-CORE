@@ -77,11 +77,15 @@ class PostgresProvenanceMemory:
                     ))
 
     def retrieve(
-        self, query: str, *, context: PrincipalContext, limit: int = 5,
+        self, query: str, *, tenant_id: str, limit: int = 5,
         memory_types: tuple[str, ...] | None = None,
-        require_verified: bool = True,
+        require_verified: bool = True, context: PrincipalContext | None = None,
     ) -> tuple[RetrievalHit, ...]:
-        tenant_id = self._authorize(context)
+        if context is None:
+            raise TypeError("authenticated PrincipalContext is required for persistent retrieval")
+        authorized_tenant = self._authorize(context)
+        if tenant_id != authorized_tenant:
+            raise PermissionError("retrieval tenant does not match authenticated context")
         if not isinstance(query, str) or not query.strip():
             raise ValueError("query must be non-empty")
         if type(limit) is not int or limit < 0:
