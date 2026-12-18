@@ -1248,29 +1248,72 @@ def create_app(
                 raise HTTPException(status_code=422, detail=f"invalid {field_name}")
             if asset_id is not None and asset_id in reference_ids:
                 raise HTTPException(status_code=422, detail="visual reference roles must not be duplicated")
-        visual_refs = list(reference_ids)
-        if face_reference_id is not None:
-            visual_refs.append(face_reference_id)
-        if pose_reference_id is not None:
-            visual_refs.append(pose_reference_id)
-        if len(set(visual_refs)) != len(visual_refs):
+        if len(set(reference_ids)) != len(reference_ids):
             raise HTTPException(status_code=422, detail="visual reference IDs must be unique")
-        if visual_refs and (assets is None or body.profile_id is None):
+        if reference_ids and (assets is None or body.profile_id is None):
             raise HTTPException(status_code=503, detail="private visual reference storage is not configured")
-        for asset_id in visual_refs:
+        # General references are private asset IDs. Face/pose values are
+        # canonical identity-reference IDs and must never be treated as asset IDs.
+        for asset_id in reference_ids:
             try:
                 record, _content = assets.read_private_asset(asset_id, context)
                 if record.profile_id != body.profile_id:
                     raise HTTPException(status_code=404, detail="visual reference is private or unavailable")
                 actual_kind = getattr(record.asset_kind, "value", record.asset_kind)
-                if asset_id == face_reference_id and actual_kind != "face_reference":
-                    raise HTTPException(status_code=422, detail="face reference must use a face-reference asset")
-                if asset_id == pose_reference_id and actual_kind != "pose_reference":
-                    raise HTTPException(status_code=422, detail="pose reference must use a pose-reference asset")
+                if actual_kind in {"face_reference", "pose_reference", "audio_input"}:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="general visual references must be Other image assets; use canonical identity roles for face/pose",
+                    )
             except HTTPException:
                 raise
             except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
                 raise HTTPException(status_code=404, detail="visual reference is private or unavailable") from exc
+        if face_reference_id is not None or pose_reference_id is not None:
+            if identity_reference_bank is None or identity_profile_registry is None:
+                raise HTTPException(status_code=503, detail="canonical identity storage is not configured")
+            character_id = payload.get("character_id")
+            identity_version = payload.get("identity_profile_version")
+            if not isinstance(character_id, str) or not character_id.strip():
+                raise HTTPException(status_code=422, detail="canonical face/pose references require character_id")
+            if identity_version is not None and (
+                type(identity_version) is not int or identity_version < 1
+            ):
+                raise HTTPException(status_code=422, detail="invalid identity_profile_version")
+            try:
+                scoped_profiles = identity_profile_registry.for_context(context)
+                canonical = scoped_profiles.get(character_id, identity_version)
+                scoped_references = (
+                    identity_reference_bank.for_context(context)
+                    if callable(getattr(identity_reference_bank, "for_context", None))
+                    else identity_reference_bank
+                )
+                for reference_id, role, expected in (
+                    (face_reference_id, "face", canonical.canonical_face_reference_id),
+                    (pose_reference_id, "pose", canonical.canonical_pose_reference_id),
+                ):
+                    if reference_id is None:
+                        continue
+                    if not expected or reference_id != expected:
+                        raise PermissionError(f"{role} reference does not match the selected canonical profile")
+                    reference = scoped_references.get(reference_id)
+                    if reference.character_id != character_id:
+                        raise PermissionError(f"{role} reference belongs to another character")
+                    if not reference.rights_verified or not reference.rights_provenance.strip():
+                        raise PermissionError(f"{role} reference has no rights attestation")
+                    prefix = "private-asset://"
+                    if not reference.asset_uri.startswith(prefix):
+                        raise PermissionError(f"{role} reference is not backed by a private asset")
+                    asset_id = reference.asset_uri[len(prefix):]
+                    record, _content = assets.read_private_asset(asset_id, context)
+                    actual_kind = getattr(record.asset_kind, "value", record.asset_kind)
+                    required_kind = "face_reference" if role == "face" else "pose_reference"
+                    if record.profile_id != body.profile_id or actual_kind != required_kind:
+                        raise PermissionError(f"{role} reference asset is private, mismatched, or unavailable")
+            except HTTPException:
+                raise
+            except (AssetStorageError, PermissionError, KeyError, LookupError, ValueError, TypeError) as exc:
+                raise HTTPException(status_code=403, detail="canonical identity reference is invalid or unavailable") from exc
         try:
             job = jobs.submit(
                 JobRequest(body.operation, payload, key, body.profile_id, body.max_attempts),
