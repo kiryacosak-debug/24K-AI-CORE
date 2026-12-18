@@ -33,6 +33,12 @@ class NativeSpeechSynthesisService:
             raise ValueError("authorized speaker IDs must exist in the acoustic checkpoint speaker table")
         if not callable(getattr(tokenizer, "encode", None)):
             raise TypeError("tokenizer must provide encode(text)")
+        acoustic_device = next(acoustic_model.parameters()).device
+        vocoder_device = next(vocoder.parameters()).device
+        if acoustic_device != vocoder_device:
+            raise ValueError("acoustic model and vocoder must be loaded on the same device")
+        acoustic_model.eval()
+        vocoder.eval()
         self.acoustic_model = acoustic_model
         self.vocoder = vocoder
         self.tokenizer = tokenizer
