@@ -51,6 +51,10 @@ def save_tts_checkpoint(
         raise ValueError("tokenizer PAD ID does not match acoustic model")
     if meta["hop_length"] != int(torch.tensor(vocoder.upsample_factors).prod().item()):
         raise ValueError("mel hop length must equal the vocoder upsampling product")
+    if meta["pad_token_id"] != acoustic_model.pad_token_id:
+        raise ValueError("tokenizer PAD ID does not match acoustic model")
+    if meta["hop_length"] != int(torch.tensor(vocoder.upsample_factors).prod().item()):
+        raise ValueError("mel hop length must equal the vocoder upsampling product")
     if meta["mel_bins"] != acoustic_model.mel_bins or meta["mel_bins"] != vocoder.mel_bins:
         raise ValueError("mel-bin metadata does not match both TTS modules")
     if any(x >= acoustic_model.speaker_embedding.num_embeddings for x in meta["authorized_speaker_ids"]):
@@ -73,8 +77,25 @@ def save_tts_checkpoint(
             "upsample_factors": list(vocoder.upsample_factors),
         },
     }
+    architecture = {
+        "acoustic": {
+            "id": acoustic_model.architecture_id, "revision": acoustic_model.architecture_revision,
+            "vocab_size": acoustic_model.vocab_size, "mel_bins": acoustic_model.mel_bins,
+            "width": acoustic_model.width, "depth": acoustic_model.depth, "heads": acoustic_model.heads,
+            "max_text_tokens": acoustic_model.max_text_tokens,
+            "max_mel_frames": acoustic_model.max_mel_frames,
+            "pad_token_id": acoustic_model.pad_token_id,
+            "speaker_count": acoustic_model.speaker_embedding.num_embeddings,
+        },
+        "vocoder": {
+            "id": vocoder.architecture_id, "revision": vocoder.architecture_revision,
+            "mel_bins": vocoder.mel_bins, "channels": vocoder.channels,
+            "upsample_factors": list(vocoder.upsample_factors),
+        },
+    }
     payload = {
         "schema": CHECKPOINT_SCHEMA,
+        "architecture": architecture,
         "architecture": architecture,
         "metadata": meta,
         "acoustic_state": acoustic_model.state_dict(),
@@ -126,8 +147,30 @@ def load_approved_tts_checkpoint(
     }
     if payload.get("architecture") != expected_architecture:
         raise ValueError("checkpoint architecture does not match instantiated TTS models")
+    expected_architecture = {
+        "acoustic": {
+            "id": acoustic_model.architecture_id, "revision": acoustic_model.architecture_revision,
+            "vocab_size": acoustic_model.vocab_size, "mel_bins": acoustic_model.mel_bins,
+            "width": acoustic_model.width, "depth": acoustic_model.depth, "heads": acoustic_model.heads,
+            "max_text_tokens": acoustic_model.max_text_tokens,
+            "max_mel_frames": acoustic_model.max_mel_frames,
+            "pad_token_id": acoustic_model.pad_token_id,
+            "speaker_count": acoustic_model.speaker_embedding.num_embeddings,
+        },
+        "vocoder": {
+            "id": vocoder.architecture_id, "revision": vocoder.architecture_revision,
+            "mel_bins": vocoder.mel_bins, "channels": vocoder.channels,
+            "upsample_factors": list(vocoder.upsample_factors),
+        },
+    }
+    if payload.get("architecture") != expected_architecture:
+        raise ValueError("checkpoint architecture does not match instantiated TTS models")
     if metadata["tokenizer_vocab_size"] != acoustic_model.vocab_size:
         raise ValueError("checkpoint tokenizer vocabulary does not match acoustic model")
+    if metadata["pad_token_id"] != acoustic_model.pad_token_id:
+        raise ValueError("checkpoint PAD ID does not match acoustic model")
+    if metadata["hop_length"] != int(torch.tensor(vocoder.upsample_factors).prod().item()):
+        raise ValueError("checkpoint hop length does not match vocoder upsampling product")
     if metadata["pad_token_id"] != acoustic_model.pad_token_id:
         raise ValueError("checkpoint PAD ID does not match acoustic model")
     if metadata["hop_length"] != int(torch.tensor(vocoder.upsample_factors).prod().item()):
