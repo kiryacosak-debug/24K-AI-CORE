@@ -13,6 +13,7 @@ from .vision_encoder import NativeVisionEncoder
 from .text_to_speech import NativeMelVocoder, NativeTextToMel
 from .speech_synthesis_service import NativeSpeechSynthesisService
 from .tts_checkpoint import load_approved_tts_checkpoint, load_native_speech_synthesis_service, save_tts_checkpoint
+from .speech_checkpoint import load_approved_speech_recognition_checkpoint, save_speech_recognition_checkpoint
 
 # Backward-compatible descriptive name for the native video flow backbone.
 NativeVideoFlowDiT = VideoFlowDiT
@@ -24,5 +25,6 @@ __all__ = [
     "NativeVideoGenerator", "NativeVideoPerception", "NativeVisionEncoder",
     "NativeMelVocoder", "NativeTextToMel", "NativeSpeechSynthesisService",
     "load_approved_tts_checkpoint", "load_native_speech_synthesis_service", "save_tts_checkpoint",
+    "load_approved_speech_recognition_checkpoint", "save_speech_recognition_checkpoint",
     "SemanticGraphOutput", "VideoFlowDiT", "sample_video_flow",
 ]
