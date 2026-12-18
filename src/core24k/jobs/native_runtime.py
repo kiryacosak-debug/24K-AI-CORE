@@ -64,6 +64,7 @@ def create_native_backends(
     video_model_proof: TrainedModelProof,
     autoencoder_proof: TrainedModelProof,
     device: torch.device,
+    reference_conditioner: Any | None = None,
 ) -> tuple[NativeImageBackend, NativeVideoBackend]:
     """Compose Generate/Edit/Video around one shared, active cognitive brain.
 
@@ -88,6 +89,7 @@ def create_native_backends(
         assets=assets,
         model_proof=image_model_proof,
         autoencoder_proof=autoencoder_proof,
+        reference_conditioner=reference_conditioner,
         device=device,
     )
     video_backend = NativeVideoBackend(
@@ -97,6 +99,7 @@ def create_native_backends(
         assets=assets,
         model_proof=video_model_proof,
         autoencoder_proof=autoencoder_proof,
+        reference_conditioner=reference_conditioner,
         device=device,
     )
     return image_backend, video_backend
