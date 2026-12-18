@@ -109,6 +109,7 @@ class NativeAudioPerception(nn.Module):
         if width % heads:
             raise ValueError("audio encoder width must be divisible by heads")
         self.sample_rate, self.frame_length, self.hop_length = sample_rate, frame_length, hop_length
+        self.width, self.depth, self.heads = width, depth, heads
         self.max_audio_tokens = max_audio_tokens
         self.frontend = nn.Conv1d(1, width, kernel_size=frame_length, stride=hop_length)
         self.position = nn.Embedding(max_audio_tokens, width)
