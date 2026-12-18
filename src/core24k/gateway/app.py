@@ -1103,26 +1103,31 @@ def create_app(
         ):
             if registry is None:
                 continue
-            list_models = getattr(registry, "list_models", None)
-            if not callable(list_models):
-                continue
-            for record in list_models():
-                info = getattr(record, "engine", None)
-                info = getattr(info, "info", None)
-                manifest = getattr(record, "manifest", None)
-                resources = getattr(manifest, "resources", None)
-                if info is None or manifest is None:
-                    continue
+            # ModelRegistry exposes concrete Engine objects via all(); do not
+            # depend on a manifest/list_models API that this registry lacks.
+            for engine in registry.all():
+                info = engine.info
+                resources = info.resources
                 items.append({
-                    "model_id": str(getattr(manifest, "model_id", info.model_id)),
-                    "version": str(getattr(manifest, "version", info.version)),
+                    "model_id": info.model_id,
+                    "version": info.version,
                     "modality": modality,
-                    "tasks": [task.value for task in getattr(manifest, "tasks", ())],
-                    "enabled": bool(getattr(record, "enabled", False)),
-                    "requires_gpu": bool(getattr(resources, "requires_gpu", False)),
-                    "supported_devices": list(getattr(resources, "supported_devices", ())),
-                    "minimum_vram_mb": int(getattr(resources, "minimum_vram_mb", 0)),
-                    "minimum_ram_mb": int(getattr(resources, "minimum_ram_mb", 0)),
+                    "tasks": [task.value for task in info.tasks],
+                    "enabled": bool(info.enabled),
+                    "requires_gpu": bool(resources.requires_gpu),
+                    "supported_devices": list(resources.supported_devices),
+                    "minimum_vram_mb": int(resources.minimum_vram_mb),
+                    "minimum_ram_mb": int(resources.minimum_ram_mb),
+                    "checkpoint_ready": (
+                        getattr(getattr(engine, "model", None), "generation_ready", None)
+                        if modality == "video" else
+                        getattr(getattr(getattr(engine, "pipeline", None), "generator", None),
+                                "generation_ready", None)
+                    ),
+                    "temporal_evaluation": (
+                        getattr(engine, "temporal_evaluator", None) is not None
+                        if modality == "video" else None
+                    ),
                 })
         items.sort(key=lambda item: (str(item["modality"]), str(item["model_id"])))
         return {"items": items, "count": len(items)}
