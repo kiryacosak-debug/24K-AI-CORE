@@ -70,3 +70,22 @@ and deployment remain unverified until the owner authorizes validation.
 ## Native video sequence pipeline
 
 The video stack now includes rights-attested sequence records, timestamp/FPS alignment checks, native tokenizer-bound batching, joint latent flow training with adjacent-frame temporal-velocity supervision, optional measured per-frame identity-consistency reporting, and architecture-bound approval-gated checkpoints. The runtime refuses native video inference until a trusted approval verifier accepts the checkpoint metadata and strict model weights load successfully. See `docs/NATIVE_VIDEO_GENERATION.md`. This is architecture and training infrastructure only; no trained video weights, approved checkpoint, or independent video-quality certification are bundled.
+
+## Unified retrieval and source provenance
+
+The authenticated memory search route returns a unified set of semantic
+relations, linked evidence, explicitly verified episodes, and rights-checked
+source records. Ranking combines corpus-aware BM25 lexical relevance with
+reciprocal-rank fusion across the candidate channels. Every result retains its
+epistemic status and source/evidence references; rights verification is not
+treated as factual verification.
+
+The PostgreSQL provenance adapter stores source text and metadata (tenant,
+source, license, rights attestation, provenance, tags, confidence and timestamp)
+and requires authenticated tenant context for writes and retrieval. The
+integrated cognitive factory wires this store into the shared CognitiveMemory.
+
+This is not yet dense semantic RAG: no trained embedding index or cross-encoder
+reranker is implied. Native associative memory and the semantic graph remain
+separate retrieval/reasoning mechanisms until their query and evaluation
+contracts are integrated.
