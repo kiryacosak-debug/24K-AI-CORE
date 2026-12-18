@@ -1189,6 +1189,49 @@ def create_app(
                 raise
             except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
                 raise HTTPException(status_code=404, detail="source asset is private or unavailable") from exc
+        # Resolve all visual references at the gateway boundary. A worker must
+        # never receive a cross-profile asset reference, even if a caller forges
+        # job parameters outside the first-party UI.
+        reference_ids = payload.get("reference_ids", [])
+        face_reference_id = payload.get("face_reference_id")
+        pose_reference_id = payload.get("pose_reference_id")
+        if not isinstance(reference_ids, list) or len(reference_ids) > 8 or any(
+            not isinstance(item, str) or not item or len(item) > 128 for item in reference_ids
+        ):
+            raise HTTPException(status_code=422, detail="invalid visual reference list")
+        for field_name, asset_id, expected_kind in (
+            ("face_reference_id", face_reference_id, "face_reference"),
+            ("pose_reference_id", pose_reference_id, "pose_reference"),
+        ):
+            if asset_id is not None and (
+                not isinstance(asset_id, str) or not asset_id or len(asset_id) > 128
+            ):
+                raise HTTPException(status_code=422, detail=f"invalid {field_name}")
+            if asset_id is not None and asset_id in reference_ids:
+                raise HTTPException(status_code=422, detail="visual reference roles must not be duplicated")
+        visual_refs = list(reference_ids)
+        if face_reference_id is not None:
+            visual_refs.append(face_reference_id)
+        if pose_reference_id is not None:
+            visual_refs.append(pose_reference_id)
+        if len(set(visual_refs)) != len(visual_refs):
+            raise HTTPException(status_code=422, detail="visual reference IDs must be unique")
+        if visual_refs and (assets is None or body.profile_id is None):
+            raise HTTPException(status_code=503, detail="private visual reference storage is not configured")
+        for asset_id in visual_refs:
+            try:
+                record, _content = assets.read_private_asset(asset_id, context)
+                if record.profile_id != body.profile_id:
+                    raise HTTPException(status_code=404, detail="visual reference is private or unavailable")
+                actual_kind = getattr(record.asset_kind, "value", record.asset_kind)
+                if asset_id == face_reference_id and actual_kind != "face_reference":
+                    raise HTTPException(status_code=422, detail="face reference must use a face-reference asset")
+                if asset_id == pose_reference_id and actual_kind != "pose_reference":
+                    raise HTTPException(status_code=422, detail="pose reference must use a pose-reference asset")
+            except HTTPException:
+                raise
+            except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
+                raise HTTPException(status_code=404, detail="visual reference is private or unavailable") from exc
         try:
             job = jobs.submit(
                 JobRequest(body.operation, payload, key, body.profile_id, body.max_attempts),
