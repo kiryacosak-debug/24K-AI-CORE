@@ -13,7 +13,7 @@ Work top-to-bottom. Do not reopen completed items unless source inspection shows
 ## Second progress bar — cognitive architecture integration
 7. Reconcile all cognitive modules into one lifecycle and persistence map.
 8. Complete hybrid search/RAG (lexical + semantic retrieval, source metadata, ranking/reranking) using existing stores and encoders where available.
-9. Complete safe tool execution with isolated execution boundaries, timeout/resource limits, audit trail, approval flow, and injection-resistant input/output handling.
+9. Safe tool route and existing scope/approval gate are now connected. Remaining: add bounded isolated execution, timeout/resource limits, durable audit trail, and injection-resistant input/output handling before registering operational tools.
 10. Connect feedback, consolidation, calibration, experiment registration, evaluation, and gated model promotion into one durable learning loop.
 
 ## Only after both bars
