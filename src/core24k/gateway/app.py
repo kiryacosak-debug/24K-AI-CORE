@@ -1145,19 +1145,45 @@ def create_app(
                 "native_worker": "running" if worker_alive else "not_running" if worker_configured else "not_configured",
                 "resource_outbox": "running" if outbox_alive else "not_running" if outbox_configured else "not_configured",
             })
+        bundle = getattr(app.state, "native_model_bundle", None)
+        cognitive_checkpoint_ready = False
+        if cognitive_system is not None:
+            runtime = getattr(cognitive_system, "runtime", None)
+            model_id = getattr(cognitive_system, "model_id", None)
+            resolve_active = getattr(runtime, "resolve_active", None)
+            if callable(resolve_active) and isinstance(model_id, str):
+                try:
+                    resolve_active(model_id)
+                    cognitive_checkpoint_ready = True
+                except Exception:
+                    cognitive_checkpoint_ready = False
         return {
             "status": "ok",
             "component": "gateway",
             "native_worker": "running" if worker_alive else "not_configured",
             "resource_outbox": "running" if outbox_alive else "not_configured",
+            "readiness": {
+                "cognitive_checkpoint_loaded": cognitive_checkpoint_ready,
+                "conversation_memory_persistent": getattr(cognitive_system, "conversation_store", None) is not None,
+                "semantic_memory_persistent": getattr(cognitive_system, "semantic_store", None) is not None,
+                "feedback_store_configured": getattr(cognitive_system, "feedback_store", None) is not None,
+                "experience_store_configured": getattr(cognitive_system, "experience_store", None) is not None,
+                "native_model_bundle_loaded": bundle is not None,
+                "image_checkpoint_loaded": bool(bundle is not None and getattr(bundle, "image", None) is not None),
+                "video_checkpoint_loaded": bool(bundle is not None and getattr(bundle, "video", None) is not None),
+                "autoencoder_checkpoint_loaded": bool(bundle is not None and getattr(bundle, "autoencoder", None) is not None),
+                "native_reference_conditioner_loaded": getattr(app.state, "native_reference_conditioner", None) is not None,
+                "native_worker_running": worker_alive,
+            },
             "capabilities": {
                 "cognition": cognitive_system is not None,
                 "native_speech_synthesis": speech_synthesis_service is not None,
-                "native_image_generation": image_model_registry is not None and image_runtime_manager is not None,
-                "native_video_generation": video_model_registry is not None and video_runtime_manager is not None,
+                "native_image_generation": native_worker is not None or (image_model_registry is not None and image_runtime_manager is not None),
+                "native_video_generation": native_worker is not None or (video_model_registry is not None and video_runtime_manager is not None),
                 "private_profiles": profiles is not None,
                 "private_assets": assets is not None,
                 "canonical_identity": identity_profile_registry is not None and identity_reference_bank is not None,
+                "native_reference_conditioning": getattr(app.state, "native_reference_conditioner", None) is not None,
                 "distributed_workers": resource_scheduler is not None,
             },
         }
