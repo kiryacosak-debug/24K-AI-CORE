@@ -37,3 +37,8 @@ Loading uses PyTorch `weights_only=True`, strict state-dictionary loading and ex
 ## Current limitations
 
 The repository now contains the native architecture, sequence batch contract, flow-training path, checkpoint lifecycle and runtime gate. It does not contain a licensed production-scale video dataset, trained model weights, an approved checkpoint, or independently validated identity/motion evaluators. Therefore this is a buildable training and governance pipeline, not yet a trained or quality-certified text-to-video product. No tests, CI, merge or deployment were run as part of this construction step.
+
+
+## Runtime acceptance gate
+
+NativeVideoEngine requires a configured per-frame temporal evaluator by default. If no evaluator is configured, inference fails closed before sampling. The evaluator must return exactly one validated FrameSignal per output frame; identity/anatomy thresholds and any available clothing, motion, and geometry signals are applied by the temporal policy. Clips failing a hard gate are rejected and are not written to the private artifact store. Deployments may explicitly disable this requirement only for controlled development workflows, where the absence of temporal certification must remain visible in result metadata.
