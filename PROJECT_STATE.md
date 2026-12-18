@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-18
 Branch: `build/multimodal-media-ingestion`
-Latest source integration: canonical identity-reference resolution wired into the native worker and queue gateway; corrected malformed native image route parameter.
+Latest source integration: native cognitive text generation now explicitly runs in evaluation + inference mode (`847dc95b2f00bfbe76a7e8bb8fa6b033819ce380`).
 
 ## Mission and hard boundaries
 - Build the complete independent 24K AI CORE application, not only the cognitive kernel.
