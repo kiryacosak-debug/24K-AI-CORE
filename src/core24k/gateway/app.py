@@ -983,7 +983,7 @@ def create_app(
                 parameters={
                     "steps": body.steps,
                     "profile_id": body.profile_id or "",
-                    "source_rights_verified: body.source_rights_verified,
+                    "source_rights_verified": body.source_rights_verified,
                     "source_rights_provenance": body.source_rights_provenance,
                 },
             )
