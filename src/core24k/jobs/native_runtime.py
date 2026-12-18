@@ -76,6 +76,10 @@ def create_native_backends(
     """
     image_context_dim = _context_dimension(image_model, "context_projection")
     video_context_dim = _context_dimension(video_model, "text_projection")
+    if reference_conditioner is not None:
+        reference_context_dim = getattr(reference_conditioner, "context_dim", None)
+        if reference_context_dim != image_context_dim or reference_context_dim != video_context_dim:
+            raise ValueError("native reference conditioner context dimension must match both generators")
     if image_model.latent_channels != video_model.latent_channels:
         raise ValueError("image and video models must share latent channel count")
     if image_model.latent_channels != autoencoder.latent_channels:
