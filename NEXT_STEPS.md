@@ -4,7 +4,7 @@ Work top-to-bottom. Do not reopen completed items unless source inspection shows
 
 ## First progress bar — complete software application
 1. **Supply concrete deployment provider:** the environment-driven ASGI entrypoint and strict provider contract are now implemented. The remaining piece is deployment-owned code that constructs verified auth, durable database repositories, private storage, cognitive runtime, model bundle, and worker context from actual secrets/checkpoints. Do not invent these values.
-2. **Close queue contract:** reconcile UI model selection and payload with `SubmitBody`, `GenerationJob`, and native image/video backend request parsing. Make unsupported model/checkpoint states explicit rather than leaving jobs queued indefinitely.
+2. **Queue contract guardrails implemented:** no-worker submissions are rejected, native worker requests must use its loaded bundle, and the UI no longer auto-selects an unrelated registry engine. Remaining: expose model readiness/checkpoint status in the UI and implement multi-bundle routing only when it exists.
 3. **Close native identity path:** connect the existing canonical identity profile resolver to native worker inference through a real trained face/pose conditioner contract. The dependency is now injectable; implement the real adapter/checkpoint loader without creating a dummy encoder.
 4. **Close cognitive runtime assembly:** trace one user conversation through language serving, memory retrieval, reasoning, feedback, persistence, and response. Build only missing adapters.
 5. **Close audio path:** connect audio ingestion, recognition/encoding, durable memory, cognition, and speech response. Preserve honest not-trained status until checkpoints exist.
@@ -22,4 +22,4 @@ Work top-to-bottom. Do not reopen completed items unless source inspection shows
 - Checkpoint validation and inference integration.
 - User-approved tests, CI, deployment, and live acceptance.
 
-Current next coding target: step 2, queue contract reconciliation. Before editing, inspect the UI model selector and native worker request parser; ensure unavailable model/checkpoint states cannot create indefinitely pending jobs.
+Current next coding target: step 3, native identity path. The injection seam is wired; inspect the canonical identity resolver and native conditioning contracts, then implement the real adapter only if existing trained encoder outputs can be mapped without inventing model behavior.
