@@ -33,3 +33,11 @@
 - Updated `jobs/native_runtime.py` (commit `3e9fb2053f6cb07ed9c1f7a88cc7f20568b5bdf1`) to enforce the conditioner context dimension matches both native image and video models.
 - Updated native reference token bounds to accommodate whole-body keypoint sets (commits `21b92842ef60a58f47bc9d9456c932dffd41e207` and `0151ecfa02b674ef326d36f948d351a82fc26217`).
 - No tests, CI, or deployment run.
+
+- Canonical identity path correction (2026-12-18):
+  - Native visual conditioning now resolves face/pose reference IDs through the tenant-bound canonical identity profile and private asset loader; it rejects mismatched character/profile versions and raw face/pose asset IDs.
+  - The gateway distinguishes general private asset references from canonical identity-reference IDs and validates profile ownership, reference role, rights attestation, and canonical profile match before enqueueing.
+  - The UI now passes `identity_profile_version` through both queued and direct media requests and refuses to use unregistered face/pose uploads as canonical references.
+  - Fixed malformed `source_rights_verified` mapping in the native image-generation route.
+  - Commits: `7aabb7cd3e384f42120e754d7f327643b27b88d1`, `c4f9f759085457ad3640ac0f5d6894c8d86cda6a`, `087b94c96522a7eb8bcf9d022c702c8c5b1ca690`, `6455bfd12b6ec90c2710cda46a3dcfa9263bef73`, `8955b47a2088df22a384f31abfffa5c414a0fb10`, `bb7974fe2a262e6696d65434a6c3eb2ab8fd3631`, `05ba0bfa2e9c0e015845c65782dd645417960065`.
+  - No tests, CI, or deployment run.
