@@ -49,3 +49,11 @@
   - CORE UI now displays checkpoint, memory, worker, image and video readiness rather than implying configured routes mean inference is ready.
   - Commits: `8729e32d1b074644a5e3e25694d1e35ef500718d`, `d3b7b3d9e9700eebbac21d485307972f11f5a9e3`, `9b97260a26c534489559e2d3753855c281a200b0`, `28160751f9aaf7ee41b097b04914d32a5a8e154a`.
   - No tests, CI, or deployment run.
+
+- Pre-training application startup mode (2026-12-18):
+  - `CoreDeploymentDependencies` now allows cognitive runtime, native model bundle and tenant worker context to be absent as a group.
+  - `create_deployment_app` now starts the complete authenticated gateway/UI, durable job repository, profile service and private asset service in control-plane mode without random weights or mock workers. Inference and cognition endpoints remain unavailable until their real dependencies are supplied; job submission fails closed without a worker.
+  - Native mode still requires cognitive runtime, verified image/video/autoencoder bundle, worker context and worker ID together.
+  - `/health` exposes deployment mode.
+  - Commits: `5f94d23595d6e48606ae8e2ff83a71d225387bfd`, `e1d1c09445a384ee65b9d383743915c2e1b84485`, `0665e323d53a28048935c11ec1a65e2f6398b633`.
+  - No tests, CI, or deployment run.
