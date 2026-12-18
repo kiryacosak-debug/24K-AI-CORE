@@ -58,3 +58,10 @@ At the start of every work session:
 - `/health` reports durable provenance source-store configuration. The authenticated `/v1/cognition/memory/search` route already exposes ranked results with kind, epistemic status, source, evidence IDs and semantic links.
 - RAG is not fully complete: this ranking is lexical BM25 + channel fusion over the semantic/evidence/episode/source stores, not a learned dense embedding index or trained cross-encoder reranker. The native associative neural memory remains a separate cognitive retrieval path and still needs deliberate query-to-memory integration and evaluation.
 - Authenticated source ingestion is now exposed at `POST /v1/cognition/memory/records`. It requires content, source, license ID, provenance, explicit rights attestation, tags and confidence; the cognitive system stamps tenant ID/time and writes through the durable provenance adapter. This is a user-attested rights claim, not independent legal verification.
+
+
+## Latest integration — audio experience memory (2026-12-18)
+- Audio turn path now links the rights-attested private audio asset to native associative-memory ingestion when associative memory is configured.
+- The memory entry carries the asset reference, user-attested rights/provenance marker, content digest, and normalized waveform. If associative memory is absent, audio upload and dialogue still proceed and the API reports `not_configured` rather than claiming durable experience learning.
+- ASR remains checkpoint-gated; untrained audio is not represented as a transcript.
+- Commit: `164a43fd20108e0dffaef9df6f022553cc92c639`. No tests, CI, or deployment run.
