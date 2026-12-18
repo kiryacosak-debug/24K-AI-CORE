@@ -65,3 +65,8 @@ These flags describe configured code paths, not trained competence or quality.
 
 This document describes code-level integration. Runtime behavior, model quality,
 and deployment remain unverified until the owner authorizes validation.
+
+
+## Native video sequence pipeline
+
+The video stack now includes rights-attested sequence records, timestamp/FPS alignment checks, native tokenizer-bound batching, joint latent flow training with adjacent-frame temporal-velocity supervision, optional measured per-frame identity-consistency reporting, and architecture-bound approval-gated checkpoints. The runtime refuses native video inference until a trusted approval verifier accepts the checkpoint metadata and strict model weights load successfully. See `docs/NATIVE_VIDEO_GENERATION.md`. This is architecture and training infrastructure only; no trained video weights, approved checkpoint, or independent video-quality certification are bundled.
