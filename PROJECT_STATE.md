@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-18
 Branch: `build/multimodal-media-ingestion`
-Latest source integration: unified app composition plus native reference-conditioner injection.
+Latest source integration: environment-driven ASGI deployment entrypoint, provider contract, unified app composition, and native reference-conditioner injection.
 
 ## Mission and hard boundaries
 - Build the complete independent 24K AI CORE application, not only the cognitive kernel.
@@ -13,7 +13,7 @@ Latest source integration: unified app composition plus native reference-conditi
 - Never describe architecture-only modules as trained or operational models.
 
 ## Current reality
-The repository contains substantial cognitive, storage, identity, media, editing, video, job, worker, evaluation, and gateway code. The new `src/core24k/application.py` composes the authenticated gateway and native Generate/Edit/Video worker around the same job repository, private asset service, profile repository, and cognitive system. The native reference-conditioner dependency is now threaded from the application composition root through the worker and model bundle into both native backends.
+The repository contains substantial cognitive, storage, identity, media, editing, video, job, worker, evaluation, and gateway code. The new `src/core24k/application.py` composes the authenticated gateway and native Generate/Edit/Video worker around the same job repository, private asset service, profile repository, and cognitive system. `src/core24k/deployment.py` now loads a deployment-owned dependency provider from `CORE_DEPLOYMENT_PROVIDER`, validates its return type, and creates the unified app. `src/core24k/asgi.py` is the Uvicorn entrypoint. The provider contract is documented in `docs/DEPLOYMENT_COMPOSITION.md`. The native reference-conditioner dependency is now threaded from the application composition root through the worker and model bundle into both native backends.
 
 This is source-level integration only. No tests were run for these changes. No model training, deployment, or live inference was performed.
 
@@ -33,7 +33,7 @@ Do not assign a new percentage unless the corresponding module registry has been
 - Gateway already starts an injected native worker in its lifespan and exposes health capability reporting.
 
 ## Current blockers to the first two bars
-- No deployment-owned factory/configuration yet supplies real auth verifier, cognitive runtime, database connections, verified model bundle, storage service, and any required identity/vision extractors as one runnable installation.
+- The ASGI entrypoint and strict provider contract exist, but no concrete deployment provider is configured in this repository. Real auth verifier, cognitive runtime, database connections, verified model bundle, storage service, and trained identity/vision extractors still must be supplied by deployment-owned code.
 - Native image/video inference cannot start until compatible verified checkpoints exist; this is a model-readiness blocker for operational functionality, not a missing Python composition contract.
 - The native reference conditioner is now injectable but no trained implementation/checkpoint is wired by default.
 - Confirm the complete cognitive system construction and durable retrieval/index path; do not assume the presence of individual modules means the whole cognitive stack is assembled.
