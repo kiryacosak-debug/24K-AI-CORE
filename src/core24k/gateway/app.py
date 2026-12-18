@@ -1270,6 +1270,8 @@ def create_app(
             except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
                 raise HTTPException(status_code=404, detail="visual reference is private or unavailable") from exc
         if face_reference_id is not None or pose_reference_id is not None:
+            if assets is None or body.profile_id is None:
+                raise HTTPException(status_code=503, detail="private profile asset storage is required for canonical identity references")
             if identity_reference_bank is None or identity_profile_registry is None:
                 raise HTTPException(status_code=503, detail="canonical identity storage is not configured")
             character_id = payload.get("character_id")
