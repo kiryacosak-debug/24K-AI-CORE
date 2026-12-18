@@ -1,0 +1,59 @@
+# 24K AI CORE — Deployment Composition
+
+## ASGI start point
+
+The application now has one supported ASGI entrypoint:
+
+```bash
+CORE_DEPLOYMENT_PROVIDER=your_package.deployment:build_core_dependencies \
+  uvicorn core24k.asgi:app --host 0.0.0.0 --port 8000
+```
+
+Install the project with its API, training, PostgreSQL, image, audio and storage
+extras appropriate to the selected deployment. Do not expose the service
+publicly until TLS, reverse-proxy limits, authentication, and storage policies
+are configured.
+
+## Deployment provider contract
+
+The provider is deployment-owned code. Its zero-argument factory must return
+`core24k.deployment.CoreDeploymentDependencies` and construct:
+
+1. A real `IdentityVerifier` backed by the selected identity provider, with
+   issuer and audience values matching the token verifier.
+2. One durable `GenerationJobRepository` shared by the gateway and worker.
+3. A tenant-aware `ProfileRepository` and `PrivateAssetService`.
+4. A loaded `NativeCognitiveSystem` whose active cognitive checkpoint has been
+   verified and whose tokenizer/ontology match that checkpoint.
+5. A `NativeModelBundle` loaded with `load_native_model_bundle`; image, video,
+   and autoencoder checkpoints must pass manifest, digest, architecture and
+   config validation.
+6. A tenant-authenticated `PrincipalContext` for the worker. The current
+   in-process worker is single-tenant. Do not reuse one tenant context across
+   multiple users.
+7. A stable worker identifier and, when available, the trained
+   `NativeReferenceConditioner` implementation.
+
+Use the same database configuration and repository instance for gateway
+submission and worker consumption. A deployment that uses PostgreSQL should
+use the PostgreSQL job, profile/identity, metadata and audit adapters plus
+private object storage. SQLite is single-host only.
+
+## Fail-closed behavior
+
+- Missing provider configuration raises a startup error.
+- Missing or invalid credentials/checkpoints must prevent startup.
+- No development token verifier, random weights, mock image generator, public
+  object bucket, or remote paid provider is silently selected.
+- The worker context must be tenant-bound and isolated.
+- The deployment provider must not return a mock or in-memory repository for
+  production.
+
+## Current limitation
+
+This entrypoint standardizes how the application is assembled; it does not
+supply an identity vendor, database credentials, GPU, datasets, or trained
+model weights. Those are deployment-owned resources and must be provided
+before native inference can run. The first-party gateway and worker are now
+composed by CORE itself; no tests or deployment are performed as part of this
+construction change.
