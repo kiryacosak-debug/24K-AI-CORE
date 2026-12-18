@@ -3,7 +3,7 @@
 Work top-to-bottom. Do not reopen completed items unless source inspection shows a regression.
 
 ## First progress bar — complete software application
-1. **Finish deployment composition:** provide an explicit, environment-driven entrypoint that constructs verified auth, database repositories, private storage, cognitive runtime, model bundle, and the unified app factory. Fail closed when any mandatory dependency is missing.
+1. **Supply concrete deployment provider:** the environment-driven ASGI entrypoint and strict provider contract are now implemented. The remaining piece is deployment-owned code that constructs verified auth, durable database repositories, private storage, cognitive runtime, model bundle, and worker context from actual secrets/checkpoints. Do not invent these values.
 2. **Close queue contract:** reconcile UI model selection and payload with `SubmitBody`, `GenerationJob`, and native image/video backend request parsing. Make unsupported model/checkpoint states explicit rather than leaving jobs queued indefinitely.
 3. **Close native identity path:** connect the existing canonical identity profile resolver to native worker inference through a real trained face/pose conditioner contract. The dependency is now injectable; implement the real adapter/checkpoint loader without creating a dummy encoder.
 4. **Close cognitive runtime assembly:** trace one user conversation through language serving, memory retrieval, reasoning, feedback, persistence, and response. Build only missing adapters.
@@ -22,4 +22,4 @@ Work top-to-bottom. Do not reopen completed items unless source inspection shows
 - Checkpoint validation and inference integration.
 - User-approved tests, CI, deployment, and live acceptance.
 
-Current next coding target: step 1, deployment composition. The single-tenant composition root exists; next supply deployment-owned dependencies without embedding secrets or inventing defaults.
+Current next coding target: step 2, queue contract reconciliation. Before editing, inspect the UI model selector and native worker request parser; ensure unavailable model/checkpoint states cannot create indefinitely pending jobs.
