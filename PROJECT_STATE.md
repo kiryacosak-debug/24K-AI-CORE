@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-18
 Branch: `build/multimodal-media-ingestion`
-Latest recorded commit: `d9f294a7712ee1a75d76ed866d931561cfd46c0a`
+Latest source integration: unified app composition plus native reference-conditioner injection.
 
 ## Mission and hard boundaries
 - Build the complete independent 24K AI CORE application, not only the cognitive kernel.
@@ -13,9 +13,9 @@ Latest recorded commit: `d9f294a7712ee1a75d76ed866d931561cfd46c0a`
 - Never describe architecture-only modules as trained or operational models.
 
 ## Current reality
-The repository contains substantial cognitive, storage, identity, media, editing, video, job, worker, evaluation, and gateway code. The native application now has an explicit composition root in `src/core24k/application.py` which binds the gateway and native worker to the same job repository and private asset service. The worker remains fail-closed: it requires a verified `NativeModelBundle`, authenticated tenant context, and the cognitive runtime.
+The repository contains substantial cognitive, storage, identity, media, editing, video, job, worker, evaluation, and gateway code. The new `src/core24k/application.py` composes the authenticated gateway and native Generate/Edit/Video worker around the same job repository, private asset service, profile repository, and cognitive system. The native reference-conditioner dependency is now threaded from the application composition root through the worker and model bundle into both native backends.
 
-This is source-level integration only. No tests were run for this change. No model training, deployment, or live inference was performed.
+This is source-level integration only. No tests were run for these changes. No model training, deployment, or live inference was performed.
 
 ## Progress bars — definition
 1. **Software application construction** is complete only when all user-facing flows (conversation, memory/search, safe tools, Generate, Edit, Video, audio, private gallery, persistence, orchestration, worker execution, and failure/status reporting) are wired end-to-end through the application composition and their runtime dependencies are accounted for.
@@ -25,15 +25,17 @@ This is source-level integration only. No tests were run for this change. No mod
 Do not assign a new percentage unless the corresponding module registry has been reconciled against source code and dependency wiring. Percentages are estimates, not test results.
 
 ## Latest implementation
-- `src/core24k/application.py`: new unified single-tenant native app composition root. It builds the existing native worker application and passes that worker plus the same job repository, profile repository, private asset service, and cognitive system into the gateway. Verified model checkpoints are required by the existing bundle contract.
-- Earlier edits to private precision Edit connect the source image and binary mask loader, enforce tenant/profile ownership and provenance, and composite protected source pixels back after decode.
+- `src/core24k/application.py`: unified single-tenant app composition root. Gateway and worker share the exact same job repository, profile repository, private asset service, and cognitive system. The factory requires a verified `NativeModelBundle` and authenticated tenant context. The native reference conditioner can now be supplied at this root.
+- `src/core24k/jobs/application.py`: builds the worker application and passes the optional trained reference conditioner into the native model bundle.
+- `src/core24k/jobs/native_bundle.py`: passes the optional reference conditioner into native image and video backends.
+- Precision Edit source/mask loading, rights/provenance checks, profile/dimension validation, and protected-pixel compositing were integrated earlier.
 - UI already exposes Generate/Edit/Video, cognition/audio surfaces, jobs, and a private media gallery. The gallery reads private asset records and job result references.
-- The gateway already starts an injected native worker in its lifespan and exposes health capability reporting.
+- Gateway already starts an injected native worker in its lifespan and exposes health capability reporting.
 
 ## Current blockers to the first two bars
-- No deployment-owned factory/configuration yet supplies real auth verifier, cognitive runtime, database connections, model bundle, storage service, and any required identity/vision extractors as one runnable installation.
+- No deployment-owned factory/configuration yet supplies real auth verifier, cognitive runtime, database connections, verified model bundle, storage service, and any required identity/vision extractors as one runnable installation.
 - Native image/video inference cannot start until compatible verified checkpoints exist; this is a model-readiness blocker for operational functionality, not a missing Python composition contract.
-- Native worker's built-in identity reference conditioner is not supplied by the bundle builder; trained identity/pose encoders and their runtime adapter are still absent.
+- The native reference conditioner is now injectable but no trained implementation/checkpoint is wired by default.
 - Confirm the complete cognitive system construction and durable retrieval/index path; do not assume the presence of individual modules means the whole cognitive stack is assembled.
 - Confirm UI job model selection and native queue payload compatibility against the native worker's accepted payload contract.
 - Confirm speech/audio inference and private asset ingestion paths are correctly registered in one deployment.
