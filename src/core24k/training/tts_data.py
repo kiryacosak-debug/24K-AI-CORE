@@ -140,3 +140,51 @@ def tts_training_loss(
     mel_loss = torch.nn.functional.l1_loss(mel[frame_mask], mel_target[frame_mask])
     total = mel_weight * mel_loss + duration_weight * duration_loss + pitch_weight * pitch_loss + energy_weight * energy_loss
     return {"loss": total, "mel": mel_loss, "duration": duration_loss, "pitch": pitch_loss, "energy": energy_loss}
+
+
+
+def vocoder_training_loss(
+    predicted_waveforms: Tensor,
+    target_waveforms: Tensor,
+    *,
+    lengths: Tensor | None = None,
+    fft_sizes: tuple[int, ...] = (256, 512, 1024),
+    waveform_weight: float = 0.5,
+    spectral_weight: float = 0.5,
+) -> dict[str, Tensor]:
+    """Waveform L1 plus multi-resolution STFT magnitude loss for vocoder training."""
+    if predicted_waveforms.ndim != 2 or target_waveforms.shape != predicted_waveforms.shape:
+        raise ValueError("predicted and target waveforms must share [batch, samples] shape")
+    if not torch.isfinite(predicted_waveforms).all() or not torch.isfinite(target_waveforms).all():
+        raise ValueError("waveforms must be finite")
+    if not fft_sizes or any(type(n) is not int or n < 16 for n in fft_sizes):
+        raise ValueError("fft_sizes must contain integers >= 16")
+    if waveform_weight < 0 or spectral_weight < 0 or waveform_weight + spectral_weight <= 0:
+        raise ValueError("vocoder loss weights must be non-negative and not both zero")
+    batch, samples = predicted_waveforms.shape
+    if lengths is None:
+        lengths = torch.full((batch,), samples, dtype=torch.long, device=predicted_waveforms.device)
+    if lengths.shape != (batch,) or bool((lengths < max(fft_sizes)).any()) or bool((lengths > samples).any()):
+        raise ValueError("each waveform length must cover the largest FFT and fit the padded tensor")
+    waveform_terms, spectral_terms = [], []
+    for index in range(batch):
+        length = int(lengths[index].item())
+        prediction = predicted_waveforms[index, :length]
+        target = target_waveforms[index, :length]
+        waveform_terms.append(torch.nn.functional.l1_loss(prediction, target))
+        for fft_size in fft_sizes:
+            hop = max(1, fft_size // 4)
+            window = torch.hann_window(fft_size, device=prediction.device, dtype=prediction.dtype)
+            pred_spec = torch.stft(prediction, n_fft=fft_size, hop_length=hop,
+                                   win_length=fft_size, window=window, return_complex=True,
+                                   center=False).abs()
+            target_spec = torch.stft(target, n_fft=fft_size, hop_length=hop,
+                                     win_length=fft_size, window=window, return_complex=True,
+                                     center=False).abs()
+            spectral_terms.append(torch.nn.functional.l1_loss(
+                torch.log1p(pred_spec), torch.log1p(target_spec),
+            ))
+    waveform_loss = torch.stack(waveform_terms).mean()
+    spectral_loss = torch.stack(spectral_terms).mean()
+    total = waveform_weight * waveform_loss + spectral_weight * spectral_loss
+    return {"loss": total, "waveform": waveform_loss, "multi_resolution_stft": spectral_loss}
