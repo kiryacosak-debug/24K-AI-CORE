@@ -33,6 +33,8 @@ class NativeSpeechSynthesisService:
             raise ValueError("authorized speaker IDs must exist in the acoustic checkpoint speaker table")
         if not callable(getattr(tokenizer, "encode", None)):
             raise TypeError("tokenizer must provide encode(text)")
+        if getattr(tokenizer, "TOKENIZER_ID", None) != "24k-byte-bpe-v1":
+            raise ValueError("unsupported native tokenizer identity")
         if getattr(tokenizer, "vocab_size", None) != getattr(acoustic_model, "vocab_size", None):
             raise ValueError("native tokenizer vocabulary does not match acoustic checkpoint")
         if getattr(tokenizer, "PAD_ID", None) != getattr(acoustic_model, "pad_token_id", None):
