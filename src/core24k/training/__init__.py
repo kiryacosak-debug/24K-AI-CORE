@@ -9,6 +9,8 @@ from .text_pretraining import TextPretrainingLoss, causal_text_loss, train_text_
 from .knowledge_integration import KnowledgeIntegrationEngine, KnowledgeIntegrationReport, ValidatedKnowledge
 from .tts_data import TTSTrainingBatch, TTSTrainingRecord, prepare_tts_training_batch, tts_training_loss, vocoder_training_loss, waveform_to_log_mel
 from .tts_training import TTSTrainingStep, VocoderTrainingStep, train_tts_step, train_vocoder_step
+from .speech_data import SpeechTrainingBatch, SpeechTrainingRecord, prepare_speech_training_batch
+from .speech_training import SpeechRecognitionTrainingStep, train_speech_recognition_step
 
 __all__ = [
     "GenerationFeedbackLoss", "train_generation_feedback_step",
@@ -21,4 +23,6 @@ __all__ = [
     "TTSTrainingBatch", "TTSTrainingRecord", "prepare_tts_training_batch",
     "tts_training_loss", "vocoder_training_loss", "waveform_to_log_mel",
     "TTSTrainingStep", "VocoderTrainingStep", "train_tts_step", "train_vocoder_step",
+    "SpeechTrainingBatch", "SpeechTrainingRecord", "prepare_speech_training_batch",
+    "SpeechRecognitionTrainingStep", "train_speech_recognition_step",
 ]
