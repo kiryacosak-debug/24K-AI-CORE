@@ -1,5 +1,12 @@
 # 24K AI CORE — Change Log
 
+## 2026-12-18 — Native conversation inference hardening
+- Updated `src/core24k/cognition/agent.py` so native text generation explicitly switches the active model to evaluation mode and runs under `torch.inference_mode()`.
+- This prevents autograd graph construction during ordinary conversation/generation and reduces avoidable inference memory retention. It does not create trained weights or prove runtime performance.
+- Commit: `847dc95b2f00bfbe76a7e8bb8fa6b033819ce380`.
+- No tests, CI, or deployment run, per project instruction.
+
+
 ## 2026-12-18
 - Added `src/core24k/application.py` (commit `d9f294a7712ee1a75d76ed866d931561cfd46c0a`).
   - Composes the authenticated gateway and native Generate/Edit/Video worker.
