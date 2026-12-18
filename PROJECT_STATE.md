@@ -1,0 +1,79 @@
+# 24K AI CORE — Project State
+
+Last updated: 2026-12-18
+Branch: `build/multimodal-media-ingestion`
+Latest source integration: native cognitive text generation and optional CTC speech decoding now explicitly run in evaluation + inference mode (`847dc95b2f00bfbe76a7e8bb8fa6b033819ce380`, `a0310bc604e41c934396c1d964085e09966ad2cd`).
+
+## Mission and hard boundaries
+- Build the complete independent 24K AI CORE application, not only the cognitive kernel.
+- CORE remains separate from 24K AI STUDIO. Never edit Studio from this project.
+- No mandatory paid APIs and no paid/remote fallback.
+- Preserve the existing black/gold gateway UI; improve code and wiring without redesign.
+- Do not run tests, CI, merge, or deploy until the user explicitly approves.
+- Never describe architecture-only modules as trained or operational models.
+
+## Current reality
+The repository contains substantial cognitive, storage, identity, media, editing, video, job, worker, evaluation, and gateway code. The new `src/core24k/application.py` composes the authenticated gateway and native Generate/Edit/Video worker around the same job repository, private asset service, profile repository, and cognitive system. `src/core24k/deployment.py` now loads a deployment-owned dependency provider from `CORE_DEPLOYMENT_PROVIDER`, validates its return type, and creates the unified app. `src/core24k/asgi.py` is the Uvicorn entrypoint. The provider contract is documented in `docs/DEPLOYMENT_COMPOSITION.md`. The native reference-conditioner dependency is now threaded from the application composition root through the worker and model bundle into both native backends.
+
+This is source-level integration only. No tests were run for these changes. No model training, deployment, or live inference was performed.
+
+## Progress bars — definition
+1. **Software application construction** is complete only when all user-facing flows (conversation, memory/search, safe tools, Generate, Edit, Video, audio, private gallery, persistence, orchestration, worker execution, and failure/status reporting) are wired end-to-end through the application composition and their runtime dependencies are accounted for.
+2. **Cognitive architecture integration** is complete only when the cognition modules are connected into one runtime and their memory, retrieval, reasoning, feedback, calibration, and controlled-learning paths have explicit persistence and execution wiring.
+3. Trained weights, datasets, model quality, and production deployment are separate from the first two bars and are not counted as complete merely because model classes or training scaffolds exist.
+
+Do not assign a new percentage unless the corresponding module registry has been reconciled against source code and dependency wiring. Percentages are estimates, not test results.
+
+## Latest implementation
+- `src/core24k/application.py`: unified single-tenant app composition root. Gateway and worker share the exact same job repository, profile repository, private asset service, and cognitive system. The factory requires a verified `NativeModelBundle` and authenticated tenant context. The native reference conditioner can now be supplied at this root.
+- `src/core24k/jobs/application.py`: builds the worker application and passes the optional trained reference conditioner into the native model bundle.
+- `src/core24k/jobs/native_bundle.py`: passes the optional reference conditioner into native image and video backends.
+- Precision Edit source/mask loading, rights/provenance checks, profile/dimension validation, and protected-pixel compositing were integrated earlier.
+- UI already exposes Generate/Edit/Video, cognition/audio surfaces, jobs, and a private media gallery. The gallery reads private asset records and job result references.
+- Gateway already starts an injected native worker in its lifespan and exposes health capability reporting.
+
+## Current blockers to the first two bars
+- The ASGI entrypoint and strict provider contract exist, but no concrete deployment provider is configured in this repository. The deployment factory now supports two honest modes: a complete control-plane/UI with real auth, durable jobs, profiles and private assets before model checkpoints exist; or native execution when cognitive runtime, verified model bundle and tenant worker context are all supplied. Real auth verifier, database connections and storage still must be supplied by deployment-owned code.
+- Native image/video inference cannot start until compatible verified checkpoints exist; this is a model-readiness blocker for operational functionality, not a missing Python composition contract. The gateway/control-plane can now start without fabricating weights or a worker.
+- The native reference conditioner in `conditioning/native_reference.py` now resolves face/pose IDs through the tenant-scoped canonical profile registry and `PrivateAssetIdentityReferenceLoader`; it requires the selected character and profile version to match the canonical face/pose references before encoding. The gateway now validates these IDs as identity-reference IDs, not raw private asset IDs, and separately validates general image references. UI passes the canonical profile version through queued and direct media requests. No trained projection checkpoint or configured face/pose extractor is supplied by default.
+- `NativeCognitiveSystem.with_postgres_memory` now always creates a durable conversation store: PostgreSQL when configured, otherwise SQLite at the explicit conversation path or shared forecast DB path. It no longer silently leaves conversation history process-local when the caller uses this composition helper.
+- `/health` now distinguishes cognitive checkpoint loaded, durable conversation/semantic/feedback/experience stores, native image/video/VAE checkpoints, reference conditioner loaded, and worker running. The UI displays those states instead of equating a configured route with a ready model.
+- Cognitive runtime assembly still needs an end-to-end source-level reconciliation of tokenizer/model dimensions, semantic retrieval/indexing, and verified learning feedback before the second bar can be closed.
+- Queue contract now rejects non-default model IDs when the in-process native worker is active, and rejects job submission when neither native nor distributed workers are configured. UI no longer auto-selects an unrelated registered engine ID for queued work. Direct registry engine execution remains separate.
+- Remaining queue work: add model-specific routing only when multiple verified native bundles are actually supported.
+- Confirm speech/audio inference and private asset ingestion paths are correctly registered in one deployment.
+
+## Session protocol
+At the start of every work session:
+1. Read this file, `MODULE_REGISTRY.md`, `DECISIONS.md`, `KNOWN_ISSUES.md`, `NEXT_STEPS.md`, and the recent Git history.
+2. Inspect current source before editing; do not trust a prior chat summary as proof.
+3. Work only on the next item in `NEXT_STEPS.md`; avoid rebuilding existing modules.
+4. After each implementation, update `CHANGELOG.md`, the affected registry entries, and this state file.
+5. Never run tests/CI or deploy without explicit user approval.
+
+- Safe tool execution is now exposed through authenticated `POST /v1/cognition/tools/execute`. It constructs a typed `ToolInvocation` and delegates to the existing closed registry, tenant scope authorizer, and one-use approval verifier; it does not add shell or arbitrary-code execution. `with_postgres_memory` accepts the deployment-owned executor, and health reports whether it is configured. No tools are auto-registered.
+
+- Hybrid retrieval integration (2026-12-18): unified memory retrieval now ranks semantic relations, linked evidence, verified episodes and rights-checked source records with BM25-style corpus-aware lexical scoring plus reciprocal-rank fusion across memory channels. Evidence status and source provenance remain explicit; only evidence-supported semantic facts enter factual prompt context.
+- Rights-checked source records now have a tenant-scoped PostgreSQL append-only store. `NativeCognitiveSystem.with_postgres_memory` wires it into `CognitiveMemory` using the provenance connection factory or the main PostgreSQL connection factory. Authenticated tenant context is propagated through the gateway retrieval path and source writes.
+- `/health` reports durable provenance source-store configuration. The authenticated `/v1/cognition/memory/search` route already exposes ranked results with kind, epistemic status, source, evidence IDs and semantic links.
+- RAG is not fully complete: this ranking is lexical BM25 + channel fusion over the semantic/evidence/episode/source stores, not a learned dense embedding index or trained cross-encoder reranker. The native associative neural memory remains a separate cognitive retrieval path and still needs deliberate query-to-memory integration and evaluation.
+- Authenticated source ingestion is now exposed at `POST /v1/cognition/memory/records`. It requires content, source, license ID, provenance, explicit rights attestation, tags and confidence; the cognitive system stamps tenant ID/time and writes through the durable provenance adapter. This is a user-attested rights claim, not independent legal verification.
+
+
+## Latest integration — audio experience memory (2026-12-18)
+- Audio turn path now links the rights-attested private audio asset to native associative-memory ingestion when associative memory is configured.
+- The memory entry carries the asset reference, user-attested rights/provenance marker, content digest, and normalized waveform. If associative memory is absent, audio upload and dialogue still proceed and the API reports `not_configured` rather than claiming durable experience learning.
+- ASR remains checkpoint-gated; untrained audio is not represented as a transcript.
+- Commit: `164a43fd20108e0dffaef9df6f022553cc92c639`. No tests, CI, or deployment run.
+
+
+## Latest integration — explicit readiness reporting (2026-12-19)
+- `GET /health` continues to report gateway liveness, and now independently reports `readiness.ready` plus a precise `readiness.missing_components` list using the existing checkpoint, persistent-store, tool-executor, reference-conditioner and worker signals.
+- This prevents control-plane-only operation from being mistaken for a fully executable native deployment. Readiness is descriptive; no runtime validation was performed.
+- Commit: `24f6c74f0b05cccd1ce9861724d8e81748e2687f`. No tests, CI, or deployment run.
+
+
+## Latest integration — job lifecycle timeline (2026-12-19)
+- Added authenticated `GET /v1/jobs/{job_id}/events` to expose the already-persisted job lifecycle events for the owning user. Response fields are allow-listed and omit internal tenant/actor identifiers, worker IDs, lease tokens and payloads.
+- Uses the existing repository `events_for` method; no duplicate persistence component was introduced.
+- Commit: `98d69e44b4805a7359dbf45f70997e10cafce3be`. No tests, CI or deployment run.
