@@ -160,6 +160,9 @@ class NativeImageBackend:
         if job.operation not in (JobOperation.GENERATE, JobOperation.EDIT):
             raise BackendFailure("unsupported_image_operation", retryable=False)
         payload = job.payload
+        model_id = payload.get("model_id", "default")
+        if model_id != "default":
+            raise BackendFailure("native_model_id_not_supported", retryable=False)
         prompt = payload.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             raise BackendFailure("invalid_prompt", retryable=False)
@@ -286,6 +289,9 @@ class NativeVideoBackend:
         if job.operation is not JobOperation.VIDEO:
             raise BackendFailure("unsupported_video_operation", retryable=False)
         payload = job.payload
+        model_id = payload.get("model_id", "default")
+        if model_id != "default":
+            raise BackendFailure("native_model_id_not_supported", retryable=False)
         prompt = payload.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             raise BackendFailure("invalid_prompt", retryable=False)
