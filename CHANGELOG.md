@@ -41,3 +41,11 @@
   - Fixed malformed `source_rights_verified` mapping in the native image-generation route.
   - Commits: `7aabb7cd3e384f42120e754d7f327643b27b88d1`, `c4f9f759085457ad3640ac0f5d6894c8d86cda6a`, `087b94c96522a7eb8bcf9d022c702c8c5b1ca690`, `6455bfd12b6ec90c2710cda46a3dcfa9263bef73`, `8955b47a2088df22a384f31abfffa5c414a0fb10`, `bb7974fe2a262e6696d65434a6c3eb2ab8fd3631`, `05ba0bfa2e9c0e015845c65782dd645417960065`.
   - No tests, CI, or deployment run.
+
+- Cognitive persistence and readiness integration (2026-12-18):
+  - `NativeCognitiveSystem.with_postgres_memory` now always configures durable conversation history using PostgreSQL when supplied, or SQLite using the explicit conversation path / shared forecast database path as a local persistent fallback.
+  - Unified app composition exposes the loaded native reference conditioner on app state.
+  - `/health` now reports cognitive checkpoint, durable conversation/semantic/feedback/experience stores, native bundle/image/video/autoencoder checkpoints, native reference conditioner, and worker status independently of route capability flags.
+  - CORE UI now displays checkpoint, memory, worker, image and video readiness rather than implying configured routes mean inference is ready.
+  - Commits: `8729e32d1b074644a5e3e25694d1e35ef500718d`, `d3b7b3d9e9700eebbac21d485307972f11f5a9e3`, `9b97260a26c534489559e2d3753855c281a200b0`, `28160751f9aaf7ee41b097b04914d32a5a8e154a`.
+  - No tests, CI, or deployment run.
