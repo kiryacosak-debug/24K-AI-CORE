@@ -10,6 +10,8 @@ from .video_encoder import NativeVideoPerception
 from .video_flow_dit import VideoFlowDiT, sample_video_flow
 from .video_generator import NativeVideoGenerator
 from .vision_encoder import NativeVisionEncoder
+from .text_to_speech import NativeMelVocoder, NativeTextToMel
+from .speech_synthesis_service import NativeSpeechSynthesisService
 
 # Backward-compatible descriptive name for the native video flow backbone.
 NativeVideoFlowDiT = VideoFlowDiT
@@ -19,5 +21,6 @@ __all__ = [
     "NativeImageGenerator", "GenerationUnderstandingOutput", "NativeMultimodalSystem", "LatentAutoencoderOutput", "NativeLatentAutoencoder",
     "NativeTextEncoder", "NativeTextOutput", "NativeVideoFlowDiT",
     "NativeVideoGenerator", "NativeVideoPerception", "NativeVisionEncoder",
+    "NativeMelVocoder", "NativeTextToMel", "NativeSpeechSynthesisService",
     "SemanticGraphOutput", "VideoFlowDiT", "sample_video_flow",
 ]
