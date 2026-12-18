@@ -228,6 +228,7 @@ class NativeCognitiveSystem:
         conversation_connection_factory: Any | None = None,
         experience_connection_factory: Any | None = None,
         cycle_options: Mapping[str, Any] | None = None,
+        tool_executor: Any | None = None,
     ) -> "NativeCognitiveSystem":
         """Build the integrated system with durable tenant-scoped memory + calibration.
 
@@ -313,7 +314,7 @@ class NativeCognitiveSystem:
             runtime=runtime, model_id=model_id, tokenizer=tokenizer,
             ontology=ontology, cycle=cycle, semantic_store=semantic_store,
             conversation_store=conversation_store, feedback_store=feedback_store,
-            experience_store=experience_store,
+            experience_store=experience_store, tool_executor=tool_executor,
         )
         if semantic_store is not None:
             system.restore_semantic_memory(context=context)
