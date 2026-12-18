@@ -144,6 +144,8 @@ def load_approved_tts_checkpoint(
         raise ValueError("checkpoint architecture does not match instantiated TTS models")
     if not isinstance(payload.get("acoustic_state"), dict) or not isinstance(payload.get("vocoder_state"), dict):
         raise ValueError("checkpoint state dictionaries are missing")
+    acoustic_model.synthesis_ready = False
+    vocoder.vocoder_ready = False
     acoustic_model.load_state_dict(payload["acoustic_state"], strict=True)
     vocoder.load_state_dict(payload["vocoder_state"], strict=True)
     acoustic_model.eval()
