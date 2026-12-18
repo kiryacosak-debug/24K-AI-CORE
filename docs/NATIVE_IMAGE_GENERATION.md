@@ -20,7 +20,9 @@ caption, source, license identifier, explicit consent reference and an affirmati
 rights attestation. Captions are encoded with the versioned native byte-BPE
 tokenizer. Image tensors must be RGB, finite, normalized to [-1,1], and have
 dimensions divisible by 16. Optional edit records carry a source image and a
-protected-region mask.
+protected-region mask. Records can also carry aligned visual-conditioning tensors
+for configured identity features, pose keypoints, depth maps, edit maps or RGB
+reference images; every item in a batch must provide the same configured branches.
 
 The preparation step validates inputs and provenance; it does not independently
 verify copyright, consent, identity, or license terms. The data owner must verify
