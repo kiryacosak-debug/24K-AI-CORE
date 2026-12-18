@@ -17,6 +17,7 @@ from core24k.jobs.application import (
 )
 from core24k.jobs.engine import GenerationJobRepository
 from core24k.jobs.native_bundle import NativeModelBundle
+from core24k.jobs.native_backend import NativeReferenceConditioner
 from core24k.profiles.store import ProfileRepository
 from core24k.storage.private_assets import PrivateAssetService
 
@@ -49,6 +50,7 @@ def create_native_core_app(
     gateway_options: Mapping[str, object] | None = None,
     idle_poll_seconds: float = 1.0,
     lease_seconds: int = 120,
+    reference_conditioner: NativeReferenceConditioner | None = None,
 ) -> Any:
     """Compose the gateway and native worker around one shared application state.
 
@@ -80,6 +82,7 @@ def create_native_core_app(
         worker_id=worker_id,
         idle_poll_seconds=idle_poll_seconds,
         lease_seconds=lease_seconds,
+        reference_conditioner=reference_conditioner,
     )
 
     options = dict(gateway_options or {})
