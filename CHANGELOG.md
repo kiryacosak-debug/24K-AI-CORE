@@ -74,3 +74,10 @@
   - Health readiness reports persistent provenance source-store configuration.
   - Commits: `15d3dd2aa8dfc9f88d87339f2c505fb8a5d3c4cb`, `4273dbdd713d7f54f11287e2c10638c751f7c76d`, `417cd6b1961f9031b36fc82ad3af8a2b3ea43c16`, `2e4670c74a243486b388f9f801914dfe7ea88a36`, `d21a3090e6d99b01cf313136d45c9d4e655e494b`, `db3697ea3bcb8257620db221b7529ba334661cdc`, `701443e97fdb7391abd4961fa171321206434ae8`, `fcb02d8e4a20600a6eae4a7b6a51d08cd12bfd61`, `9a66576f2f7e0ae0eb9bd30c147b99135f04d37a`, `29cd37d7b83677795971e4f3e6a5597fcf7a4c2a`, `292faafdfe4ab6dcc89fb302d9bb1813dd631a1b`.
   - No tests, CI, or deployment run.
+
+- Authenticated source ingestion (2026-12-18):
+  - Added `NativeCognitiveSystem.remember_source_record`, which stamps the authenticated tenant and timestamp and persists rights-attested source material through the configured provenance store.
+  - Added `POST /v1/cognition/memory/records` with bounded content and metadata fields, explicit rights attestation, license/provenance fields, tags and confidence.
+  - This records a user's rights attestation; it does not claim independent legal verification.
+  - Commit: `43a4d4d22bce0f5280f77c547eada5fdcad765e9`, `4c279eb4a045b9d476cfa8465222936a4956de7c`.
+  - No tests, CI, or deployment run.
