@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Mapping, Sequence
 
 import torch
 from torch import Tensor
@@ -21,6 +21,7 @@ class NativeImageTrainingRecord:
     rights_verified: bool
     source_image: Tensor | None = None
     preserve_mask: Tensor | None = None
+    visual_inputs: Mapping[str, Tensor] | None = None
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class NativeImageTrainingBatch:
     attention_mask: Tensor
     source_images: Tensor | None
     preserve_mask: Tensor | None
+    visual_inputs: Mapping[str, Tensor] | None
     record_ids: tuple[str, ...]
     consent_record_ids: tuple[str, ...]
 
@@ -48,6 +50,11 @@ def prepare_native_image_training_batch(
     if getattr(tokenizer, "PAD_ID", None) != model.text_encoder.pad_token_id:
         raise ValueError("tokenizer PAD ID does not match image text encoder")
     images, token_rows, sources, masks, record_ids, consents = [], [], [], [], [], []
+    visual_rows: dict[str, list[Tensor]] = {}
+    configured_visual = set(model.flow.visual_context_dims)
+    expected_visual_keys = set(records[0].visual_inputs or {})
+    if expected_visual_keys - configured_visual:
+        raise ValueError("dataset contains unconfigured visual-conditioning branches")
     has_edit = records[0].source_image is not None
     for index, record in enumerate(records):
         if record.rights_verified is not True:
@@ -57,6 +64,17 @@ def prepare_native_image_training_batch(
                              (record.consent_record_id, "consent_record_id")):
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"every image record requires {label}")
+        visual = dict(record.visual_inputs or {})
+        if set(visual) != expected_visual_keys:
+            raise ValueError("all records in a batch must provide the same visual-conditioning branches")
+        for name, value in visual.items():
+            if not isinstance(value, Tensor) or value.ndim < 1 or not torch.is_floating_point(value):
+                raise ValueError(f"{name} visual conditioning must be a floating tensor")
+            if not bool(torch.isfinite(value).all()):
+                raise ValueError(f"{name} visual conditioning must be finite")
+            if name in visual_rows and value.shape != visual_rows[name][0].shape:
+                raise ValueError(f"{name} visual conditioning shapes must match across records")
+            visual_rows.setdefault(name, []).append(value)
         if (record.source_image is None) != (record.preserve_mask is None):
             raise ValueError("edit training requires both source_image and preserve_mask")
         if (record.source_image is not None) != has_edit:
@@ -105,5 +123,6 @@ def prepare_native_image_training_batch(
         images=torch.stack(images), input_ids=padded, attention_mask=attention,
         source_images=torch.stack(sources) if has_edit else None,
         preserve_mask=torch.stack(masks) if has_edit else None,
+        visual_inputs={name: torch.stack(values) for name, values in visual_rows.items()} if visual_rows else None,
         record_ids=tuple(record_ids), consent_record_ids=tuple(consents),
     )
