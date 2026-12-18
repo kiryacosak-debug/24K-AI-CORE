@@ -34,13 +34,16 @@ These flags describe configured code paths, not trained competence or quality.
   with aligned transcript/audio pairs and explicitly marked
   `speech_recognition_ready=True` by its verified checkpoint loader before the
   gateway will expose decoded text. Randomly initialized weights are never presented
-  as a transcript.
+  as a transcript. Rights-aware CTC batch preparation is provided by
+  `training/speech_data.py`.
 - The CTC path is not a pretrained speech recognizer, speaker identifier, speech
   synthesizer, or sound classifier; transcription quality depends on actual training.
 - The authenticated audio-turn route accepts bounded uncompressed PCM WAV uploads,
   stores them as private profile assets after an explicit account-holder rights
   attestation, converts them to mono 16 kHz, and passes acoustic tokens through the
-  existing conversation and memory cycle. It does not produce a transcript.
+  existing conversation and memory cycle. It returns a transcript only when the
+  active checkpoint has been explicitly marked speech-trained; otherwise the
+  transcription field remains empty and the UI reports that training is pending.
 - Audio ingestion currently accepts WAV only; MP3, AAC, OGG, FLAC, and browser-recorded
   codecs are not decoded by this boundary. Rights provenance is an account-holder
   assertion and is not independently verified.
