@@ -27,7 +27,8 @@ def _validate_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     required = (
         "checkpoint_id", "approval_record_id", "tokenizer_id", "tokenizer_vocab_size", "pad_token_id",
         "sample_rate", "mel_bins", "fft_size", "hop_length", "speaker_scope",
-        "training_dataset_id", "authorized_speaker_ids", "consent_record_ids",
+        "training_dataset_id", "training_steps", "evaluation_report_id", "quality_gate_passed",
+        "authorized_speaker_ids", "consent_record_ids",
     )
     clean = dict(metadata)
     if not _primitive(clean):
@@ -35,12 +36,16 @@ def _validate_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     for key in required:
         if key not in clean:
             raise ValueError(f"TTS checkpoint metadata missing {key}")
-    for key in ("checkpoint_id", "approval_record_id", "tokenizer_id", "speaker_scope", "training_dataset_id"):
+    for key in ("checkpoint_id", "approval_record_id", "tokenizer_id", "speaker_scope", "training_dataset_id", "evaluation_report_id"):
         if not isinstance(clean[key], str) or not clean[key].strip():
             raise ValueError(f"{key} must be a non-empty string")
     for key in ("tokenizer_vocab_size", "pad_token_id", "sample_rate", "mel_bins", "fft_size", "hop_length"):
         if type(clean[key]) is not int or clean[key] <= 0:
             raise ValueError(f"{key} must be a positive integer")
+    if type(clean["training_steps"]) is not int or clean["training_steps"] <= 0:
+        raise ValueError("training_steps must be a positive integer")
+    if clean["quality_gate_passed"] is not True:
+        raise PermissionError("TTS checkpoint must pass its external quality gate before approval")
     if clean["fft_size"] < clean["hop_length"]:
         raise ValueError("fft_size must be greater than or equal to hop_length")
     speaker_ids = clean["authorized_speaker_ids"]
