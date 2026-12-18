@@ -1,0 +1,98 @@
+"""Environment-driven deployment entrypoint for 24K AI CORE.
+
+A deployment provider owns secrets, identity verification, database connections,
+trained checkpoints and hardware-specific model construction. CORE owns the
+validated composition contract and never invents insecure defaults.
+"""
+from __future__ import annotations
+
+import importlib
+import os
+from dataclasses import dataclass, field
+from typing import Any, Mapping
+
+from core24k.application import create_native_core_app
+from core24k.auth.session import PrincipalContext
+from core24k.jobs.engine import GenerationJobRepository
+from core24k.jobs.native_backend import NativeReferenceConditioner
+from core24k.jobs.native_bundle import NativeModelBundle
+from core24k.profiles.store import ProfileRepository
+from core24k.storage.private_assets import PrivateAssetService
+
+
+@dataclass(frozen=True)
+class CoreDeploymentDependencies:
+    """Complete, deployment-owned dependencies required to start native CORE."""
+
+    verifier: Any
+    expected_issuer: str
+    expected_audience: str
+    repository: GenerationJobRepository
+    profiles: ProfileRepository
+    assets: PrivateAssetService
+    cognitive_system: Any
+    model_bundle: NativeModelBundle
+    worker_context: PrincipalContext
+    worker_id: str
+    reference_conditioner: NativeReferenceConditioner | None = None
+    gateway_options: Mapping[str, object] = field(default_factory=dict)
+    idle_poll_seconds: float = 1.0
+    lease_seconds: int = 120
+
+
+def _load_provider(specification: str) -> Any:
+    """Load 'python.module:factory' from deployment-owned code."""
+    module_name, separator, attribute = specification.partition(":")
+    if not separator or not module_name.strip() or not attribute.strip():
+        raise ValueError(
+            "CORE_DEPLOYMENT_PROVIDER must use the form 'python.module:factory'"
+        )
+    module = importlib.import_module(module_name)
+    provider = getattr(module, attribute, None)
+    if not callable(provider):
+        raise TypeError("configured CORE deployment provider is not callable")
+    return provider
+
+
+def load_deployment_dependencies(
+    environ: Mapping[str, str] | None = None,
+) -> CoreDeploymentDependencies:
+    """Resolve deployment dependencies without embedding secrets or defaults."""
+    env = os.environ if environ is None else environ
+    specification = env.get("CORE_DEPLOYMENT_PROVIDER", "").strip()
+    if not specification:
+        raise RuntimeError(
+            "CORE_DEPLOYMENT_PROVIDER is required; configure a trusted provider "
+            "that returns CoreDeploymentDependencies. No demo credentials, "
+            "random model weights, or remote fallback are created."
+        )
+    provider = _load_provider(specification)
+    dependencies = provider()
+    if not isinstance(dependencies, CoreDeploymentDependencies):
+        raise TypeError(
+            "deployment provider must return core24k.deployment.CoreDeploymentDependencies"
+        )
+    return dependencies
+
+
+def create_deployment_app(
+    environ: Mapping[str, str] | None = None,
+) -> Any:
+    """Create the complete gateway + native worker ASGI application."""
+    dependencies = load_deployment_dependencies(environ)
+    return create_native_core_app(
+        verifier=dependencies.verifier,
+        expected_issuer=dependencies.expected_issuer,
+        expected_audience=dependencies.expected_audience,
+        repository=dependencies.repository,
+        profiles=dependencies.profiles,
+        assets=dependencies.assets,
+        cognitive_system=dependencies.cognitive_system,
+        model_bundle=dependencies.model_bundle,
+        worker_context=dependencies.worker_context,
+        worker_id=dependencies.worker_id,
+        reference_conditioner=dependencies.reference_conditioner,
+        gateway_options=dependencies.gateway_options,
+        idle_poll_seconds=dependencies.idle_poll_seconds,
+        lease_seconds=dependencies.lease_seconds,
+    )
