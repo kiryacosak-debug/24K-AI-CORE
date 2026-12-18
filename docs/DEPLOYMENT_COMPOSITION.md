@@ -120,3 +120,18 @@ process-local conversation history.
 
 A route being present or a dependency being configured is not equivalent to a
 trained checkpoint being loaded or a worker running.
+
+## Starting the complete app before training
+
+The deployment provider may omit the native model bundle, cognitive runtime,
+worker context and worker ID together. In this case `create_deployment_app`
+starts the authenticated CORE control plane: UI, job repository, profiles and
+private asset APIs. It does not create mock models or a fake worker. Cognitive
+and media inference routes report unavailable, and queued generation is
+rejected unless a real distributed worker scheduler is configured.
+
+To enable in-process native execution, supply all four together:
+`cognitive_system`, a verified `model_bundle`, tenant-bound
+`worker_context`, and stable `worker_id`. Partial native configuration is a
+startup error. This permits the software application shell to be deployed and
+prepared before training, while inference remains explicitly not ready.
