@@ -103,3 +103,10 @@
 - Audio remains privately stored when associative memory is not configured; no transcript is invented when ASR is untrained.
 - Commit: `164a43fd20108e0dffaef9df6f022553cc92c639`.
 - No tests, CI, or deployment run.
+
+
+## 2026-12-19 — Explicit application readiness contract
+- Updated `GET /health` in `src/core24k/gateway/app.py` to preserve liveness status while separately calculating `readiness.ready` and `readiness.missing_components` from the existing checkpoint, persistence, tool-executor and worker signals.
+- This distinguishes a reachable control-plane gateway from a deployment ready for full native execution; it does not mark untrained/missing models as ready.
+- Commit: `24f6c74f0b05cccd1ce9861724d8e81748e2687f`.
+- No tests, CI, or deployment run.
