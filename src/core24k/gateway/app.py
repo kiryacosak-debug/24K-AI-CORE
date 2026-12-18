@@ -1147,6 +1147,7 @@ def create_app(
             "resource_outbox": "running" if outbox_alive else "not_configured",
             "capabilities": {
                 "cognition": cognitive_system is not None,
+                "native_speech_synthesis": speech_synthesis_service is not None,
                 "native_image_generation": image_model_registry is not None and image_runtime_manager is not None,
                 "native_video_generation": video_model_registry is not None and video_runtime_manager is not None,
                 "private_profiles": profiles is not None,
