@@ -1263,27 +1263,31 @@ def create_app(
                     cognitive_checkpoint_ready = True
                 except Exception:
                     cognitive_checkpoint_ready = False
+        readiness = {
+            "cognitive_checkpoint_loaded": cognitive_checkpoint_ready,
+            "conversation_memory_persistent": getattr(cognitive_system, "conversation_store", None) is not None,
+            "semantic_memory_persistent": getattr(cognitive_system, "semantic_store", None) is not None,
+            "provenance_source_store_persistent": getattr(cognitive_system, "provenance_store", None) is not None,
+            "feedback_store_configured": getattr(cognitive_system, "feedback_store", None) is not None,
+            "experience_store_configured": getattr(cognitive_system, "experience_store", None) is not None,
+            "safe_tool_executor_configured": getattr(cognitive_system, "tool_executor", None) is not None,
+            "native_model_bundle_loaded": bundle is not None,
+            "image_checkpoint_loaded": bool(bundle is not None and getattr(bundle, "image", None) is not None),
+            "video_checkpoint_loaded": bool(bundle is not None and getattr(bundle, "video", None) is not None),
+            "autoencoder_checkpoint_loaded": bool(bundle is not None and getattr(bundle, "autoencoder", None) is not None),
+            "native_reference_conditioner_loaded": getattr(app.state, "native_reference_conditioner", None) is not None,
+            "native_worker_running": worker_alive,
+        }
+        missing_readiness = [name for name, ready in readiness.items() if not ready]
+        readiness["ready"] = not missing_readiness
+        readiness["missing_components"] = missing_readiness
         return {
             "status": "ok",
             "component": "gateway",
             "deployment_mode": getattr(app.state, "deployment_mode", "native" if native_worker is not None else "gateway_only"),
             "native_worker": "running" if worker_alive else "not_configured",
             "resource_outbox": "running" if outbox_alive else "not_configured",
-            "readiness": {
-                "cognitive_checkpoint_loaded": cognitive_checkpoint_ready,
-                "conversation_memory_persistent": getattr(cognitive_system, "conversation_store", None) is not None,
-                "semantic_memory_persistent": getattr(cognitive_system, "semantic_store", None) is not None,
-                "provenance_source_store_persistent": getattr(cognitive_system, "provenance_store", None) is not None,
-                "feedback_store_configured": getattr(cognitive_system, "feedback_store", None) is not None,
-                "experience_store_configured": getattr(cognitive_system, "experience_store", None) is not None,
-                "safe_tool_executor_configured": getattr(cognitive_system, "tool_executor", None) is not None,
-                "native_model_bundle_loaded": bundle is not None,
-                "image_checkpoint_loaded": bool(bundle is not None and getattr(bundle, "image", None) is not None),
-                "video_checkpoint_loaded": bool(bundle is not None and getattr(bundle, "video", None) is not None),
-                "autoencoder_checkpoint_loaded": bool(bundle is not None and getattr(bundle, "autoencoder", None) is not None),
-                "native_reference_conditioner_loaded": getattr(app.state, "native_reference_conditioner", None) is not None,
-                "native_worker_running": worker_alive,
-            },
+            "readiness": readiness,
             "capabilities": {
                 "cognition": cognitive_system is not None,
                 "native_speech_synthesis": speech_synthesis_service is not None,
