@@ -152,6 +152,7 @@ class NativeCognitiveSystem:
         feedback_store: Any | None = None,
         experience_store: Any | None = None,
         tool_executor: Any | None = None,
+        provenance_store: Any | None = None,
     ) -> None:
         if not isinstance(runtime, CognitiveModelRuntime):
             raise TypeError("runtime must be a CognitiveModelRuntime")
@@ -192,7 +193,12 @@ class NativeCognitiveSystem:
         self.conversation_store = conversation_store
         if self.cycle.memory is None:
             from core24k.memory.cognitive import CognitiveMemory
-            self.cycle.memory = CognitiveMemory(beliefs=self.cycle.beliefs)
+            self.cycle.memory = CognitiveMemory(
+                beliefs=self.cycle.beliefs, provenance=provenance_store,
+            )
+        elif provenance_store is not None:
+            self.cycle.memory.provenance = provenance_store
+        self.provenance_store = self.cycle.memory.provenance
         if self.cycle.memory.beliefs is not self.cycle.beliefs:
             raise ValueError("cycle memory and cycle must share the same belief ledger")
         self.serving = _LifecycleServingAdapter(runtime, model_id)
@@ -229,6 +235,7 @@ class NativeCognitiveSystem:
         experience_connection_factory: Any | None = None,
         cycle_options: Mapping[str, Any] | None = None,
         tool_executor: Any | None = None,
+        provenance_connection_factory: Any | None = None,
     ) -> "NativeCognitiveSystem":
         """Build the integrated system with durable tenant-scoped memory + calibration.
 
@@ -310,11 +317,16 @@ class NativeCognitiveSystem:
             experience_store = PostgresExperienceConsolidationStore(
                 experience_connection_factory,
             )
+        from core24k.memory.provenance_postgres import PostgresProvenanceMemory
+        provenance_store = PostgresProvenanceMemory(
+            provenance_connection_factory or connection_factory,
+        )
         system = cls(
             runtime=runtime, model_id=model_id, tokenizer=tokenizer,
             ontology=ontology, cycle=cycle, semantic_store=semantic_store,
             conversation_store=conversation_store, feedback_store=feedback_store,
             experience_store=experience_store, tool_executor=tool_executor,
+            provenance_store=provenance_store,
         )
         if semantic_store is not None:
             system.restore_semantic_memory(context=context)
