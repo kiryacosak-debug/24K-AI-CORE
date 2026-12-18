@@ -91,6 +91,8 @@ def create_deployment_app(
             "native execution requires cognitive_system, verified model_bundle, "
             "worker_context, and worker_id together"
         )
+    if dependencies.reference_conditioner is not None and not all(native_parts):
+        raise ValueError("a native reference conditioner cannot be configured without the native model bundle")
     if all(native_parts):
         return create_native_core_app(
             verifier=dependencies.verifier,
