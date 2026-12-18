@@ -77,15 +77,17 @@ class ProvenanceMemory:
     def __init__(self) -> None:
         self._records: dict[tuple[str, str], MemoryRecord] = {}
 
-    def add(self, record: MemoryRecord) -> None:
+    def add(self, record: MemoryRecord, *, context: object | None = None) -> None:
         if not isinstance(record, MemoryRecord):
             raise TypeError("record must be a MemoryRecord")
+        if context is not None and getattr(getattr(context, "tenant", None), "tenant_id", None) != record.tenant_id:
+            raise PermissionError("source record does not match authenticated tenant")
         key = (record.tenant_id, record.memory_id)
         if key in self._records:
             raise ValueError("memory_id already exists for this tenant")
         self._records[key] = record
 
-    def extend(self, records: Iterable[MemoryRecord]) -> None:
+    def extend(self, records: Iterable[MemoryRecord], *, context: object | None = None) -> None:
         batch = tuple(records)
         keys = [(item.tenant_id, item.memory_id) for item in batch]
         if len(keys) != len(set(keys)) or any(key in self._records for key in keys):
@@ -93,7 +95,7 @@ class ProvenanceMemory:
         if any(not isinstance(item, MemoryRecord) for item in batch):
             raise TypeError("all records must be MemoryRecord instances")
         for item in batch:
-            self.add(item)
+            self.add(item, context=context)
 
     def retrieve(
         self,
