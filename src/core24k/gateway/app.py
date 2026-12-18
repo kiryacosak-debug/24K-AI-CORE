@@ -92,6 +92,17 @@ class NativeImageGenerationBody(BaseModel):
     source_rights_provenance: str = Field(default="", max_length=1000)
 
 
+class NativeSpeechGenerationBody(BaseModel):
+    """Bounded authenticated text-to-speech request."""
+    model_config = ConfigDict(extra="forbid")
+    profile_id: str = Field(min_length=1, max_length=128)
+    text: str = Field(min_length=1, max_length=4000)
+    speaker_id: int = Field(ge=0, le=100000)
+    duration_scale: float = Field(default=1.0, ge=0.5, le=2.0)
+    pitch_scale: float = Field(default=1.0, ge=0.5, le=2.0)
+    energy_scale: float = Field(default=1.0, ge=0.5, le=2.0)
+
+
 class IdentityReferenceCreateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     profile_id: str = Field(min_length=1, max_length=128)
@@ -170,6 +181,7 @@ def create_app(
     worker_nonce_store: NonceStore | None = None,
     resource_outbox_worker: object | None = None,
     cognitive_system: object | None = None,
+    speech_synthesis_service: object | None = None,
     image_model_registry: ModelRegistry | None = None,
     image_runtime_manager: RuntimeManager | None = None,
     video_model_registry: ModelRegistry | None = None,
@@ -496,6 +508,38 @@ def create_app(
             raise HTTPException(status_code=404, detail="profile or asset is unavailable") from exc
         finally:
             await file.close()
+
+    @app.post("/v1/cognition/speech/generate")
+    def generate_native_speech(
+        body: NativeSpeechGenerationBody,
+        context: PrincipalContext = Depends(principal),
+    ) -> Response:
+        """Return private WAV audio from an explicitly approved native voice checkpoint."""
+        if speech_synthesis_service is None:
+            raise HTTPException(status_code=503, detail="native speech synthesis is not configured")
+        if profiles is None:
+            raise HTTPException(status_code=503, detail="private profile authorization is not configured")
+        try:
+            profiles.get(body.profile_id, context)
+            audio = speech_synthesis_service.synthesize_wav(
+                body.text, speaker_id=body.speaker_id,
+                duration_scale=body.duration_scale, pitch_scale=body.pitch_scale,
+                energy_scale=body.energy_scale,
+            )
+            return Response(
+                content=audio, media_type="audio/wav",
+                headers={
+                    "Cache-Control": "private, no-store",
+                    "X-Content-Type-Options": "nosniff",
+                    "X-24K-Voice-Checkpoint": str(speech_synthesis_service.checkpoint_id),
+                },
+            )
+        except (KeyError, PermissionError) as exc:
+            raise HTTPException(status_code=403, detail="voice or profile is private or unavailable") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail="native speech synthesis is unavailable") from exc
 
     @app.post("/v1/cognition/audio/turn")
     async def cognitive_audio_turn(
