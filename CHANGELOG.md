@@ -1,5 +1,12 @@
 # 24K AI CORE — Change Log
 
+## 2026-12-18 — Native speech inference hardening
+- Updated `src/core24k/gateway/app.py` so the optional native CTC speech-recognition path switches the active model to evaluation mode and runs logits + greedy decoding under `torch.inference_mode()`.
+- Audio perception remains available without transcription; transcription is still correctly marked `not_trained` unless the active checkpoint explicitly advertises speech-recognition readiness.
+- Commit: `a0310bc604e41c934396c1d964085e09966ad2cd`.
+- No tests, CI, or deployment run.
+
+
 ## 2026-12-18 — Native conversation inference hardening
 - Updated `src/core24k/cognition/agent.py` so native text generation explicitly switches the active model to evaluation mode and runs under `torch.inference_mode()`.
 - This prevents autograd graph construction during ordinary conversation/generation and reduces avoidable inference memory retention. It does not create trained weights or prove runtime performance.
