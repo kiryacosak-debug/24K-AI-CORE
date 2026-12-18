@@ -53,7 +53,9 @@ approved checkpoint and matching native tokenizer. The authenticated gateway
 accepts `POST /v1/cognition/speech/generate` only when deployment injects
 that service. It verifies private-profile access and returns mono 16-bit WAV
 with private, no-store headers. The CORE UI provides text input, authorized
-speaker ID, pace, pitch and energy controls, and explicit playback.
+speaker ID, pace, pitch and energy controls, and explicit playback. An optional
+“Generate audio for CORE replies automatically” setting also connects speech
+to text and audio conversation responses; playback remains user-initiated.
 
 No trained checkpoint, approved voice, or voice dataset is supplied by the
 repository. Until deployment supplies those assets, the endpoint reports that
