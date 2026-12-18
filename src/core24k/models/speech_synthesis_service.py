@@ -33,6 +33,10 @@ class NativeSpeechSynthesisService:
             raise ValueError("authorized speaker IDs must exist in the acoustic checkpoint speaker table")
         if not callable(getattr(tokenizer, "encode", None)):
             raise TypeError("tokenizer must provide encode(text)")
+        if getattr(tokenizer, "vocab_size", None) != getattr(acoustic_model, "vocab_size", None):
+            raise ValueError("native tokenizer vocabulary does not match acoustic checkpoint")
+        if getattr(tokenizer, "PAD_ID", None) != getattr(acoustic_model, "pad_token_id", None):
+            raise ValueError("native tokenizer PAD ID does not match acoustic checkpoint")
         acoustic_device = next(acoustic_model.parameters()).device
         vocoder_device = next(vocoder.parameters()).device
         if acoustic_device != vocoder_device:
@@ -57,9 +61,11 @@ class NativeSpeechSynthesisService:
             raise ValueError("text must contain between 1 and 4000 characters")
         if type(speaker_id) is not int or speaker_id not in self.authorized_speaker_ids:
             raise PermissionError("speaker is not authorized by this voice checkpoint")
-        ids = self.tokenizer.encode(text.strip())
+        ids = self.tokenizer.encode(text.strip(), add_bos=True, add_eos=True)
         if not ids:
             raise ValueError("text produced no native tokenizer tokens")
+        if len(ids) > self.acoustic_model.max_text_tokens:
+            raise ValueError("text exceeds the acoustic model token limit")
         parameter = next(self.acoustic_model.parameters())
         token_ids = torch.tensor([ids], dtype=torch.long, device=parameter.device)
         speaker_ids = torch.tensor([speaker_id], dtype=torch.long, device=parameter.device)
