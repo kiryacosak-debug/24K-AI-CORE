@@ -122,6 +122,8 @@ class NativeVideoEngine:
         request.validate()
         if not self.supports(request.task):
             raise ValueError(f"video engine does not support task: {request.task.value}")
+        if getattr(self.model, "generation_ready", True) is not True:
+            raise RuntimeError("native video engine is unavailable until an approved trained checkpoint is loaded")
         if not tenant_id or not tenant_id.strip():
             raise PermissionError("authenticated tenant scope is required for video artifacts")
         frames = request.frames
