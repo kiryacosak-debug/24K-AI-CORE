@@ -571,7 +571,7 @@ class CognitiveMemory:
         from collections import Counter
 
         tokenized = [
-            tuple(part.casefold() for part in re.findall(r"[\\w'-]+", item.content))
+            tuple(part.casefold() for part in re.findall(r"[\w'-]+", item.content))
             for item in hits
         ]
         document_count = len(tokenized)
