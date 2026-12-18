@@ -11,6 +11,7 @@ from typing import Protocol
 import torch
 from torch import Tensor
 
+from core24k.editing.private_asset_loader import PrivateAssetEditLoader
 from core24k.jobs.engine import GenerationJob, JobOperation
 from core24k.jobs.worker import BackendFailure, WorkerExecutionContext
 from core24k.models.flow_dit import FlowDiT, sample_flow
@@ -132,6 +133,7 @@ class NativeImageBackend:
         conditioner: TextConditioner, assets: PrivateAssetStore,
         model_proof: TrainedModelProof, autoencoder_proof: TrainedModelProof,
         reference_conditioner: NativeReferenceConditioner | None = None,
+        edit_asset_loader: PrivateAssetEditLoader | None = None,
         device: torch.device | None = None,
     ) -> None:
         model_proof.validate(
@@ -147,6 +149,7 @@ class NativeImageBackend:
         self.model, self.autoencoder = model, autoencoder
         self.conditioner, self.assets = conditioner, assets
         self.reference_conditioner = reference_conditioner
+        self.edit_asset_loader = edit_asset_loader
         self.device = device or next(model.parameters()).device
         if next(model.parameters()).device != self.device or next(autoencoder.parameters()).device != self.device:
             raise ValueError("native models must already be loaded on the selected device")
@@ -183,30 +186,43 @@ class NativeImageBackend:
             edit_mask = None
             if job.operation is JobOperation.EDIT:
                 source_ref = payload.get("source_asset_id")
+                mask_ref = payload.get("edit_mask_asset_id")
                 if not isinstance(source_ref, str) or not source_ref:
                     raise BackendFailure("source_asset_required", retryable=False)
-                source = self.assets.load_image(source_ref, context=context.principal_context)
-                if source.ndim == 3:
-                    source = source.unsqueeze(0)
-                if source.ndim != 4 or source.shape[:2] != (1, 3):
-                    raise BackendFailure("invalid_source_asset", retryable=False)
-                source = source.to(device=self.device, dtype=next(self.autoencoder.parameters()).dtype)
-                if source.shape[-2:] != (height, width):
-                    source = torch.nn.functional.interpolate(
-                        source, size=(height, width), mode="bilinear", align_corners=False
+                if not isinstance(mask_ref, str) or not mask_ref:
+                    raise BackendFailure("edit_mask_required", retryable=False)
+                if self.edit_asset_loader is None:
+                    raise BackendFailure("precision_edit_loader_unavailable", retryable=False)
+                if payload.get("source_rights_verified") is not True:
+                    raise BackendFailure("source_rights_not_confirmed", retryable=False)
+                provenance = payload.get("source_rights_provenance")
+                if not isinstance(provenance, str) or not provenance.strip():
+                    raise BackendFailure("source_rights_provenance_required", retryable=False)
+                principal = context.principal_context
+                tenant_id = principal.tenant.tenant_id
+                try:
+                    edit_source = self.edit_asset_loader.load_source(
+                        source_ref, tenant_id=tenant_id, principal_context=principal,
                     )
-                source_latents, _, _ = self.autoencoder.encode(source, sample=False)
-                edit_strength = payload.get("edit_strength", 0.65)
-                if (
-                    isinstance(edit_strength, bool)
-                    or not isinstance(edit_strength, (int, float))
-                    or not 0.0 <= float(edit_strength) <= 1.0
-                ):
-                    raise BackendFailure("invalid_edit_strength", retryable=False)
-                edit_mask = torch.full(
-                    (1, 1, latent_shape[-2], latent_shape[-1]),
-                    float(edit_strength), device=self.device, dtype=source_latents.dtype,
+                    edit_mask_record = self.edit_asset_loader.load_mask(
+                        mask_ref, tenant_id=tenant_id, principal_context=principal,
+                    )
+                except Exception as exc:
+                    raise BackendFailure("precision_edit_assets_invalid", retryable=False) from exc
+                if edit_source.profile_id != job.profile_id or edit_mask_record.profile_id != job.profile_id:
+                    raise BackendFailure("precision_edit_profile_mismatch", retryable=False)
+                if edit_source.width != width or edit_source.height != height:
+                    raise BackendFailure("precision_edit_dimensions_mismatch", retryable=False)
+                if edit_mask_record.width != width or edit_mask_record.height != height:
+                    raise BackendFailure("precision_edit_mask_dimensions_mismatch", retryable=False)
+                source = edit_source.pixels.to(
+                    device=self.device, dtype=next(self.autoencoder.parameters()).dtype,
                 )
+                pixel_mask = edit_mask_record.values.to(device=self.device, dtype=source.dtype)
+                source_latents, _, _ = self.autoencoder.encode(source, sample=False)
+                edit_mask = torch.nn.functional.interpolate(
+                    pixel_mask, size=latent_shape[-2:], mode="nearest",
+                ).to(dtype=source_latents.dtype)
             with torch.inference_mode():
                 def on_step(_step: int, _total: int) -> None:
                     if context.cancellation_requested():
@@ -220,6 +236,8 @@ class NativeImageBackend:
                     on_step=on_step,
                 )
                 image = self.autoencoder.decode(latents).clamp(-1, 1)
+                if job.operation is JobOperation.EDIT:
+                    image = torch.where(pixel_mask > 0.5, image, source)
             if context.cancellation_requested():
                 raise BackendFailure("cancelled", retryable=False)
             context.heartbeat(__import__("time").time())
