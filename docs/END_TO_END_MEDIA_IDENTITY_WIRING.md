@@ -76,3 +76,28 @@ step. Video temporal quality remains optional and reports
 
 No migrations are applied automatically. No tests, CI, merge, or deployment
 are performed by this integration change.
+
+## Native queued-job reference conditioning
+
+The native image and video job backends now accept an injected
+`NativeReferenceConditioner` through `create_native_backends(...,
+reference_conditioner=...)`. The same conditioner instance is passed to both
+modalities so face, pose, and general visual references share one model-context
+contract.
+
+For each queued job, the backend resolves `reference_ids` as role
+`reference`, `face_reference_id` as `face`, and `pose_reference_id` as
+`pose`. The conditioner receives the opaque asset ID, role, private asset-store
+boundary, authenticated principal context, and target device. It must load the
+asset through the private store and enforce tenant/profile ownership itself.
+Returned tokens must be finite, have batch size one, match the active text
+context dimension, and include a correctly shaped attention mask. Per-reference
+tokens are bounded and the combined context is capped at 512 tokens.
+
+If a job contains visual references but no trained conditioner is injected,
+the backend fails closed with `reference_conditioner_unavailable`; it never
+silently ignores the references or pretends identity/pose control occurred.
+This is an integration contract, not a trained vision encoder: a compatible
+checkpoint-backed reference encoder and its quality/identity evaluation remain
+required before production identity fidelity can be claimed.
+
