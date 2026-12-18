@@ -757,6 +757,32 @@ class NativeCognitiveSystem:
             min_support=min_support,
         )
 
+    def remember_source_record(
+        self, *, content: str, memory_type: str, source: str,
+        license_id: str, rights_verified: bool, provenance: str,
+        tags: tuple[str, ...], confidence: float,
+        context: PrincipalContext,
+    ) -> str:
+        """Persist a rights-attested source record under the authenticated tenant."""
+        self._authorize(context)
+        from uuid import uuid4
+        from core24k.memory.retrieval import MemoryRecord
+        record = MemoryRecord(
+            memory_id=uuid4().hex,
+            tenant_id=context.tenant.tenant_id,
+            content=content,
+            memory_type=memory_type,
+            source=source,
+            license_id=license_id,
+            rights_verified=rights_verified,
+            provenance=provenance,
+            created_at=datetime.now(timezone.utc),
+            tags=tags,
+            confidence=confidence,
+        )
+        self.cycle.memory.remember(record, context=context)
+        return record.memory_id
+
     def retrieve_unified_memory(
         self, query: str, *, context: PrincipalContext, limit: int = 8,
     ) -> tuple[Any, ...]:
