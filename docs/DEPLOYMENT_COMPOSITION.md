@@ -101,3 +101,22 @@ for `face_reference_id` and `pose_reference_id`. Each request must include
 profile version. The gateway and worker independently confirm that the selected
 IDs are the canonical references for that character/version. General image
 references remain private asset IDs and cannot be face/pose/audio assets.
+
+## Cognitive persistence and readiness
+
+When using `NativeCognitiveSystem.with_postgres_memory`, supply
+`conversation_connection_factory` for multi-host PostgreSQL conversation
+history. For a local single-host composition, the method now always creates a
+durable SQLite conversation store using `conversation_database_path` or the
+configured forecast database path. It no longer silently defaults to only
+process-local conversation history.
+
+`GET /health` reports route capabilities separately from readiness:
+- cognitive checkpoint resolved from the active model runtime;
+- durable conversation, semantic, feedback and experience stores;
+- native model bundle and image/video/autoencoder checkpoint presence;
+- native reference conditioner presence;
+- native worker running state.
+
+A route being present or a dependency being configured is not equivalent to a
+trained checkpoint being loaded or a worker running.
