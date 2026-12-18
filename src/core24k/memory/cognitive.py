@@ -366,10 +366,11 @@ class CognitiveMemory:
         self.provenance.add(record)
 
     def retrieve(self, query: str, *, tenant_id: str, limit: int = 5,
-                 memory_types: tuple[str, ...] | None = None) -> tuple[RetrievalHit, ...]:
+                 memory_types: tuple[str, ...] | None = None,
+                 context: object | None = None) -> tuple[RetrievalHit, ...]:
         return self.provenance.retrieve(
             query, tenant_id=tenant_id, limit=limit, memory_types=memory_types,
-            require_verified=True,
+            require_verified=True, context=context,
         )
 
     def record_error(self, observation: ErrorObservation) -> None:
@@ -454,7 +455,7 @@ class CognitiveMemory:
 
     def retrieve_unified(
         self, query: str, *, context_ref: str, tenant_id: str,
-        limit: int = 8,
+        limit: int = 8, context: object | None = None,
     ) -> tuple[UnifiedMemoryHit, ...]:
         """Retrieve linked semantic, evidence, verified episodic, and sourced records.
 
@@ -555,7 +556,7 @@ class CognitiveMemory:
 
         # Rights-checked source records are useful retrieval candidates, but
         # rights verification does not prove that their content is true.
-        for item in self.retrieve(query, tenant_id=tenant_id.strip(), limit=limit):
+        for item in self.retrieve(query, tenant_id=tenant_id.strip(), limit=limit, context=context):
             hits.append(UnifiedMemoryHit(
                 kind="source_record", status="source_record_unverified_claim",
                 content=item.record.content, score=item.score,
