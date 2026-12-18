@@ -24,3 +24,12 @@
   - `gateway/ui.html` no longer auto-selects a registry engine ID for the native queue; it keeps `default` selected and explains the separation between queued native-bundle jobs and direct registry-engine execution.
   - Commits: `6a2d6cb9973920871e6884c609f207a9acc9e246`, `9dc09114af1a9ea974c8730f9c072280d486b843`, `92e56959358454d0040840268f4b43ebbd0491f5`.
   - No tests, CI, or deployment run.
+
+- Added `src/core24k/conditioning/native_reference.py` (commit `09953f78baeb29057aab4d2efaa1c4876e286023`), then refined in `1520bcade3dfebfc2afe3ee6183a6aa30b896542` and `0151ecfa02b674ef326d36f948d351a82fc26217`:
+  - Trainable native visual token projection for general image, 512-D face identity, and full-body pose keypoints.
+  - Tenant-authorized private asset reads and role-specific asset-kind enforcement.
+  - Strict checkpoint/manifest/digest/architecture loading through the existing verified checkpoint loader.
+  - Requires already-loaded face and pose extractors; no dummy extractors or untrained inference fallback.
+- Updated `jobs/native_runtime.py` (commit `3e9fb2053f6cb07ed9c1f7a88cc7f20568b5bdf1`) to enforce the conditioner context dimension matches both native image and video models.
+- Updated native reference token bounds to accommodate whole-body keypoint sets (commits `21b92842ef60a58f47bc9d9456c932dffd41e207` and `0151ecfa02b674ef326d36f948d351a82fc26217`).
+- No tests, CI, or deployment run.
