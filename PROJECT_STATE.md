@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-18
 Branch: `build/multimodal-media-ingestion`
-Latest source integration: environment-driven ASGI deployment entrypoint, provider contract, unified app composition, and native reference-conditioner injection.
+Latest source integration: queue/worker model contract guardrails added on top of the environment-driven ASGI composition.
 
 ## Mission and hard boundaries
 - Build the complete independent 24K AI CORE application, not only the cognitive kernel.
@@ -37,7 +37,8 @@ Do not assign a new percentage unless the corresponding module registry has been
 - Native image/video inference cannot start until compatible verified checkpoints exist; this is a model-readiness blocker for operational functionality, not a missing Python composition contract.
 - The native reference conditioner is now injectable but no trained implementation/checkpoint is wired by default.
 - Confirm the complete cognitive system construction and durable retrieval/index path; do not assume the presence of individual modules means the whole cognitive stack is assembled.
-- Confirm UI job model selection and native queue payload compatibility against the native worker's accepted payload contract.
+- Queue contract now rejects non-default model IDs when the in-process native worker is active, and rejects job submission when neither native nor distributed workers are configured. UI no longer auto-selects an unrelated registered engine ID for queued work. Direct registry engine execution remains separate.
+- Remaining queue work: add model-specific routing only when multiple verified native bundles are actually supported.
 - Confirm speech/audio inference and private asset ingestion paths are correctly registered in one deployment.
 
 ## Session protocol
