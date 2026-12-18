@@ -13,18 +13,17 @@ import torch.nn.functional as F
 class _Predictor(nn.Module):
     def __init__(self, width: int, hidden: int) -> None:
         super().__init__()
-        self.net = nn.Sequential(
-            nn.Conv1d(width, hidden, kernel_size=3, padding=1),
-            nn.ReLU(),
-            nn.LayerNorm(hidden),
-            nn.Conv1d(hidden, hidden, kernel_size=3, padding=1),
-            nn.ReLU(),
-            nn.LayerNorm(hidden),
-            nn.Linear(hidden, 1),
-        )
+        self.conv1 = nn.Conv1d(width, hidden, kernel_size=3, padding=1)
+        self.norm1 = nn.LayerNorm(hidden)
+        self.conv2 = nn.Conv1d(hidden, hidden, kernel_size=3, padding=1)
+        self.norm2 = nn.LayerNorm(hidden)
+        self.output = nn.Linear(hidden, 1)
 
     def forward(self, x: Tensor) -> Tensor:
-        return self.net(x).squeeze(-1)
+        x = self.norm1(self.conv1(x.transpose(1, 2)).transpose(1, 2))
+        x = F.relu(x)
+        x = self.norm2(self.conv2(x.transpose(1, 2)).transpose(1, 2))
+        return self.output(F.relu(x)).squeeze(-1)
 
 
 class NativeTextToMel(nn.Module):
