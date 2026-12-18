@@ -1,0 +1,142 @@
+"""Consent- and provenance-aware aligned TTS training batch preparation."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Sequence, Any
+
+import torch
+from torch import Tensor
+
+
+@dataclass(frozen=True)
+class TTSTrainingRecord:
+    """One authorized speaker utterance with aligner-produced token features."""
+    token_ids: Sequence[int]
+    token_durations: Sequence[int]
+    token_pitch: Sequence[float]
+    token_energy: Sequence[float]
+    mel_spectrogram: Tensor
+    speaker_id: int
+    source: str
+    license_id: str
+    consent_id: str
+    rights_verified: bool
+
+
+@dataclass(frozen=True)
+class TTSTrainingBatch:
+    token_ids: Tensor
+    durations: Tensor
+    pitch: Tensor
+    energy: Tensor
+    mel_targets: Tensor
+    text_lengths: Tensor
+    mel_lengths: Tensor
+    speaker_ids: Tensor
+
+
+def prepare_tts_training_batch(
+    records: Sequence[TTSTrainingRecord], *,
+    pad_token_id: int = 0, max_text_tokens: int = 512,
+    max_mel_frames: int = 4096, mel_bins: int = 80,
+    max_speaker_id: int = 0,
+) -> TTSTrainingBatch:
+    """Pad aligned text/acoustic features after explicit speaker consent checks.
+
+    Token durations must come from a trusted forced aligner or human-reviewed
+    alignment. This function does not infer alignment from raw audio.
+    """
+    if not records:
+        raise ValueError("at least one TTS training record is required")
+    if min(max_text_tokens, max_mel_frames, mel_bins) <= 0 or pad_token_id < 0 or max_speaker_id < 0:
+        raise ValueError("invalid TTS batch limits")
+    validated = []
+    for record in records:
+        if not isinstance(record, TTSTrainingRecord):
+            raise TypeError("records must contain TTSTrainingRecord values")
+        if record.rights_verified is not True:
+            raise PermissionError("TTS training requires explicit rights verification")
+        if not all(isinstance(value, str) and value.strip() for value in
+                   (record.source, record.license_id, record.consent_id)):
+            raise ValueError("each voice record requires source, license and speaker consent provenance")
+        ids = [int(x) for x in record.token_ids]
+        durations = [int(x) for x in record.token_durations]
+        pitch = [float(x) for x in record.token_pitch]
+        energy = [float(x) for x in record.token_energy]
+        count = len(ids)
+        if not 1 <= count <= max_text_tokens or any(x < 0 for x in ids) or any(x == pad_token_id for x in ids):
+            raise ValueError("token IDs are empty, padded, or outside configured bounds")
+        if not (len(durations) == len(pitch) == len(energy) == count):
+            raise ValueError("duration, pitch and energy must align one-to-one with text tokens")
+        if any(x < 1 or x > 200 for x in durations):
+            raise ValueError("token durations must be between 1 and 200 frames")
+        if any(not torch.isfinite(torch.tensor(x)) for x in pitch + energy):
+            raise ValueError("pitch and energy features must be finite")
+        mel = record.mel_spectrogram
+        if not isinstance(mel, Tensor) or mel.ndim != 2 or mel.shape[1] != mel_bins:
+            raise ValueError("mel target must have shape [frames, mel_bins]")
+        if not 1 <= mel.shape[0] <= max_mel_frames or not bool(torch.isfinite(mel).all()):
+            raise ValueError("mel target is empty, too long, or non-finite")
+        if sum(durations) != mel.shape[0]:
+            raise ValueError("sum of aligned token durations must equal mel frame count")
+        if type(record.speaker_id) is not int or not 0 <= record.speaker_id <= max_speaker_id:
+            raise ValueError("speaker_id is outside the configured speaker table")
+        validated.append((ids, durations, pitch, energy, mel.detach().float().cpu(), record.speaker_id))
+    batch_size = len(validated)
+    text_len = max(len(row[0]) for row in validated)
+    mel_len = max(row[4].shape[0] for row in validated)
+    token_ids = torch.full((batch_size, text_len), pad_token_id, dtype=torch.long)
+    durations_t = torch.zeros((batch_size, text_len), dtype=torch.long)
+    pitch_t = torch.zeros((batch_size, text_len), dtype=torch.float32)
+    energy_t = torch.zeros((batch_size, text_len), dtype=torch.float32)
+    mel_t = torch.zeros((batch_size, mel_len, mel_bins), dtype=torch.float32)
+    text_lengths, mel_lengths, speaker_ids = [], [], []
+    for i, (ids, durations, pitch, energy, mel, speaker) in enumerate(validated):
+        n, m = len(ids), mel.shape[0]
+        token_ids[i, :n] = torch.tensor(ids)
+        durations_t[i, :n] = torch.tensor(durations)
+        pitch_t[i, :n] = torch.tensor(pitch)
+        energy_t[i, :n] = torch.tensor(energy)
+        mel_t[i, :m] = mel
+        text_lengths.append(n)
+        mel_lengths.append(m)
+        speaker_ids.append(speaker)
+    return TTSTrainingBatch(
+        token_ids=token_ids, durations=durations_t, pitch=pitch_t, energy=energy_t,
+        mel_targets=mel_t, text_lengths=torch.tensor(text_lengths),
+        mel_lengths=torch.tensor(mel_lengths), speaker_ids=torch.tensor(speaker_ids),
+    )
+
+
+def tts_training_loss(
+    predictions: dict[str, Tensor], batch: TTSTrainingBatch, *,
+    mel_weight: float = 1.0, duration_weight: float = 0.1,
+    pitch_weight: float = 0.1, energy_weight: float = 0.1,
+) -> dict[str, Tensor]:
+    """Masked multi-objective acoustic loss; no optimizer or checkpoint side effects."""
+    required = {"mel", "mel_mask", "log_duration", "pitch", "energy", "text_mask"}
+    if not required.issubset(predictions):
+        raise ValueError("TTS predictions are missing required model outputs")
+    mel = predictions["mel"]
+    if mel.shape != batch.mel_targets.shape:
+        raise ValueError("predicted mel and target mel shapes must match")
+    frame_mask = predictions["mel_mask"]
+    if frame_mask.shape != mel.shape[:2]:
+        raise ValueError("mel mask shape mismatch")
+    text_mask = predictions["text_mask"]
+    if text_mask.shape != batch.token_ids.shape:
+        raise ValueError("text mask shape mismatch")
+    target_duration = torch.log1p(batch.durations.to(mel.device).float())
+    duration_loss = torch.nn.functional.smooth_l1_loss(
+        predictions["log_duration"][text_mask], target_duration[text_mask],
+    )
+    pitch_loss = torch.nn.functional.smooth_l1_loss(
+        predictions["pitch"][text_mask], batch.pitch.to(mel.device)[text_mask],
+    )
+    energy_loss = torch.nn.functional.smooth_l1_loss(
+        predictions["energy"][text_mask], batch.energy.to(mel.device)[text_mask],
+    )
+    mel_target = batch.mel_targets.to(mel.device)
+    mel_loss = torch.nn.functional.l1_loss(mel[frame_mask], mel_target[frame_mask])
+    total = mel_weight * mel_loss + duration_weight * duration_loss + pitch_weight * pitch_loss + energy_weight * energy_loss
+    return {"loss": total, "mel": mel_loss, "duration": duration_loss, "pitch": pitch_loss, "energy": energy_loss}
