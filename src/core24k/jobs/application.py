@@ -16,7 +16,7 @@ from core24k.jobs.native_runtime import (
     NativeWorkerProcess,
     create_native_worker,
 )
-from core24k.jobs.native_backend import PrivateAssetStore
+from core24k.jobs.native_backend import NativeReferenceConditioner, PrivateAssetStore
 from core24k.jobs.private_tensor_assets import PrivateTensorAssetStore
 from core24k.storage.private_assets import PrivateAssetService
 
@@ -48,6 +48,7 @@ def build_native_worker_application(
     worker_id: str,
     idle_poll_seconds: float = 1.0,
     lease_seconds: int = 120,
+    reference_conditioner: NativeReferenceConditioner | None = None,
 ) -> NativeWorkerApplication:
     """Compose the complete native inference worker without remote fallbacks.
 
@@ -72,6 +73,7 @@ def build_native_worker_application(
     image_backend, video_backend = model_bundle.build_backends(
         cognitive_system=cognitive_system,
         assets=native_assets,
+        reference_conditioner=reference_conditioner,
     )
     worker = create_native_worker(
         repository,
