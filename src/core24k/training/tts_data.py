@@ -159,8 +159,8 @@ def waveform_to_log_mel(
         raise ValueError("waveform must be a mono floating-point tensor")
     if not bool(torch.isfinite(waveform).all()):
         raise ValueError("waveform contains non-finite samples")
-    if min(sample_rate, mel_bins, fft_size, hop_length) <= 0 or waveform.numel() < fft_size:
-        raise ValueError("invalid mel settings or waveform shorter than one FFT window")
+    if min(sample_rate, mel_bins, fft_size, hop_length) <= 0 or waveform.numel() < hop_length:
+        raise ValueError("invalid mel settings or waveform shorter than one hop")
     nyquist = sample_rate / 2.0
     upper = nyquist if max_frequency is None else float(max_frequency)
     if not 0 <= min_frequency < upper <= nyquist:
@@ -184,8 +184,11 @@ def waveform_to_log_mel(
     falling = (right - frequencies[None, :]) / (right - center).clamp_min(1e-8)
     filters = torch.minimum(rising, falling).clamp_min(0.0)
     window = torch.hann_window(fft_size, device=device, dtype=dtype)
+    # Right-pad by fft-hop so N samples produce exactly floor(N / hop) frames;
+    # this aligns the vocoder output length (frames * hop) with cropped audio.
+    padded_waveform = torch.nn.functional.pad(waveform, (0, fft_size - hop_length))
     spectrum = torch.stft(
-        waveform, n_fft=fft_size, hop_length=hop_length,
+        padded_waveform, n_fft=fft_size, hop_length=hop_length,
         win_length=fft_size, window=window, center=False,
         return_complex=True,
     ).abs()
