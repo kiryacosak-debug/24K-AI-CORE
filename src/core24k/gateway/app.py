@@ -533,6 +533,15 @@ def create_app(
             model = active.model
             device = next(model.parameters()).device
             waveform = torch.from_numpy(normalized.waveform).unsqueeze(0).to(device=device)
+            transcription = None
+            transcription_status = "not_trained"
+            if getattr(model, "speech_recognition_ready", False) is True:
+                from core24k.models.speech_recognition import ctc_greedy_decode
+                logits = model.speech_logits(waveform)
+                transcription = ctc_greedy_decode(
+                    logits, cognitive_system.tokenizer, blank_id=model.vocab_size,
+                )[0]
+                transcription_status = "checkpoint_marked_trained"
             prompt = message.strip() or (
                 "Analyze the attached audio input as acoustic evidence. Describe only what "
                 "the active native audio representation supports; do not invent a transcript."
@@ -557,7 +566,8 @@ def create_app(
                     "sample_rate": normalized.sample_rate,
                     "channels": normalized.channels,
                     "perception": "native_acoustic_tokens",
-                    "transcription": "not_available",
+                    "transcription": transcription,
+                    "transcription_status": transcription_status,
                 },
                 "memory": {"retrieved": len(thought.memory_hits)},
             }
