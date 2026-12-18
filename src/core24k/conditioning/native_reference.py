@@ -20,7 +20,8 @@ from core24k.auth.session import PrincipalContext
 from core24k.jobs.checkpoints import load_verified_checkpoint
 from core24k.jobs.native_backend import NativeReferenceConditioner, TrainedModelProof
 from core24k.models.vision_encoder import NativeVisionEncoder
-from core24k.storage.private_assets import AssetKind, AssetStorageError, PrivateAssetService
+from core24k.identity.private_asset_loader import PrivateAssetIdentityReferenceLoader
+from core24k.storage.private_assets import AssetKind, PrivateAssetService
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,8 @@ class LoadedNativeReferenceConditioner(NativeReferenceConditioner):
         proof: TrainedModelProof,
         face_extractor: Any,
         pose_extractor: Any,
+        identity_reference_loader: PrivateAssetIdentityReferenceLoader,
+        identity_profile_registry: Any,
         device: torch.device,
     ) -> None:
         proof.validate(
@@ -125,8 +128,14 @@ class LoadedNativeReferenceConditioner(NativeReferenceConditioner):
             raise TypeError("a loaded whole-body pose extractor is required")
         self.model = model.to(device).eval()
         self.proof = proof
+        if not callable(getattr(identity_reference_loader, "load", None)):
+            raise TypeError("tenant-bound canonical identity reference loader is required")
+        if not callable(getattr(identity_profile_registry, "for_context", None)):
+            raise TypeError("canonical identity profile registry with for_context() is required")
         self.face_extractor = face_extractor
         self.pose_extractor = pose_extractor
+        self.identity_reference_loader = identity_reference_loader
+        self.identity_profile_registry = identity_profile_registry
         self.device = device
         self.context_dim = model.config.context_dim
 
@@ -136,7 +145,6 @@ class LoadedNativeReferenceConditioner(NativeReferenceConditioner):
         *,
         assets: object,
         context: object,
-        role: str,
     ) -> bytes:
         service = getattr(assets, "service", None)
         if not isinstance(service, PrivateAssetService):
@@ -144,18 +152,51 @@ class LoadedNativeReferenceConditioner(NativeReferenceConditioner):
         if not isinstance(context, PrincipalContext):
             raise PermissionError("verified principal context is required")
         record, content = service.read_private_asset(asset_ref, context)
-        expected = {
-            "face": AssetKind.FACE_REFERENCE,
-            "pose": AssetKind.POSE_REFERENCE,
-        }
-        required_kind = expected.get(role)
-        if required_kind is not None and record.asset_kind is not required_kind:
-            raise PermissionError(f"{role} reference asset has the wrong private asset kind")
-        if role == "reference" and record.asset_kind is AssetKind.AUDIO_INPUT:
+        if record.asset_kind in (AssetKind.FACE_REFERENCE, AssetKind.POSE_REFERENCE):
+            raise PermissionError(
+                "face and pose assets must be accessed through canonical identity references"
+            )
+        if record.asset_kind is AssetKind.AUDIO_INPUT:
             raise PermissionError("audio assets cannot be used as visual references")
         if not content:
             raise ValueError("private visual reference is empty")
         return content
+
+    def _load_canonical_reference(
+        self,
+        reference_id: str,
+        role: str,
+        *,
+        context: PrincipalContext,
+        character_id: str | None,
+        identity_profile_version: int | None,
+    ) -> bytes:
+        if not isinstance(character_id, str) or not character_id.strip():
+            raise PermissionError("canonical face/pose conditioning requires character_id")
+        if identity_profile_version is not None and (
+            type(identity_profile_version) is not int or identity_profile_version < 1
+        ):
+            raise ValueError("identity_profile_version must be a positive integer")
+        registry = self.identity_profile_registry.for_context(context)
+        profile = registry.get(character_id, identity_profile_version)
+        expected = (
+            profile.canonical_face_reference_id
+            if role == "face" else profile.canonical_pose_reference_id
+        )
+        if not expected or reference_id != expected:
+            raise PermissionError(
+                f"{role} reference does not match the selected canonical identity profile"
+            )
+        loaded = self.identity_reference_loader.load(
+            reference_id,
+            tenant_id=context.tenant.tenant_id,
+            principal_context=context,
+        )
+        if not loaded.rights_verified or not loaded.provenance.strip():
+            raise PermissionError("canonical reference rights attestation is missing")
+        return loaded.content
+
+    def encode(        return content
 
     def encode(
         self,
@@ -165,12 +206,22 @@ class LoadedNativeReferenceConditioner(NativeReferenceConditioner):
         assets: object,
         context: object,
         device: torch.device,
+        character_id: str | None = None,
+        identity_profile_version: int | None = None,
     ) -> tuple[Tensor, Tensor]:
         if role not in {"face", "pose", "reference"}:
             raise ValueError("unsupported visual reference role")
-        content = self._read_asset(
-            asset_ref, assets=assets, context=context, role=role,
-        )
+        if not isinstance(context, PrincipalContext):
+            raise PermissionError("verified principal context is required")
+        if role in {"face", "pose"}:
+            content = self._load_canonical_reference(
+                asset_ref, role, context=context, character_id=character_id,
+                identity_profile_version=identity_profile_version,
+            )
+        else:
+            content = self._read_asset(
+                asset_ref, assets=assets, context=context,
+            )
         target_device = torch.device(device)
         if target_device != self.device:
             raise ValueError("reference conditioner and native generator must share a device")
@@ -201,7 +252,7 @@ class LoadedNativeReferenceConditioner(NativeReferenceConditioner):
         tokens = tokens.to(device=target_device)
         if tokens.ndim != 3 or tokens.shape[0] != 1:
             raise ValueError("native visual conditioner returned malformed token dimensions")
-        if tokens.shape[1] < 1 or tokens.shape[1] > 128:
+        if tokens.shape[1] < 1 or tokens.shape[1] > 256:
             raise ValueError("native visual conditioner token count is outside the allowed range")
         if tokens.shape[2] != self.context_dim or not bool(torch.isfinite(tokens).all()):
             raise ValueError("native visual conditioner returned invalid context features")
@@ -216,6 +267,8 @@ def load_native_reference_conditioner(
     config: NativeReferenceConfig,
     face_extractor: Any,
     pose_extractor: Any,
+    identity_reference_loader: PrivateAssetIdentityReferenceLoader,
+    identity_profile_registry: Any,
     device: torch.device | str = "cpu",
 ) -> LoadedNativeReferenceConditioner:
     """Load only a SHA-256 verified, architecture-matched trained reference model."""
@@ -236,5 +289,7 @@ def load_native_reference_conditioner(
         proof=loaded.proof,
         face_extractor=face_extractor,
         pose_extractor=pose_extractor,
+        identity_reference_loader=identity_reference_loader,
+        identity_profile_registry=identity_profile_registry,
         device=selected_device,
     )
