@@ -1209,6 +1209,7 @@ def create_app(
                 "semantic_memory_persistent": getattr(cognitive_system, "semantic_store", None) is not None,
                 "feedback_store_configured": getattr(cognitive_system, "feedback_store", None) is not None,
                 "experience_store_configured": getattr(cognitive_system, "experience_store", None) is not None,
+                "safe_tool_executor_configured": getattr(cognitive_system, "tool_executor", None) is not None,
                 "native_model_bundle_loaded": bundle is not None,
                 "image_checkpoint_loaded": bool(bundle is not None and getattr(bundle, "image", None) is not None),
                 "video_checkpoint_loaded": bool(bundle is not None and getattr(bundle, "video", None) is not None),
