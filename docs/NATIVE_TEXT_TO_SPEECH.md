@@ -4,68 +4,66 @@
 
 `models/text_to_speech.py` provides two trainable native modules:
 
-- `NativeTextToMel`: native token embeddings, speaker conditioning, text transformer,
-  duration/pitch/energy predictors, duration-based length regulation, acoustic
-  transformer decoder and mel projection.
-- `NativeMelVocoder`: trainable convolutional upsampling network that maps
+- `NativeTextToMel`: native byte-BPE token embeddings, speaker conditioning,
+  text transformer, duration/pitch/energy predictors, length regulation,
+  acoustic transformer decoder and mel projection.
+- `NativeMelVocoder`: trainable convolutional upsampling network mapping
   mel frames to normalized mono waveform samples.
 
-The stack is intentionally independent of paid speech APIs and contains no
-pretrained voice weights. It is an architecture, not a trained or production
-voice. Both modules default to not-ready; synthesis refuses until a trusted
-checkpoint-loading and approval path explicitly marks the corresponding module
-ready.
+The stack uses no paid speech API and contains no pretrained voice weights.
+It is an architecture, not a trained or production voice. Both modules default
+to not-ready; synthesis refuses until a compatible checkpoint is loaded and
+explicitly approved.
 
-## Training data and objectives
+## Data preparation and training
 
-`training/tts_data.py` accepts token-aligned mel records only when source,
-license, speaker consent and rights attestation are present. Per-token duration,
-pitch and energy must align with the native tokenizer sequence. Durations must
-sum exactly to the mel frame count and are expected from a trusted forced
-aligner or human-reviewed alignment. The helper does not fabricate alignments
-or infer consent.
+`training/tts_data.py` provides:
 
-`waveform_to_log_mel` supplies deterministic mono waveform-to-log-mel
-preprocessing using the native torch STFT and triangular mel filters (24 kHz,
-1024-point FFT, 256-sample hop by default). The same settings must be used by
-the forced aligner and the training corpus.
+- `waveform_to_log_mel`: deterministic torch STFT and triangular mel filters.
+  Defaults: 24 kHz, 80 mel bins, 1024-point FFT, 256-sample hop. Right padding
+  makes the number of frames exactly `floor(samples / hop_length)`, matching
+  the vocoder's output length. Training waveform targets must be cropped to
+  `mel_frames * hop_length` samples.
+- `prepare_tts_training_batch`: pads text/acoustic sequences and requires
+  source, license, explicit speaker consent and rights attestation. Text IDs
+  must use the native byte-BPE vocabulary, include BOS/EOS consistently, and
+  exclude PAD inside each utterance. Per-token durations, pitch and energy
+  must align with the tokens. Durations must sum to the mel frame count.
+- `tts_training_loss`: masked mel reconstruction plus log-duration, pitch
+  and energy objectives.
+- `vocoder_training_loss`: waveform L1 plus multi-resolution STFT loss.
 
-`tts_training_loss` combines masked mel reconstruction, log-duration, pitch
-and energy objectives. `vocoder_training_loss` combines waveform L1 and
-multi-resolution STFT magnitude losses. Both are objective functions, not a
-complete optimizer/checkpoint orchestration pipeline; the vocoder still needs
-speaker-authorized training data and verified training before voice quality
-can be claimed.
+`training/tts_training.py` exposes guarded `train_tts_step` and
+`train_vocoder_step` optimizer steps with finite-loss checks and gradient
+clipping. The caller supplies authorized, aligned batches and optimizers.
+These are training steps, not a finished corpus pipeline, distributed trainer,
+or evidence of trained voice quality.
 
-## Safety and readiness
+## Checkpoints and serving
 
-A speaker ID is a model-local conditioning index, not proof of identity or
-consent. Training records require an explicit consent reference and provenance.
-Voice likeness must only be trained and served with documented authorization.
-No voice cloning, speaker verification, checkpoint promotion, or user-facing
-speech endpoint is enabled by these architecture files.
+`models/tts_checkpoint.py` saves atomic checkpoints containing state
+dictionaries, architecture revisions/configuration, tokenizer and audio
+configuration, dataset provenance, consent references and authorized speaker
+IDs. Loading uses PyTorch `weights_only=True`, exact architecture/config
+matching, strict state-dict loading and an explicit approval record. Models
+remain not-ready until every gate succeeds.
 
-## Remaining integration
+`load_native_speech_synthesis_service` builds the serving object from an
+approved checkpoint and matching native tokenizer. The authenticated gateway
+accepts `POST /v1/cognition/speech/generate` only when deployment injects
+that service. It verifies private-profile access and returns mono 16-bit WAV
+with private, no-store headers. The CORE UI provides text input, authorized
+speaker ID, pace, pitch and energy controls, and explicit playback.
 
-A later serving integration must load a compatible TTS + vocoder checkpoint,
-verify architecture revision, tokenizer vocabulary, sample rate, speaker scope,
-training provenance and approval metadata, then expose authenticated audio
-generation and playback. Until then, CORE must not present random weights as
-speech.
+No trained checkpoint, approved voice, or voice dataset is supplied by the
+repository. Until deployment supplies those assets, the endpoint reports that
+native speech synthesis is unavailable. The UI cannot turn random weights into
+a voice.
 
-## Serving integration
+## Consent and limitations
 
-`NativeSpeechSynthesisService` is the checkpoint-gated serving boundary. It
-requires synthesis-ready acoustic and vocoder modules, checkpoint and approval
-record identifiers, and an explicit allowlist of speaker IDs that exist in the
-checkpoint's speaker table. It emits mono 16-bit PCM WAV at the configured sample
-rate (24 kHz by default). The default vocoder upsampling product is 256 samples
-per mel frame.
-
-The authenticated gateway accepts `POST /v1/cognition/speech/generate`
-when a deployment injects the approved service. The route first verifies access
-to the requested private profile, then returns `audio/wav` with private,
-no-store headers. The CORE web UI includes text, authorized speaker ID, pace,
-pitch and energy controls plus explicit playback. Without an injected approved
-checkpoint service the route returns unavailable; random model weights cannot
-generate user-facing voice output.
+A speaker ID is a model-local index, not proof of identity or consent. Rights
+and consent fields are provenance attestations and must be checked against
+actual authorization records by the data owner. Voice likeness may only be
+trained and served with documented authorization. No unauthorized voice
+impersonation is supported.
