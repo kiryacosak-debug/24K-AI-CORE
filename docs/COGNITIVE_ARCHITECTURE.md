@@ -38,6 +38,13 @@ These flags describe configured code paths, not trained competence or quality.
   `training/speech_data.py`.
 - The CTC path is not a pretrained speech recognizer, speaker identifier, speech
   synthesizer, or sound classifier; transcription quality depends on actual training.
+- Native speech generation is implemented as a separate text-to-mel acoustic
+  model and mel vocoder in `models/text_to_speech.py`, with consent-aware aligned
+  training data and acoustic/vocoder objectives in `training/tts_data.py`.
+  The authenticated `/v1/cognition/speech/generate` route and UI playback are
+  wired behind an injected `NativeSpeechSynthesisService`; both model checkpoints
+  must be explicitly approved and speaker IDs allowlisted. No trained voice or
+  serving checkpoint is currently supplied by the source tree.
 - The authenticated audio-turn route accepts bounded uncompressed PCM WAV uploads,
   stores them as private profile assets after an explicit account-holder rights
   attestation, converts them to mono 16 kHz, and passes acoustic tokens through the
