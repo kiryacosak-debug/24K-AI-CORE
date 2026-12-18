@@ -108,7 +108,7 @@ def _condition(
                 ref_tokens.ndim != 3 or ref_tokens.shape[0] != 1
                 or ref_tokens.shape[2] != context.shape[2]
                 or ref_mask.shape != ref_tokens.shape[:2]
-                or ref_tokens.shape[1] < 1 or ref_tokens.shape[1] > 128
+                or ref_tokens.shape[1] < 1 or ref_tokens.shape[1] > 256
                 or not bool(torch.isfinite(ref_tokens).all())
             ):
                 raise BackendFailure("invalid_reference_conditioning", retryable=False)
