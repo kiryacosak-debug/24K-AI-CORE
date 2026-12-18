@@ -50,3 +50,5 @@ At the start of every work session:
 3. Work only on the next item in `NEXT_STEPS.md`; avoid rebuilding existing modules.
 4. After each implementation, update `CHANGELOG.md`, the affected registry entries, and this state file.
 5. Never run tests/CI or deploy without explicit user approval.
+
+- Safe tool execution is now exposed through authenticated `POST /v1/cognition/tools/execute`. It constructs a typed `ToolInvocation` and delegates to the existing closed registry, tenant scope authorizer, and one-use approval verifier; it does not add shell or arbitrary-code execution. `with_postgres_memory` accepts the deployment-owned executor, and health reports whether it is configured. No tools are auto-registered.
