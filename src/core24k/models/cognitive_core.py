@@ -781,6 +781,22 @@ class NativeCognitiveCore(nn.Module):
         )
 
 
+    def speech_training_loss(
+        self,
+        audio_waveforms: Tensor,
+        targets: Tensor,
+        input_lengths: Tensor,
+        target_lengths: Tensor,
+    ) -> Tensor:
+        """Train the native audio encoder and CTC head on aligned transcript pairs."""
+        from core24k.models.speech_recognition import ctc_speech_loss
+        audio_tokens = self.audio_encoder(audio_waveforms)
+        logits = self.audio_ctc_head(audio_tokens)
+        return ctc_speech_loss(
+            logits, targets, input_lengths, target_lengths,
+            blank_id=self.vocab_size,
+        )
+
     def speech_logits(self, audio_waveforms: Tensor) -> Tensor:
         """Return framewise CTC logits only for a checkpoint marked speech-trained."""
         if not self.speech_recognition_ready:
