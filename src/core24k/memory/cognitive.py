@@ -362,8 +362,8 @@ class CognitiveMemory:
     def add_evidence(self, evidence: Evidence) -> None:
         self.beliefs.add(evidence)
 
-    def remember(self, record: MemoryRecord) -> None:
-        self.provenance.add(record)
+    def remember(self, record: MemoryRecord, *, context: object | None = None) -> None:
+        self.provenance.add(record, context=context)
 
     def retrieve(self, query: str, *, tenant_id: str, limit: int = 5,
                  memory_types: tuple[str, ...] | None = None,
