@@ -9,6 +9,7 @@ import torch
 
 from core24k.auth.session import PrincipalContext
 from core24k.conditioning.cognitive import CognitiveCoreTextConditioner
+from core24k.editing.private_asset_loader import PrivateAssetEditLoader
 from core24k.jobs.engine import GenerationJobRepository, JobOperation
 from core24k.jobs.native_backend import (
     NativeImageBackend,
@@ -66,6 +67,7 @@ def create_native_backends(
     autoencoder_proof: TrainedModelProof,
     device: torch.device,
     reference_conditioner: NativeReferenceConditioner | None = None,
+    edit_asset_loader: PrivateAssetEditLoader | None = None,
 ) -> tuple[NativeImageBackend, NativeVideoBackend]:
     """Compose Generate/Edit/Video around one shared, active cognitive brain.
 
@@ -83,6 +85,12 @@ def create_native_backends(
         image_context_dim=image_context_dim,
         video_context_dim=video_context_dim,
     )
+    if edit_asset_loader is None:
+        private_service = getattr(assets, "service", None)
+        if private_service is not None:
+            edit_asset_loader = PrivateAssetEditLoader(
+                private_service, input_range="minus_one_to_one",
+            )
     image_backend = NativeImageBackend(
         model=image_model,
         autoencoder=autoencoder,
@@ -91,6 +99,7 @@ def create_native_backends(
         model_proof=image_model_proof,
         autoencoder_proof=autoencoder_proof,
         reference_conditioner=reference_conditioner,
+        edit_asset_loader=edit_asset_loader,
         device=device,
     )
     video_backend = NativeVideoBackend(
