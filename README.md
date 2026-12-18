@@ -1,50 +1,55 @@
 # 24K AI CORE
 
-**A modular, license-aware research and runtime foundation for an independent image/video generation system.**
+**An independent, modular foundation for a native cognitive and multimodal generation application.**
 
-24K AI CORE is separate from 24K AI STUDIO. It provides interchangeable engine contracts, identity and geometry conditioning interfaces, editing/video task contracts, quality evaluation, and resource-aware scheduling.
+24K AI CORE is separate from 24K AI STUDIO. The repository contains a first-party gateway/UI, cognitive runtime architecture, memory and learning systems, safe-tool contracts, private media storage, identity/profile conditioning, native image/video architectures, job orchestration, worker transport, checkpoint gates, and training/evaluation infrastructure.
 
-> **Current status:** architecture scaffold with CPU-testable contracts. This repository does not yet contain a trained foundation model, model weights, a GPU inference service, or a production image/video generator.
+> **Current status:** substantial application and cognitive architecture code is present and partially integrated. The repository does not yet evidence a complete production deployment, trained native foundation models, or a live GPU inference service. Model architectures and training scaffolds are not trained models.
 
-## Principles
+## Product scope
+- Conversation, cognitive reasoning, memory, retrieval, feedback, calibration, and controlled learning.
+- Generate, precision Edit, and Video through native job workers.
+- Canonical identity and pose reference contracts.
+- Private profiles, private assets, and media gallery.
+- Audio ingestion and speech synthesis integration points.
+- Safe, explicitly allowlisted tool execution.
+- Durable job queues, leases, retries, worker orchestration, and resource dispatch.
+- Dataset, checkpoint, evaluation, and model-promotion workflows.
+
+## Key composition points
+- `src/core24k/application.py` — composes the authenticated gateway and native worker against the same job repository, profile repository, private asset service, and cognitive runtime. The optional native reference conditioner is passed through to both native media backends.
+- `src/core24k/gateway/app.py` — authenticated HTTP API, first-party UI, private media routes, cognition routes, and worker lifecycle.
+- `src/core24k/jobs/application.py` — composes the long-running native Generate/Edit/Video worker.
+- `src/core24k/jobs/native_bundle.py` — strict verified-checkpoint loader for native image, video, and autoencoder components.
+- `src/core24k/cognition/system.py` — integrated cognitive runtime entry point with memory, reasoning, feedback, and learning adapters.
+- `docs/` and root project-state files — architecture decisions, module status, known issues, and next construction steps.
+
+## Current implementation boundary
+- Native image/video inference fails closed unless compatible trained checkpoints and manifests pass integrity and architecture checks.
+- Native identity conditioning is an explicit injectable dependency; a trained conditioner is not bundled by default.
+- Production auth, database, private object storage, cognitive checkpoints, model bundle, and worker deployment are deployment-owned dependencies.
+- The current native worker composition is single-tenant by authenticated context. Multi-tenant deployments must isolate workers or use the existing authenticated remote-worker transport.
 - No paid API or paid fallback is enabled by default.
-- No LoRA training is part of the core design.
-- Review code, checkpoints, datasets, and dependencies separately.
-- Heavy inference requires a compatible GPU host; Vercel/serverless is control-plane infrastructure, not diffusion compute.
-- Canonical character identity cannot be overwritten by unvalidated outputs.
-- Face identity, body geometry, pose/motion, scene semantics, and visual quality remain separate signals.
-- Hard identity/anatomy failures cannot be hidden by averaging quality scores.
+- No remote model fallback or random-weight inference is permitted.
 
-## Repository map
-- `src/core24k/contracts.py` — typed task, request, result, model and engine contracts.
-- `src/core24k/registry.py` — engine registry and capability selection.
-- `src/core24k/policy.py` — explicit model/checkpoint/dependency review gate.
-- `src/core24k/runtime.py` — resource checks and safe engine dispatch.
-- `src/core24k/pipeline.py` — staged generation orchestration.
-- `src/core24k/identity/` — protected reference-bank contracts.
-- `src/core24k/geometry/` — pose/body measurement and validation.
-- `src/core24k/quality/` — multi-objective quality reports and Pareto selection.
-- `src/core24k/engines/mock.py` — deterministic CPU contract-test engine only.
-- `docs/` — architecture, roadmap, and model-review policy.
+## Development
+Python 3.11+.
 
-## Quick start
-Python 3.11+:
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
-pytest
-python examples/mock_generation.py
-```
-On Windows activate with `.venv\\Scripts\\activate`.
+Optional dependency groups are declared in `pyproject.toml`:
+- `api` — FastAPI gateway
+- `training` — PyTorch model/training runtime
+- `vision` — vision runtime dependencies
+- `postgres` — PostgreSQL adapter
+- `images` — image and video asset processing
+- `audio` — audio preprocessing
 
-The mock engine returns metadata only. It is not an image generator.
+The mock engine is metadata-only and is not a real image generator.
 
-## Implementation boundary
-Real model adapters (SDXL, SANA, FLUX.2 Klein, or a video model) must be added only after the exact checkpoint, VAE, text encoder, identity components, detector weights, and runtime dependencies pass individual license and hardware review. A permissive repository license does not automatically license model weights or datasets.
-
-## Privacy
-Reference images are sensitive user data. A production deployment must add explicit retention controls, access controls, secure storage, and deletion workflows before accepting private uploads.
+## Operational constraints
+- Heavy inference requires a compatible GPU host; serverless control-plane hosting is not diffusion compute.
+- Model code, checkpoints, datasets, and third-party dependencies require separate license/provenance review.
+- Private reference media requires authenticated access, retention controls, and deletion policies.
+- Tests, CI, and deployment are intentionally not run during the current construction phase without explicit project-owner approval.
 
 ## License
 Project source code is MIT. Third-party models, weights, datasets, and services retain their own licenses and terms. See `THIRD_PARTY_NOTICES.md`.
