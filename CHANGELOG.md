@@ -110,3 +110,10 @@
 - This distinguishes a reachable control-plane gateway from a deployment ready for full native execution; it does not mark untrained/missing models as ready.
 - Commit: `24f6c74f0b05cccd1ce9861724d8e81748e2687f`.
 - No tests, CI, or deployment run.
+
+
+## 2026-12-19 — Incremental job-event polling
+- Extended `GET /v1/jobs/{job_id}/events` with validated `after_sequence` and bounded `limit` parameters, plus `next_after_sequence` and `has_more` response fields. Clients can poll only new lifecycle events instead of retrieving the full timeline each time.
+- Existing tenant/owner authorization and event-field allow-list remain in force.
+- Commit: `617bec7c36cca7c548902916004429af72073938`.
+- No tests, CI or deployment run.
