@@ -94,8 +94,8 @@ class NativeReferenceProjection(nn.Module):
     def pose_tokens(self, keypoints: Tensor) -> Tensor:
         if keypoints.ndim != 3 or keypoints.shape[0] != 1 or keypoints.shape[2] != 3:
             raise ValueError("pose extractor must return [1,keypoints,3]")
-        if keypoints.shape[1] < 1 or keypoints.shape[1] > 128:
-            raise ValueError("pose keypoint count must be between 1 and 128")
+        if keypoints.shape[1] < 1 or keypoints.shape[1] > 256:
+            raise ValueError("pose keypoint count must be between 1 and 256")
         return self.pose_projection(keypoints) + self.pose_role
 
     def forward(self, image: Tensor) -> Tensor:
