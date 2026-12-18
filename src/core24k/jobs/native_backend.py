@@ -31,6 +31,14 @@ class PrivateAssetStore(Protocol):
     def save_image(self, image: Tensor, *, profile_id: str, context: object) -> str: ...
     def save_video(self, frames: Tensor, *, fps: int, profile_id: str, context: object) -> str: ...
 
+class NativeReferenceConditioner(Protocol):
+    """Trained visual encoder for tenant-owned face, pose and image references."""
+
+    def encode(
+        self, asset_ref: str, role: str, *, assets: PrivateAssetStore,
+        context: object, device: torch.device,
+    ) -> tuple[Tensor, Tensor]: ...
+
 
 @dataclass(frozen=True)
 class TrainedModelProof:
@@ -57,14 +65,59 @@ def _positive_int(payload: object, key: str, default: int, *, maximum: int) -> i
     return value
 
 
-def _condition(conditioner: TextConditioner, prompt: str, device: torch.device) -> tuple[Tensor, Tensor]:
+def _condition(
+    conditioner: TextConditioner, prompt: str, device: torch.device,
+    *, reference_conditioner: NativeReferenceConditioner | None = None,
+    payload: object | None = None, assets: PrivateAssetStore | None = None,
+    principal_context: object | None = None,
+) -> tuple[Tensor, Tensor]:
     try:
         context, mask = conditioner.encode(prompt, device=device)
         if context.ndim != 3 or context.shape[0] != 1 or mask.shape != context.shape[:2]:
             raise ValueError("invalid native text conditioning shape")
         if not bool(mask.to(dtype=torch.bool).any(dim=1).all()) or not bool(torch.isfinite(context).all()):
             raise ValueError("invalid native text conditioning values")
-        return context, mask.to(device=device, dtype=torch.bool)
+        mask = mask.to(device=device, dtype=torch.bool)
+        if payload is None:
+            return context, mask
+        references: list[tuple[str, str]] = []
+        raw_ids = payload.get("reference_ids", ())  # type: ignore[union-attr]
+        if not isinstance(raw_ids, (list, tuple)) or len(raw_ids) > 8:
+            raise BackendFailure("invalid_reference_ids", retryable=False)
+        references.extend((item, "reference") for item in raw_ids)
+        for key, role in (("face_reference_id", "face"), ("pose_reference_id", "pose")):
+            item = payload.get(key)  # type: ignore[union-attr]
+            if item is not None:
+                references.append((item, role))
+        if not references:
+            return context, mask
+        if reference_conditioner is None or assets is None or principal_context is None:
+            raise BackendFailure("reference_conditioner_unavailable", retryable=False)
+        seen: set[str] = set()
+        token_parts: list[Tensor] = [context]
+        mask_parts: list[Tensor] = [mask]
+        for asset_ref, role in references:
+            if not isinstance(asset_ref, str) or not asset_ref or asset_ref in seen:
+                raise BackendFailure("invalid_reference_ids", retryable=False)
+            seen.add(asset_ref)
+            ref_tokens, ref_mask = reference_conditioner.encode(
+                asset_ref, role, assets=assets, context=principal_context, device=device,
+            )
+            if (
+                ref_tokens.ndim != 3 or ref_tokens.shape[0] != 1
+                or ref_tokens.shape[2] != context.shape[2]
+                or ref_mask.shape != ref_tokens.shape[:2]
+                or ref_tokens.shape[1] < 1 or ref_tokens.shape[1] > 128
+                or not bool(torch.isfinite(ref_tokens).all())
+            ):
+                raise BackendFailure("invalid_reference_conditioning", retryable=False)
+            token_parts.append(ref_tokens.to(device=device, dtype=context.dtype))
+            mask_parts.append(ref_mask.to(device=device, dtype=torch.bool))
+        merged_tokens = torch.cat(token_parts, dim=1)
+        merged_mask = torch.cat(mask_parts, dim=1)
+        if merged_tokens.shape[1] > 512 or not bool(merged_mask.any(dim=1).all()):
+            raise BackendFailure("reference_context_limit_exceeded", retryable=False)
+        return merged_tokens, merged_mask
     except BackendFailure:
         raise
     except Exception as exc:
@@ -78,6 +131,7 @@ class NativeImageBackend:
         self, *, model: FlowDiT, autoencoder: NativeLatentAutoencoder,
         conditioner: TextConditioner, assets: PrivateAssetStore,
         model_proof: TrainedModelProof, autoencoder_proof: TrainedModelProof,
+        reference_conditioner: NativeReferenceConditioner | None = None,
         device: torch.device | None = None,
     ) -> None:
         model_proof.validate(
@@ -92,6 +146,7 @@ class NativeImageBackend:
             raise ValueError("Flow-DiT and autoencoder latent channels do not match")
         self.model, self.autoencoder = model, autoencoder
         self.conditioner, self.assets = conditioner, assets
+        self.reference_conditioner = reference_conditioner
         self.device = device or next(model.parameters()).device
         if next(model.parameters()).device != self.device or next(autoencoder.parameters()).device != self.device:
             raise ValueError("native models must already be loaded on the selected device")
@@ -118,7 +173,11 @@ class NativeImageBackend:
         generator = torch.Generator(device=self.device).manual_seed(seed)
         try:
             context.heartbeat(__import__("time").time())
-            text, mask = _condition(self.conditioner, prompt, self.device)
+            text, mask = _condition(
+                self.conditioner, prompt, self.device,
+                reference_conditioner=self.reference_conditioner, payload=payload,
+                assets=self.assets, principal_context=context.principal_context,
+            )
             latent_shape = (1, self.model.latent_channels, height // scale, width // scale)
             source_latents = None
             edit_mask = None
@@ -183,6 +242,7 @@ class NativeVideoBackend:
         self, *, model: VideoFlowDiT, autoencoder: NativeLatentAutoencoder,
         conditioner: TextConditioner, assets: PrivateAssetStore,
         model_proof: TrainedModelProof, autoencoder_proof: TrainedModelProof,
+        reference_conditioner: NativeReferenceConditioner | None = None,
         device: torch.device | None = None,
     ) -> None:
         model_proof.validate(
@@ -197,6 +257,7 @@ class NativeVideoBackend:
             raise ValueError("Video-Flow-DiT and autoencoder latent channels do not match")
         self.model, self.autoencoder = model, autoencoder
         self.conditioner, self.assets = conditioner, assets
+        self.reference_conditioner = reference_conditioner
         self.device = device or next(model.parameters()).device
         if next(model.parameters()).device != self.device or next(autoencoder.parameters()).device != self.device:
             raise ValueError("native models must already be loaded on the selected device")
@@ -226,7 +287,11 @@ class NativeVideoBackend:
         generator = torch.Generator(device=self.device).manual_seed(seed)
         try:
             context.heartbeat(__import__("time").time())
-            text, mask = _condition(self.conditioner, prompt, self.device)
+            text, mask = _condition(
+                self.conditioner, prompt, self.device,
+                reference_conditioner=self.reference_conditioner, payload=payload,
+                assets=self.assets, principal_context=context.principal_context,
+            )
             shape = (1, self.model.latent_channels, frames,
                      height // scale, width // scale)
             with torch.inference_mode():
