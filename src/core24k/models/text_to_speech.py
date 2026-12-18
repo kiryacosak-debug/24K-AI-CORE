@@ -157,7 +157,7 @@ class NativeTextToMel(nn.Module):
 class NativeMelVocoder(nn.Module):
     """Trainable convolutional mel vocoder; outputs normalized mono audio."""
     def __init__(self, *, mel_bins: int = 80, channels: int = 256,
-                 upsample_factors: tuple[int, ...] = (5, 4, 4, 4)) -> None:
+                 upsample_factors: tuple[int, ...] = (4, 4, 4, 4)) -> None:
         super().__init__()
         if mel_bins <= 0 or channels < 16 or not upsample_factors or any(x < 2 for x in upsample_factors):
             raise ValueError("invalid vocoder dimensions")
