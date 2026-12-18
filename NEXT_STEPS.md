@@ -22,4 +22,4 @@ Work top-to-bottom. Do not reopen completed items unless source inspection shows
 - Checkpoint validation and inference integration.
 - User-approved tests, CI, deployment, and live acceptance.
 
-Current next coding target: step 4, cognitive runtime assembly. Trace the existing cognition turn end-to-end through tokenizer, active checkpoint serving, conversation persistence, retrieval, reasoning, feedback and response. Build only missing durable adapters; do not create another cognitive core.
+Current next coding target: step 4, cognitive persistence and readiness contract. Make durable conversation, semantic, episodic, feedback and forecast stores explicit for production composition; expose a truthful readiness report that distinguishes architecture present, checkpoint loaded, and worker running. Do not create another cognitive core.
