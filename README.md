@@ -18,7 +18,7 @@
 
 ## Key composition points
 - `src/core24k/application.py` — composes the authenticated gateway and native worker against the same job repository, profile repository, private asset service, and cognitive runtime. The optional native reference conditioner is passed through to both native media backends.
-- `src/core24k/deployment.py` and `src/core24k/asgi.py` — environment-driven deployment provider contract and Uvicorn ASGI entrypoint. See `docs/DEPLOYMENT_COMPOSITION.md`.
+- `src/core24k/deployment.py` and `src/core24k/asgi.py` — environment-driven deployment provider contract and Uvicorn ASGI entrypoint. The control-plane/UI can start before model training; native execution is enabled only with verified checkpoints and tenant worker context. See `docs/DEPLOYMENT_COMPOSITION.md`.
 - `src/core24k/gateway/app.py` — authenticated HTTP API, first-party UI, private media routes, cognition routes, and worker lifecycle.
 - `src/core24k/jobs/application.py` — composes the long-running native Generate/Edit/Video worker.
 - `src/core24k/jobs/native_bundle.py` — strict verified-checkpoint loader for native image, video, and autoencoder components.
