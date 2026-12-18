@@ -27,8 +27,16 @@ These flags describe configured code paths, not trained competence or quality.
 
 ## Boundaries
 
-- Native audio perception is a trainable acoustic token encoder, not a pretrained
-  speech recognizer, speaker identifier, speech synthesizer, or sound classifier.
+- Native audio perception now has a separate CTC speech head sized to the native
+  byte-BPE vocabulary plus a blank class. The training objective and deterministic
+  greedy decoder are implemented in `models/speech_recognition.py`.
+- Speech transcription is disabled by default. A serving checkpoint must be trained
+  with aligned transcript/audio pairs and explicitly marked
+  `speech_recognition_ready=True` by its verified checkpoint loader before the
+  gateway will expose decoded text. Randomly initialized weights are never presented
+  as a transcript.
+- The CTC path is not a pretrained speech recognizer, speaker identifier, speech
+  synthesizer, or sound classifier; transcription quality depends on actual training.
 - The authenticated audio-turn route accepts bounded uncompressed PCM WAV uploads,
   stores them as private profile assets after an explicit account-holder rights
   attestation, converts them to mono 16 kHz, and passes acoustic tokens through the
