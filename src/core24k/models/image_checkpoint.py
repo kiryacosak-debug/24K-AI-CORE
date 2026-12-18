@@ -76,8 +76,21 @@ def _architecture(model: NativeImageGenerator) -> dict[str, Any]:
             "patch_size": flow.patch_size,
             "context_dim": flow.context_projection.in_features,
             "visual_context_dims": dict(flow.visual_context_dims),
-            "visual_input_dims": dict(flow.visual_tokenizer.input_dims) if flow.visual_tokenizer is not None else {},
-            "visual_spatial_patch_size": flow.visual_tokenizer.spatial_patch_size if flow.visual_tokenizer is not None else None,
+            "visual_input_dims": {
+                name: (module.projection.in_channels if hasattr(module, "projection") and isinstance(module.projection, torch.nn.Conv2d)
+                       else module.input_dim if hasattr(module, "input_dim") else 3)
+                for name, module in flow.visual_tokenizer.encoders.items()
+            } if flow.visual_tokenizer is not None else {},
+            "visual_encoder_config": {
+                name: {
+                    "type": module.__class__.__name__,
+                    "patch_size": getattr(module, "patch_size", None),
+                    "max_patches": getattr(module, "max_patches", None),
+                    "max_keypoints": getattr(module, "max_keypoints", None),
+                    "confidence_threshold": getattr(module, "confidence_threshold", None),
+                }
+                for name, module in flow.visual_tokenizer.encoders.items()
+            } if flow.visual_tokenizer is not None else {},
         },
     }
 
