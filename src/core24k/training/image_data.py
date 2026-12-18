@@ -13,6 +13,7 @@ from core24k.models.image_generator import NativeImageGenerator
 @dataclass(frozen=True)
 class NativeImageTrainingRecord:
     image: Tensor
+    record_id: str
     caption: str
     source: str
     license_id: str
@@ -51,7 +52,7 @@ def prepare_native_image_training_batch(
     for index, record in enumerate(records):
         if record.rights_verified is not True:
             raise PermissionError("every image training record requires an explicit rights attestation")
-        for value, label in ((record.caption, "caption"), (record.source, "source"),
+        for value, label in ((record.record_id, "record_id"), (record.caption, "caption"), (record.source, "source"),
                              (record.license_id, "license_id"),
                              (record.consent_record_id, "consent_record_id")):
             if not isinstance(value, str) or not value.strip():
@@ -79,7 +80,7 @@ def prepare_native_image_training_batch(
             raise ValueError("caption token sequence cannot contain PAD internally")
         images.append(image)
         token_rows.append(torch.tensor(ids, dtype=torch.long))
-        record_ids.append(f"batch-{index}")
+        record_ids.append(record.record_id)
         consents.append(record.consent_record_id)
         if has_edit:
             source = record.source_image
