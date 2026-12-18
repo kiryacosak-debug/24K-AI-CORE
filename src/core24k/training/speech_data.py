@@ -66,11 +66,13 @@ def prepare_speech_training_batch(
         encoded = tokenizer.encode(record.transcript.strip())
         if not encoded:
             raise ValueError("transcript produced no tokenizer tokens")
-        if input_lengths[-1] < len(encoded):
+        frame_count = 1 + (int(waveform.numel()) - frame_length) // hop_length
+        repeated_neighbors = sum(left == right for left, right in zip(encoded, encoded[1:]))
+        if frame_count < len(encoded) + repeated_neighbors:
             raise ValueError("audio is too short to align with its transcript under CTC")
         waves.append(waveform.detach().to(dtype=torch.float32))
         targets.extend(encoded)
-        input_lengths.append(1 + (int(waveform.numel()) - frame_length) // hop_length)
+        input_lengths.append(frame_count)
         target_lengths.append(len(encoded))
     max_samples = max(int(wave.numel()) for wave in waves)
     padded = torch.zeros((len(waves), max_samples), dtype=torch.float32)
