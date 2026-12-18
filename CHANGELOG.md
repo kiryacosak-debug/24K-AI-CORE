@@ -95,3 +95,11 @@
   - This records a user's rights attestation; it does not claim independent legal verification.
   - Commit: `43a4d4d22bce0f5280f77c547eada5fdcad765e9`, `4c279eb4a045b9d476cfa8465222936a4956de7c`.
   - No tests, CI, or deployment run.
+
+
+## 2026-12-18 — Durable audio experience ingestion
+- Updated `src/core24k/gateway/app.py` so rights-attested audio turns are ingested into the existing native associative memory when that store is configured.
+- The experience is linked to the private audio asset by asset ID, uses the user's explicit rights attestation and content digest as provenance metadata, and includes the normalized waveform. The response explicitly reports whether associative-memory persistence occurred or was not configured.
+- Audio remains privately stored when associative memory is not configured; no transcript is invented when ASR is untrained.
+- Commit: `164a43fd20108e0dffaef9df6f022553cc92c639`.
+- No tests, CI, or deployment run.
