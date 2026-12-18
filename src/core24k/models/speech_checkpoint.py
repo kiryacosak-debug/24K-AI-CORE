@@ -87,7 +87,7 @@ def save_speech_recognition_checkpoint(
 
 
 def load_approved_speech_recognition_checkpoint(
-    path: str | Path, model: NativeCognitiveCore, *,
+    path: str | Path, model: NativeCognitiveCore, *, tokenizer: object,
     expected_metadata: Mapping[str, Any], approval_record_id: str,
     approval_verifier: Callable[[Mapping[str, Any], str], bool],
     map_location: str | torch.device = "cpu",
@@ -97,6 +97,10 @@ def load_approved_speech_recognition_checkpoint(
     if not callable(approval_verifier):
         raise TypeError("a trusted approval_verifier callback is required")
     expected = _validate_metadata(expected_metadata)
+    if getattr(tokenizer, "TOKENIZER_ID", None) != expected["tokenizer_id"]:
+        raise ValueError("provided tokenizer identity does not match speech checkpoint")
+    if getattr(tokenizer, "vocab_size", None) != expected["tokenizer_vocab_size"]:
+        raise ValueError("provided tokenizer vocabulary does not match speech checkpoint")
     try:
         payload = torch.load(path, map_location=map_location, weights_only=True)
     except TypeError as exc:
