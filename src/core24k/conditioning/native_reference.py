@@ -196,8 +196,6 @@ class LoadedNativeReferenceConditioner(NativeReferenceConditioner):
             raise PermissionError("canonical reference rights attestation is missing")
         return loaded.content
 
-    def encode(        return content
-
     def encode(
         self,
         asset_ref: str,
