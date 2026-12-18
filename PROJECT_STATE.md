@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-18
 Branch: `build/multimodal-media-ingestion`
-Latest source integration: queue/worker model contract guardrails added on top of the environment-driven ASGI composition.
+Latest source integration: checkpoint-gated native visual reference conditioner and queue/worker model contract guardrails.
 
 ## Mission and hard boundaries
 - Build the complete independent 24K AI CORE application, not only the cognitive kernel.
@@ -35,7 +35,7 @@ Do not assign a new percentage unless the corresponding module registry has been
 ## Current blockers to the first two bars
 - The ASGI entrypoint and strict provider contract exist, but no concrete deployment provider is configured in this repository. Real auth verifier, cognitive runtime, database connections, verified model bundle, storage service, and trained identity/vision extractors still must be supplied by deployment-owned code.
 - Native image/video inference cannot start until compatible verified checkpoints exist; this is a model-readiness blocker for operational functionality, not a missing Python composition contract.
-- The native reference conditioner is now injectable but no trained implementation/checkpoint is wired by default.
+- The native reference conditioner architecture and adapter now exist in `conditioning/native_reference.py`. It loads only a verified checkpoint, consumes tenant-authorized private face/pose/general image assets, and projects tokens into the shared text context. No trained reference checkpoint or configured face/pose extractor is supplied by default. The native queued path still needs canonical character profile/version resolution connected to the job payload.
 - Confirm the complete cognitive system construction and durable retrieval/index path; do not assume the presence of individual modules means the whole cognitive stack is assembled.
 - Queue contract now rejects non-default model IDs when the in-process native worker is active, and rejects job submission when neither native nor distributed workers are configured. UI no longer auto-selects an unrelated registered engine ID for queued work. Direct registry engine execution remains separate.
 - Remaining queue work: add model-specific routing only when multiple verified native bundles are actually supported.
