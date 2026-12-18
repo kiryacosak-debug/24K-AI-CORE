@@ -1482,6 +1482,32 @@ def create_app(
         except JobNotFound as exc:
             raise HTTPException(status_code=404, detail="job not found") from exc
 
+    @app.get("/v1/jobs/{job_id}/events")
+    def list_job_events(
+        job_id: str,
+        context: PrincipalContext = __import__("fastapi").Depends(principal),
+    ) -> dict[str, object]:
+        """Return the authenticated owner's sanitized lifecycle timeline for a job."""
+        try:
+            # events_for performs the same tenant/owner visibility check as get().
+            events = jobs.repository.events_for(job_id, context)
+            return {
+                "job_id": job_id,
+                "items": [
+                    {
+                        "sequence": event.sequence,
+                        "event_type": event.event_type,
+                        "from_status": event.from_status,
+                        "to_status": event.to_status,
+                        "reason_code": event.reason_code,
+                        "created_at": event.created_at,
+                    }
+                    for event in events
+                ],
+            }
+        except JobNotFound as exc:
+            raise HTTPException(status_code=404, detail="job not found") from exc
+
     @app.delete("/v1/jobs/{job_id}")
     def cancel_job(job_id: str, context: PrincipalContext = __import__("fastapi").Depends(principal)) -> dict[str, object]:
         try:
