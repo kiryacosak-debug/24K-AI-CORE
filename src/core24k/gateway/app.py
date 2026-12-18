@@ -31,6 +31,7 @@ from core24k.scheduling.worker_protocol import NonceStore
 from core24k.scheduling.worker_transport import (
     WorkerSecretResolver, WorkerTransportScheduler, create_worker_router,
 )
+from core24k.tools.runtime import ToolInvocation
 from core24k.jobs.engine import (
     GenerationJobService, IdempotencyConflict, JobConflict, JobNotFound,
     JobOperation, JobRequest, JobStatus,
@@ -854,6 +855,45 @@ def create_app(
             raise HTTPException(
                 status_code=503, detail="native cognitive runtime is not ready",
             ) from exc
+
+    @app.post("/v1/cognition/tools/execute")
+    def execute_cognitive_tool(
+        body: CognitiveToolCallBody,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Execute one server-registered tool under tenant scopes and approval policy."""
+        if cognitive_system is None:
+            raise HTTPException(
+                status_code=503, detail="native cognitive runtime is not configured",
+            )
+        execute_tool = getattr(cognitive_system, "execute_tool", None)
+        if not callable(execute_tool):
+            raise HTTPException(
+                status_code=503, detail="safe tool execution is not configured",
+            )
+        invocation = ToolInvocation(
+            invocation_id=body.invocation_id,
+            tool_name=body.tool_name,
+            arguments=body.arguments,
+        )
+        try:
+            result = execute_tool(
+                invocation, context=context, approval_token=body.approval_token,
+            )
+            return {
+                "invocation_id": result.invocation_id,
+                "tool_name": result.tool_name,
+                "tool_version": result.tool_version,
+                "result": result.result,
+            }
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="tool is not registered") from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="tool authorization or approval denied") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="tool arguments are invalid") from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail="safe tool execution is unavailable") from exc
 
     @app.post("/v1/cognition/memory/search")
     def search_cognitive_memory(
