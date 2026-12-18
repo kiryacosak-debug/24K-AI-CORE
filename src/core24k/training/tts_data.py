@@ -143,6 +143,56 @@ def tts_training_loss(
 
 
 
+
+def waveform_to_log_mel(
+    waveform: Tensor, *,
+    sample_rate: int = 24000, mel_bins: int = 80,
+    fft_size: int = 1024, hop_length: int = 256,
+    min_frequency: float = 20.0, max_frequency: float | None = None,
+) -> Tensor:
+    """Create deterministic log-mel targets without torchaudio or external APIs.
+
+    Returns [frames, mel_bins]. Use the same sample rate, FFT and hop settings
+    for every utterance in a training corpus and its forced aligner.
+    """
+    if not isinstance(waveform, Tensor) or waveform.ndim != 1 or not waveform.is_floating_point():
+        raise ValueError("waveform must be a mono floating-point tensor")
+    if not bool(torch.isfinite(waveform).all()):
+        raise ValueError("waveform contains non-finite samples")
+    if min(sample_rate, mel_bins, fft_size, hop_length) <= 0 or waveform.numel() < fft_size:
+        raise ValueError("invalid mel settings or waveform shorter than one FFT window")
+    nyquist = sample_rate / 2.0
+    upper = nyquist if max_frequency is None else float(max_frequency)
+    if not 0 <= min_frequency < upper <= nyquist:
+        raise ValueError("mel frequency bounds must lie within Nyquist")
+    device, dtype = waveform.device, waveform.dtype
+    def hz_to_mel(value: Tensor) -> Tensor:
+        return 2595.0 * torch.log10(1.0 + value / 700.0)
+    def mel_to_hz(value: Tensor) -> Tensor:
+        return 700.0 * (torch.pow(10.0, value / 2595.0) - 1.0)
+    mel_points = torch.linspace(
+        hz_to_mel(torch.tensor(min_frequency, device=device, dtype=dtype)),
+        hz_to_mel(torch.tensor(upper, device=device, dtype=dtype)),
+        mel_bins + 2, device=device, dtype=dtype,
+    )
+    hz_points = mel_to_hz(mel_points)
+    frequencies = torch.linspace(0.0, nyquist, fft_size // 2 + 1, device=device, dtype=dtype)
+    left = hz_points[:-2, None]
+    center = hz_points[1:-1, None]
+    right = hz_points[2:, None]
+    rising = (frequencies[None, :] - left) / (center - left).clamp_min(1e-8)
+    falling = (right - frequencies[None, :]) / (right - center).clamp_min(1e-8)
+    filters = torch.minimum(rising, falling).clamp_min(0.0)
+    window = torch.hann_window(fft_size, device=device, dtype=dtype)
+    spectrum = torch.stft(
+        waveform, n_fft=fft_size, hop_length=hop_length,
+        win_length=fft_size, window=window, center=False,
+        return_complex=True,
+    ).abs()
+    mel_energy = filters @ spectrum
+    return torch.log1p(mel_energy.transpose(0, 1))
+
+
 def vocoder_training_loss(
     predicted_waveforms: Tensor,
     target_waveforms: Tensor,
