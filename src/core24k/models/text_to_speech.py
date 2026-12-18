@@ -27,6 +27,9 @@ class _Predictor(nn.Module):
 
 
 class NativeTextToMel(nn.Module):
+    architecture_id = "24k-native-text-to-mel"
+    architecture_revision = "1"
+
     """Duration-based non-autoregressive acoustic model.
 
     Inputs are native tokenizer IDs. In training, durations are supplied by an
@@ -46,6 +49,7 @@ class NativeTextToMel(nn.Module):
         if not 0 <= pad_token_id < vocab_size:
             raise ValueError("pad_token_id must be inside vocabulary")
         self.vocab_size, self.mel_bins, self.width = vocab_size, mel_bins, width
+        self.depth, self.heads = depth, heads
         self.max_text_tokens, self.max_mel_frames = max_text_tokens, max_mel_frames
         self.pad_token_id = pad_token_id
         self.token_embedding = nn.Embedding(vocab_size, width, padding_idx=pad_token_id)
@@ -155,6 +159,9 @@ class NativeTextToMel(nn.Module):
 
 
 class NativeMelVocoder(nn.Module):
+    architecture_id = "24k-native-mel-vocoder"
+    architecture_revision = "1"
+
     """Trainable convolutional mel vocoder; outputs normalized mono audio."""
     def __init__(self, *, mel_bins: int = 80, channels: int = 256,
                  upsample_factors: tuple[int, ...] = (4, 4, 4, 4)) -> None:
@@ -162,6 +169,8 @@ class NativeMelVocoder(nn.Module):
         if mel_bins <= 0 or channels < 16 or not upsample_factors or any(x < 2 for x in upsample_factors):
             raise ValueError("invalid vocoder dimensions")
         self.mel_bins = mel_bins
+        self.channels = channels
+        self.upsample_factors = tuple(upsample_factors)
         layers: list[nn.Module] = [
             nn.Conv1d(mel_bins, channels, kernel_size=7, padding=3), nn.LeakyReLU(0.1),
         ]
