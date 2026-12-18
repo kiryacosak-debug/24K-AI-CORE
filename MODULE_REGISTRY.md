@@ -31,3 +31,5 @@ Status meanings:
 | Audio experience memory | `gateway/app.py`, `cognition/system.py` | Rights-attested audio turns call the existing associative-memory ingestion path when configured; API reports persistence state | Configure durable associative memory in deployment; confirm end-to-end after approval. ASR remains untrained until an approved checkpoint is loaded |
 
 No row should be promoted to Runtime-ready or Trained without explicit evidence recorded in this repository.
+
+| Deployment readiness | `gateway/app.py`, `deployment.py` | `/health` distinguishes gateway liveness from full readiness and lists each missing checkpoint, persistence store, tool executor, reference conditioner and worker signal | Configure provider-owned dependencies and validate the resulting readiness report after approval |
