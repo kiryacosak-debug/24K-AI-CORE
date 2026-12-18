@@ -57,3 +57,13 @@ model weights. Those are deployment-owned resources and must be provided
 before native inference can run. The first-party gateway and worker are now
 composed by CORE itself; no tests or deployment are performed as part of this
 construction change.
+
+## Job queue contract
+
+The first-party queued native worker uses the verified model bundle loaded at
+application startup. Until multiple native bundles are explicitly registered
+and routed, queued Generate/Edit/Video jobs must use `model_id=default`.
+Registered direct-engine IDs are not silently treated as aliases for the
+native bundle. If neither an in-process native worker nor a distributed worker
+scheduler is configured, the gateway rejects job submission instead of
+creating work that can never be claimed.
