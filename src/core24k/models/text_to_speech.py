@@ -27,15 +27,14 @@ class _Predictor(nn.Module):
 
 
 class NativeTextToMel(nn.Module):
-    architecture_id = "24k-native-text-to-mel"
-    architecture_revision = "1"
-
     """Duration-based non-autoregressive acoustic model.
 
     Inputs are native tokenizer IDs. In training, durations are supplied by an
     authorized aligner; inference predicts durations. No pretrained voice is
     embedded in this module.
     """
+    architecture_id = "24k-native-text-to-mel"
+    architecture_revision = "1"
     def __init__(
         self, *, vocab_size: int, mel_bins: int = 80, width: int = 256,
         depth: int = 4, heads: int = 4, max_text_tokens: int = 512,
@@ -159,10 +158,10 @@ class NativeTextToMel(nn.Module):
 
 
 class NativeMelVocoder(nn.Module):
+    """Trainable convolutional mel vocoder; outputs normalized mono audio."""
+
     architecture_id = "24k-native-mel-vocoder"
     architecture_revision = "1"
-
-    """Trainable convolutional mel vocoder; outputs normalized mono audio."""
     def __init__(self, *, mel_bins: int = 80, channels: int = 256,
                  upsample_factors: tuple[int, ...] = (4, 4, 4, 4)) -> None:
         super().__init__()
