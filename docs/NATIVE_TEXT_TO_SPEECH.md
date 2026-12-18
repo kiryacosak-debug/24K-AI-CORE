@@ -25,10 +25,17 @@ sum exactly to the mel frame count and are expected from a trusted forced
 aligner or human-reviewed alignment. The helper does not fabricate alignments
 or infer consent.
 
-`tts_training_loss` combines masked mel reconstruction, log-duration,
-pitch and energy objectives. The vocoder still needs its own waveform-domain
-training objective and a speaker-authorized dataset; this first stage does not
-claim a complete vocoder trainer or voice quality.
+`waveform_to_log_mel` supplies deterministic mono waveform-to-log-mel
+preprocessing using the native torch STFT and triangular mel filters (24 kHz,
+1024-point FFT, 256-sample hop by default). The same settings must be used by
+the forced aligner and the training corpus.
+
+`tts_training_loss` combines masked mel reconstruction, log-duration, pitch
+and energy objectives. `vocoder_training_loss` combines waveform L1 and
+multi-resolution STFT magnitude losses. Both are objective functions, not a
+complete optimizer/checkpoint orchestration pipeline; the vocoder still needs
+speaker-authorized training data and verified training before voice quality
+can be claimed.
 
 ## Safety and readiness
 
