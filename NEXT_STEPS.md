@@ -23,3 +23,9 @@ Work top-to-bottom. Do not reopen completed items unless source inspection shows
 - User-approved tests, CI, deployment, and live acceptance.
 
 Current next coding target: step 4, cognitive runtime reconciliation. Durable conversation persistence, checkpoint-free app startup, and truthful checkpoint/worker readiness are now wired. Next inspect the tokenizer/model/runtime contract and semantic retrieval path, then close any remaining mismatches without rebuilding existing cognitive modules.
+
+
+## Latest audio integration
+- [x] Link rights-attested private audio turns to existing associative-memory ingestion when configured; expose `persisted_in_associative_memory` or `not_configured` in the response.
+- [ ] Configure the durable associative-memory backend in the deployment provider and verify real persisted audio retrieval after user approval.
+- [ ] Continue ASR/TTS training and checkpoint integration as separate model tracks.
