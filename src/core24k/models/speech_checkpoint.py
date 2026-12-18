@@ -13,6 +13,16 @@ from core24k.models.cognitive_core import NativeCognitiveCore
 SCHEMA = "24k-ctc-speech-checkpoint-v1"
 
 
+def _primitive(value: Any) -> bool:
+    if value is None or type(value) in (str, int, float, bool):
+        return True
+    if isinstance(value, list):
+        return all(_primitive(item) for item in value)
+    if isinstance(value, dict):
+        return all(isinstance(key, str) and _primitive(item) for key, item in value.items())
+    return False
+
+
 def _validate_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     required = (
         "checkpoint_id", "approval_record_id", "model_architecture_revision",
@@ -21,6 +31,8 @@ def _validate_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
         "evaluation_report_id", "quality_gate_passed", "consent_record_ids",
     )
     clean = dict(metadata)
+    if not _primitive(clean):
+        raise ValueError("speech checkpoint metadata must contain primitive values only")
     for key in required:
         if key not in clean:
             raise ValueError(f"speech checkpoint metadata missing {key}")
