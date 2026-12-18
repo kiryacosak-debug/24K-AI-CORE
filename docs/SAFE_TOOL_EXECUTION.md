@@ -39,3 +39,20 @@ registered handler is called.
 The route returns only after the handler completes. Tool handlers should return
 JSON-serializable values and must independently enforce any resource-specific
 tenant boundaries. The gateway never auto-registers tools.
+
+## Gateway integration
+
+The authenticated gateway exposes `POST /v1/cognition/tools/execute`.
+Requests contain an invocation ID, registered tool name, typed argument
+object, and optional one-use approval token. The route constructs a
+`ToolInvocation` and calls `NativeCognitiveSystem.execute_tool`; the system
+delegates to the injected closed-registry `ToolExecutor`.
+
+No tool is registered by default. A deployment must inject a server-owned
+executor with trusted scope resolution and approval verification. Mutating
+and external tools still require explicit approval. The gateway does not expose
+shell commands, eval, dynamic imports, or arbitrary code execution.
+
+This integration does not yet provide a separate process/container sandbox,
+per-tool timeout/resource budget, or durable invocation audit store; do not
+register untrusted or long-running handlers until those controls are added.
