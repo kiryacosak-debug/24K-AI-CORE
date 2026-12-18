@@ -6,7 +6,9 @@ from .native_image_generation import NativeImageTrainingResult, native_image_tra
 from .native_video_generation import NativeVideoTrainingResult, native_video_training_loss, train_native_video_step
 from .latent_autoencoder import AutoencoderLoss, latent_autoencoder_loss, train_latent_autoencoder_step
 from .text_pretraining import TextPretrainingLoss, causal_text_loss, train_text_step
-from .knowledge_integration import KnowledgeIntegrationEngine, KnowledgeIntegrationReport, ValidatedKnowledge\nfrom .tts_data import TTSTrainingBatch, TTSTrainingRecord, prepare_tts_training_batch, tts_training_loss, vocoder_training_loss, waveform_to_log_mel
+from .knowledge_integration import KnowledgeIntegrationEngine, KnowledgeIntegrationReport, ValidatedKnowledge
+from .tts_data import TTSTrainingBatch, TTSTrainingRecord, prepare_tts_training_batch, tts_training_loss, vocoder_training_loss, waveform_to_log_mel
+from .tts_training import TTSTrainingStep, VocoderTrainingStep, train_tts_step, train_vocoder_step
 
 __all__ = [
     "GenerationFeedbackLoss", "train_generation_feedback_step",
@@ -15,5 +17,8 @@ __all__ = [
     "NativeVideoTrainingResult", "native_video_training_loss", "train_native_video_step",
     "AutoencoderLoss", "latent_autoencoder_loss", "train_latent_autoencoder_step",
     "TextPretrainingLoss", "causal_text_loss", "train_text_step",
-    "KnowledgeIntegrationEngine", "KnowledgeIntegrationReport", "ValidatedKnowledge",\n    "TTSTrainingBatch", "TTSTrainingRecord", "prepare_tts_training_batch",\n    "tts_training_loss", "vocoder_training_loss", "waveform_to_log_mel",
+    "KnowledgeIntegrationEngine", "KnowledgeIntegrationReport", "ValidatedKnowledge",
+    "TTSTrainingBatch", "TTSTrainingRecord", "prepare_tts_training_batch",
+    "tts_training_loss", "vocoder_training_loss", "waveform_to_log_mel",
+    "TTSTrainingStep", "VocoderTrainingStep", "train_tts_step", "train_vocoder_step",
 ]
