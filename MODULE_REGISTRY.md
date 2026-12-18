@@ -1,0 +1,38 @@
+# 24K AI CORE — Module Registry
+
+Status meanings:
+- **Present**: source module exists.
+- **Integrated in code**: explicit adapter or call path connects it to another module.
+- **Runtime-ready**: required runtime resources/configuration are available. This is not implied by source code.
+- **Trained**: approved trained weights/checkpoint exist and have been loaded. Architecture alone is not trained.
+
+| Area | Existing implementation | Integration status | Remaining to close software bar |
+|---|---|---|---|
+| Gateway/UI | `gateway/app.py`, `gateway/ui.html` | Present; routes and UI connected | One deployment composition with real dependencies; align model selector and queue contract |
+| Application composition | `application.py`, `deployment.py`, `asgi.py`, `jobs/application.py` | Provider-driven ASGI entrypoint supports a checkpoint-free control-plane mode and a strict verified native mode | Concrete deployment provider and actual auth/database/storage dependencies |
+| Job lifecycle | `jobs/engine.py`, `jobs/postgres.py`, `jobs/sqlite.py` | Gateway queue and worker abstractions exist; unserviceable queues and unsupported native model IDs are rejected | Select and supply durable DB repository in deployment; add model routing when multiple bundles exist |
+| Native worker | `jobs/worker.py`, `jobs/native_runtime.py` | Generate/Edit/Video operation mapping exists | Runtime checkpoints, trained identity conditioner, worker deployment |
+| Private media | `storage/private_assets.py`, `jobs/private_tensor_assets.py` | Native outputs can be stored; gateway lists/reads assets | Production storage configuration and lifecycle policies |
+| Gallery | `gateway/ui.html`, `/v1/assets` | Private gallery previews images/video/audio; job result preview exists | Confirm end-to-end in a live runtime |
+| Precision Edit | `editing/private_asset_loader.py`, `jobs/native_backend.py` | Source/mask load, rights/provenance checks, protected-pixel compositing integrated | Trained edit/generation model and operational runtime |
+| Identity/profile | `identity/`, `conditioning/image_references.py`, `conditioning/video_references.py`, `conditioning/native_reference.py` | Native face/pose/general-image token adapter now exists; strict trained-checkpoint loader and worker injection path are connected | Supply trained projection checkpoint and verified face/pose extractors; connect canonical character profile/version resolution to queued native jobs |
+| Native image | `models/flow_dit.py`, `engines/native_image.py`, `jobs/native_backend.py` | Architecture and verified-checkpoint loader exist | Approved trained weights, VAE, inference host |
+| Native video | `models/video_flow_dit.py`, `engines/native_video.py`, `jobs/native_backend.py` | Architecture, export, and temporal evaluation gate exist | Trained temporal weights, motion conditioning, inference host |
+| Conversation/language | `cognition/`, `conditioning/cognitive.py`, gateway turn route | Authenticated orchestrator → thought → conversation → native generation path exists; generation explicitly uses eval + inference mode | Supply verified cognitive checkpoint, tokenizer/ontology matching the checkpoint, and concrete deployment runtime; verify end-to-end after approval |
+| Memory/retrieval | cognitive memory and persistence modules | Multiple memory paths exist | Reconcile hybrid index/search/reranker and durable runtime wiring |
+| Safe tools | cognition/tool policy and gateway execution route | Policy/approval route exists | Production allowlisted tool registry and isolated executor hardening |
+| Audio ingest | `data/audio_preprocessing.py`, audio turn route | Private upload, rights/provenance checks, normalized waveform and cognitive orchestration are connected; optional CTC decoding runs inference-only when checkpoint is marked ready | Approved trained audio encoder/ASR checkpoint, durable audio-experience ingestion and live-runtime confirmation |
+| Speech output | TTS architecture/service route | Route is dependency-injected | Trained TTS checkpoint and configured service |
+| Learning/calibration | `learning/`, cognition feedback/consolidation modules | Architecture and feedback paths exist | One connected durable learning loop; controlled promotion pipeline |
+| Search/RAG | semantic/episodic retrieval modules | Retrieval exists in parts | Unified hybrid search/index/rerank and source-aware retrieval |
+| Training pipeline | training/checkpoint/evaluation modules | Scaffolding and gates exist | Curated licensed datasets, trainers, compute, approved checkpoints |
+
+
+| Audio experience memory | `gateway/app.py`, `cognition/system.py` | Rights-attested audio turns call the existing associative-memory ingestion path when configured; API reports persistence state | Configure durable associative memory in deployment; confirm end-to-end after approval. ASR remains untrained until an approved checkpoint is loaded |
+
+No row should be promoted to Runtime-ready or Trained without explicit evidence recorded in this repository.
+
+| Deployment readiness | `gateway/app.py`, `deployment.py` | `/health` distinguishes gateway liveness from full readiness and lists each missing checkpoint, persistence store, tool executor, reference conditioner and worker signal | Configure provider-owned dependencies and validate the resulting readiness report after approval |
+
+
+| Job lifecycle visibility | `gateway/app.py`, `jobs/engine.py`, repository adapters | Authenticated `GET /v1/jobs/{job_id}/events` exposes sanitized persisted status transitions using existing event storage | Connect UI polling/timeline to this endpoint; validate tenant isolation and full worker lifecycle after approval |
