@@ -15,18 +15,20 @@ CHECKPOINT_SCHEMA = "24k-tts-checkpoint-v1"
 
 
 def _validate_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
-    required = ("tokenizer_id", "tokenizer_vocab_size", "pad_token_id", "sample_rate", "mel_bins",
+    required = ("checkpoint_id", "tokenizer_id", "tokenizer_vocab_size", "pad_token_id", "sample_rate", "mel_bins",
                 "fft_size", "hop_length", "speaker_scope", "training_dataset_id")
     clean = dict(metadata)
     for key in required:
         if key not in clean:
             raise ValueError(f"TTS checkpoint metadata missing {key}")
-    for key in ("tokenizer_id", "speaker_scope", "training_dataset_id"):
+    for key in ("checkpoint_id", "tokenizer_id", "speaker_scope", "training_dataset_id"):
         if not isinstance(clean[key], str) or not clean[key].strip():
             raise ValueError(f"{key} must be a non-empty string")
     for key in ("tokenizer_vocab_size", "pad_token_id", "sample_rate", "mel_bins", "fft_size", "hop_length"):
         if type(clean[key]) is not int or clean[key] <= 0:
             raise ValueError(f"{key} must be a positive integer")
+    if clean["fft_size"] < clean["hop_length"]:
+        raise ValueError("fft_size must be greater than or equal to hop_length")
     speaker_ids = clean.get("authorized_speaker_ids")
     if not isinstance(speaker_ids, list) or not speaker_ids or any(type(x) is not int or x < 0 for x in speaker_ids):
         raise ValueError("authorized_speaker_ids must be a non-empty list of non-negative integers")
@@ -186,3 +188,26 @@ def load_approved_tts_checkpoint(
     acoustic_model.synthesis_ready = True
     vocoder.vocoder_ready = True
     return metadata, frozenset(metadata["authorized_speaker_ids"])
+
+
+
+def load_native_speech_synthesis_service(
+    path: str | Path, acoustic_model: NativeTextToMel, vocoder: NativeMelVocoder,
+    *, tokenizer: object, expected_metadata: Mapping[str, Any],
+    approval_record_id: str, map_location: str | torch.device = "cpu",
+) -> object:
+    """Load a verified checkpoint and return the ready-to-inject synthesis service."""
+    metadata, speaker_ids = load_approved_tts_checkpoint(
+        path, acoustic_model, vocoder, expected_metadata=expected_metadata,
+        approval_record_id=approval_record_id, map_location=map_location,
+    )
+    from core24k.models.speech_synthesis_service import NativeSpeechSynthesisService
+    if getattr(tokenizer, "vocab_size", None) != metadata["tokenizer_vocab_size"]:
+        raise ValueError("provided tokenizer does not match checkpoint vocabulary")
+    if getattr(tokenizer, "PAD_ID", None) != metadata["pad_token_id"]:
+        raise ValueError("provided tokenizer does not match checkpoint PAD ID")
+    return NativeSpeechSynthesisService(
+        acoustic_model=acoustic_model, vocoder=vocoder, tokenizer=tokenizer,
+        sample_rate=metadata["sample_rate"], authorized_speaker_ids=speaker_ids,
+        checkpoint_id=metadata["checkpoint_id"], approval_record_id=approval_record_id,
+    )
