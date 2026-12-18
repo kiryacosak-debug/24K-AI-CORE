@@ -103,8 +103,11 @@ class ProvenanceMemory:
         limit: int = 5,
         memory_types: tuple[str, ...] | None = None,
         require_verified: bool = True,
+        context: object | None = None,
     ) -> tuple[RetrievalHit, ...]:
         query = _required(query, "query")
+        if context is not None and getattr(getattr(context, "tenant", None), "tenant_id", None) != tenant_id:
+            raise PermissionError("retrieval context does not match tenant_id")
         tenant_id = _required(tenant_id, "tenant_id")
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
             raise ValueError("limit must be a non-negative integer")
