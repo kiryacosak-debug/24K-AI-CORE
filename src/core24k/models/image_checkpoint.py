@@ -19,7 +19,7 @@ def _primitive(value: Any) -> bool:
     if isinstance(value, list):
         return all(_primitive(item) for item in value)
     if isinstance(value, dict):
-        return all(isinstance(key, str) and _primitive(item) for key, item in value.values())
+        return all(isinstance(key, str) and _primitive(item) for key, item in value.items())
     return False
 
 
