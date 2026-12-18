@@ -8,6 +8,7 @@ from torch import Tensor, nn
 
 from core24k.models.video_generator import NativeVideoGenerator
 from core24k.training.video_flow import VideoFlowLoss, video_flow_matching_loss
+from core24k.training.video_data import NativeVideoTrainingBatch
 
 
 @dataclass(frozen=True)
@@ -81,3 +82,48 @@ def train_native_video_step(
         raise RuntimeError("native video training gradients are not finite")
     optimizer.step()
     return result
+
+
+
+@dataclass(frozen=True)
+class NativeVideoBatchStep:
+    training: NativeVideoTrainingResult
+    record_count: int
+    consent_record_ids: tuple[str, ...]
+    mean_identity_consistency: float | None
+
+
+def train_native_video_batch(
+    model: NativeVideoGenerator, optimizer: torch.optim.Optimizer,
+    batch: NativeVideoTrainingBatch, *, train_autoencoder: bool = False,
+    temporal_weight: float = 0.1, gradient_clip_norm: float = 1.0,
+    generator: torch.Generator | None = None,
+) -> NativeVideoBatchStep:
+    """Train one validated sequence batch and report measured identity stability.
+
+    Identity stability is computed only when per-frame embeddings from an
+    explicitly supplied evaluator are present. It is a dataset/evaluation
+    metric, not a claim that the generator itself has passed identity QA.
+    """
+    result = train_native_video_step(
+        model, optimizer, batch.frames, batch.input_ids,
+        attention_mask=batch.attention_mask,
+        train_autoencoder=train_autoencoder,
+        temporal_weight=temporal_weight,
+        gradient_clip_norm=gradient_clip_norm,
+        identity_features=batch.identity_features,
+        pose_keypoints=batch.pose_keypoints,
+        generator=generator,
+    )
+    consistency = None
+    if batch.identity_frame_features is not None:
+        features = torch.nn.functional.normalize(
+            batch.identity_frame_features.float(), dim=-1,
+        )
+        adjacent = (features[:, 1:] * features[:, :-1]).sum(dim=-1)
+        consistency = float(adjacent.mean().detach().cpu())
+    return NativeVideoBatchStep(
+        training=result, record_count=batch.frames.shape[0],
+        consent_record_ids=batch.consent_record_ids,
+        mean_identity_consistency=consistency,
+    )
