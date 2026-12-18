@@ -168,16 +168,17 @@ def load_native_speech_synthesis_service(
     approval_record_id: str, approval_verifier: Callable[[Mapping[str, Any], str], bool], map_location: str | torch.device = "cpu",
 ) -> object:
     """Load a verified checkpoint and return a ready-to-inject synthesis service."""
+    expected = _validate_metadata(expected_metadata)
+    if getattr(tokenizer, "vocab_size", None) != expected["tokenizer_vocab_size"]:
+        raise ValueError("provided tokenizer does not match checkpoint vocabulary")
+    if getattr(tokenizer, "PAD_ID", None) != expected["pad_token_id"]:
+        raise ValueError("provided tokenizer does not match checkpoint PAD ID")
     metadata, speaker_ids = load_approved_tts_checkpoint(
-        path, acoustic_model, vocoder, expected_metadata=expected_metadata,
+        path, acoustic_model, vocoder, expected_metadata=expected,
         approval_record_id=approval_record_id, approval_verifier=approval_verifier,
         map_location=map_location,
     )
     from core24k.models.speech_synthesis_service import NativeSpeechSynthesisService
-    if getattr(tokenizer, "vocab_size", None) != metadata["tokenizer_vocab_size"]:
-        raise ValueError("provided tokenizer does not match checkpoint vocabulary")
-    if getattr(tokenizer, "PAD_ID", None) != metadata["pad_token_id"]:
-        raise ValueError("provided tokenizer does not match checkpoint PAD ID")
     return NativeSpeechSynthesisService(
         acoustic_model=acoustic_model, vocoder=vocoder, tokenizer=tokenizer,
         sample_rate=metadata["sample_rate"], authorized_speaker_ids=speaker_ids,
