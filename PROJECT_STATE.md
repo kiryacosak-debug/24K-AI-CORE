@@ -65,3 +65,9 @@ At the start of every work session:
 - The memory entry carries the asset reference, user-attested rights/provenance marker, content digest, and normalized waveform. If associative memory is absent, audio upload and dialogue still proceed and the API reports `not_configured` rather than claiming durable experience learning.
 - ASR remains checkpoint-gated; untrained audio is not represented as a transcript.
 - Commit: `164a43fd20108e0dffaef9df6f022553cc92c639`. No tests, CI, or deployment run.
+
+
+## Latest integration — explicit readiness reporting (2026-12-19)
+- `GET /health` continues to report gateway liveness, and now independently reports `readiness.ready` plus a precise `readiness.missing_components` list using the existing checkpoint, persistent-store, tool-executor, reference-conditioner and worker signals.
+- This prevents control-plane-only operation from being mistaken for a fully executable native deployment. Readiness is descriptive; no runtime validation was performed.
+- Commit: `24f6c74f0b05cccd1ce9861724d8e81748e2687f`. No tests, CI, or deployment run.
