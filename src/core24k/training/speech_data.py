@@ -16,6 +16,7 @@ class SpeechTrainingRecord:
     transcript: str
     source: str
     license_id: str
+    consent_id: str
     rights_verified: bool
 
 
@@ -41,6 +42,8 @@ def prepare_speech_training_batch(
         raise ValueError("at least one speech training record is required")
     if not callable(getattr(tokenizer, "encode", None)):
         raise TypeError("tokenizer must provide encode(text)")
+    if getattr(tokenizer, "TOKENIZER_ID", None) != "24k-byte-bpe-v1":
+        raise ValueError("speech training requires the native byte-BPE tokenizer")
     if min(sample_rate, frame_length, hop_length) <= 0 or max_duration_seconds <= 0:
         raise ValueError("audio preprocessing parameters must be positive")
     waves: list[Tensor] = []
@@ -52,8 +55,8 @@ def prepare_speech_training_batch(
             raise TypeError("records must contain SpeechTrainingRecord values")
         if record.rights_verified is not True:
             raise PermissionError("speech training requires explicit rights verification")
-        if not record.source.strip() or not record.license_id.strip():
-            raise ValueError("each speech record requires source and license provenance")
+        if not all(isinstance(value, str) and value.strip() for value in (record.source, record.license_id, record.consent_id)):
+            raise ValueError("each speech record requires source, license and speaker consent provenance")
         if not isinstance(record.transcript, str) or not record.transcript.strip():
             raise ValueError("each speech record requires a non-empty transcript")
         waveform = record.waveform
@@ -66,6 +69,8 @@ def prepare_speech_training_batch(
         encoded = tokenizer.encode(record.transcript.strip())
         if not encoded:
             raise ValueError("transcript produced no tokenizer tokens")
+        if any(type(token_id) is not int or token_id < 0 or token_id >= tokenizer.vocab_size for token_id in encoded):
+            raise ValueError("transcript tokenizer IDs are outside the native vocabulary")
         frame_count = 1 + (int(waveform.numel()) - frame_length) // hop_length
         repeated_neighbors = sum(left == right for left, right in zip(encoded, encoded[1:]))
         if frame_count < len(encoded) + repeated_neighbors:
