@@ -13,3 +13,7 @@
   This makes a real trained face/pose conditioner injectable into both native image and video execution paths. No dummy conditioner or random projection was added.
 - Added durable project state documents: `PROJECT_STATE.md`, `MODULE_REGISTRY.md`, `DECISIONS.md`, `KNOWN_ISSUES.md`, `NEXT_STEPS.md`.
 - No tests, CI, or deployment run, per project instruction.
+
+- Added `src/core24k/deployment.py` (commit `06b2ee9b2c86151c0e90754c7c4acc3826dc9201`): environment-driven provider loader and validated dependency contract; no embedded secrets/default providers.
+- Added `src/core24k/asgi.py` (commit `6dcb16afcb5c7ec2cf2ea5296781838ebd1f572c`): Uvicorn ASGI entrypoint.
+- Added `docs/DEPLOYMENT_COMPOSITION.md` (commit `44eedcd044bc3b9ce238bab600b0ef9f59371485`): exact provider requirements, startup command, and fail-closed boundaries.
