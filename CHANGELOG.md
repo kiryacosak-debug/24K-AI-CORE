@@ -1,0 +1,119 @@
+# 24K AI CORE — Change Log
+
+## 2026-12-18 — Native speech inference hardening
+- Updated `src/core24k/gateway/app.py` so the optional native CTC speech-recognition path switches the active model to evaluation mode and runs logits + greedy decoding under `torch.inference_mode()`.
+- Audio perception remains available without transcription; transcription is still correctly marked `not_trained` unless the active checkpoint explicitly advertises speech-recognition readiness.
+- Commit: `a0310bc604e41c934396c1d964085e09966ad2cd`.
+- No tests, CI, or deployment run.
+
+
+## 2026-12-18 — Native conversation inference hardening
+- Updated `src/core24k/cognition/agent.py` so native text generation explicitly switches the active model to evaluation mode and runs under `torch.inference_mode()`.
+- This prevents autograd graph construction during ordinary conversation/generation and reduces avoidable inference memory retention. It does not create trained weights or prove runtime performance.
+- Commit: `847dc95b2f00bfbe76a7e8bb8fa6b033819ce380`.
+- No tests, CI, or deployment run, per project instruction.
+
+
+## 2026-12-18
+- Added `src/core24k/application.py` (commit `d9f294a7712ee1a75d76ed866d931561cfd46c0a`).
+  - Composes the authenticated gateway and native Generate/Edit/Video worker.
+  - Shares the same generation repository, private asset service, profile repository, and cognitive system.
+  - Requires verified native checkpoints and an authenticated tenant context; no random weights or remote fallback.
+  - Documents single-tenant worker scope; multi-tenant deployment must isolate workers or use the authenticated remote-worker transport.
+- Threaded the optional `NativeReferenceConditioner` through:
+  - `jobs/native_bundle.py` (commit `b9ecc52c9948693f0f1b5d4b448912eae334e3a1`)
+  - `jobs/application.py` (commit `a347966f4c91683beb5f8f30cb5c949e38311887`)
+  - `application.py` (commit `638724005c7a8e6e545a62fb421b518bc24a7b9f`)
+  This makes a real trained face/pose conditioner injectable into both native image and video execution paths. No dummy conditioner or random projection was added.
+- Added durable project state documents: `PROJECT_STATE.md`, `MODULE_REGISTRY.md`, `DECISIONS.md`, `KNOWN_ISSUES.md`, `NEXT_STEPS.md`.
+- No tests, CI, or deployment run, per project instruction.
+
+- Added `src/core24k/deployment.py` (commit `06b2ee9b2c86151c0e90754c7c4acc3826dc9201`): environment-driven provider loader and validated dependency contract; no embedded secrets/default providers.
+- Added `src/core24k/asgi.py` (commit `6dcb16afcb5c7ec2cf2ea5296781838ebd1f572c`): Uvicorn ASGI entrypoint.
+- Added `docs/DEPLOYMENT_COMPOSITION.md` (commit `44eedcd044bc3b9ce238bab600b0ef9f59371485`): exact provider requirements, startup command, and fail-closed boundaries.
+
+- Queue contract integration (2026-12-18):
+  - `gateway/app.py` rejects queued submissions if neither native nor distributed workers are configured; when the in-process native worker is active, queued requests must target its verified bundle (`model_id=default`).
+  - `jobs/native_backend.py` independently rejects unsupported model IDs for both image and video execution.
+  - `gateway/ui.html` no longer auto-selects a registry engine ID for the native queue; it keeps `default` selected and explains the separation between queued native-bundle jobs and direct registry-engine execution.
+  - Commits: `6a2d6cb9973920871e6884c609f207a9acc9e246`, `9dc09114af1a9ea974c8730f9c072280d486b843`, `92e56959358454d0040840268f4b43ebbd0491f5`.
+  - No tests, CI, or deployment run.
+
+- Added `src/core24k/conditioning/native_reference.py` (commit `09953f78baeb29057aab4d2efaa1c4876e286023`), then refined in `1520bcade3dfebfc2afe3ee6183a6aa30b896542` and `0151ecfa02b674ef326d36f948d351a82fc26217`:
+  - Trainable native visual token projection for general image, 512-D face identity, and full-body pose keypoints.
+  - Tenant-authorized private asset reads and role-specific asset-kind enforcement.
+  - Strict checkpoint/manifest/digest/architecture loading through the existing verified checkpoint loader.
+  - Requires already-loaded face and pose extractors; no dummy extractors or untrained inference fallback.
+- Updated `jobs/native_runtime.py` (commit `3e9fb2053f6cb07ed9c1f7a88cc7f20568b5bdf1`) to enforce the conditioner context dimension matches both native image and video models.
+- Updated native reference token bounds to accommodate whole-body keypoint sets (commits `21b92842ef60a58f47bc9d9456c932dffd41e207` and `0151ecfa02b674ef326d36f948d351a82fc26217`).
+- No tests, CI, or deployment run.
+
+- Canonical identity path correction (2026-12-18):
+  - Native visual conditioning now resolves face/pose reference IDs through the tenant-bound canonical identity profile and private asset loader; it rejects mismatched character/profile versions and raw face/pose asset IDs.
+  - The gateway distinguishes general private asset references from canonical identity-reference IDs and validates profile ownership, reference role, rights attestation, and canonical profile match before enqueueing.
+  - The UI now passes `identity_profile_version` through both queued and direct media requests and refuses to use unregistered face/pose uploads as canonical references.
+  - Fixed malformed `source_rights_verified` mapping in the native image-generation route.
+  - Commits: `7aabb7cd3e384f42120e754d7f327643b27b88d1`, `c4f9f759085457ad3640ac0f5d6894c8d86cda6a`, `087b94c96522a7eb8bcf9d022c702c8c5b1ca690`, `6455bfd12b6ec90c2710cda46a3dcfa9263bef73`, `8955b47a2088df22a384f31abfffa5c414a0fb10`, `bb7974fe2a262e6696d65434a6c3eb2ab8fd3631`, `05ba0bfa2e9c0e015845c65782dd645417960065`.
+  - No tests, CI, or deployment run.
+
+- Cognitive persistence and readiness integration (2026-12-18):
+  - `NativeCognitiveSystem.with_postgres_memory` now always configures durable conversation history using PostgreSQL when supplied, or SQLite using the explicit conversation path / shared forecast database path as a local persistent fallback.
+  - Unified app composition exposes the loaded native reference conditioner on app state.
+  - `/health` now reports cognitive checkpoint, durable conversation/semantic/feedback/experience stores, native bundle/image/video/autoencoder checkpoints, native reference conditioner, and worker status independently of route capability flags.
+  - CORE UI now displays checkpoint, memory, worker, image and video readiness rather than implying configured routes mean inference is ready.
+  - Commits: `8729e32d1b074644a5e3e25694d1e35ef500718d`, `d3b7b3d9e9700eebbac21d485307972f11f5a9e3`, `9b97260a26c534489559e2d3753855c281a200b0`, `28160751f9aaf7ee41b097b04914d32a5a8e154a`.
+  - No tests, CI, or deployment run.
+
+- Pre-training application startup mode (2026-12-18):
+  - `CoreDeploymentDependencies` now allows cognitive runtime, native model bundle and tenant worker context to be absent as a group.
+  - `create_deployment_app` now starts the complete authenticated gateway/UI, durable job repository, profile service and private asset service in control-plane mode without random weights or mock workers. Inference and cognition endpoints remain unavailable until their real dependencies are supplied; job submission fails closed without a worker.
+  - Native mode still requires cognitive runtime, verified image/video/autoencoder bundle, worker context and worker ID together.
+  - `/health` exposes deployment mode.
+  - Commits: `5f94d23595d6e48606ae8e2ff83a71d225387bfd`, `e1d1c09445a384ee65b9d383743915c2e1b84485`, `0665e323d53a28048935c11ec1a65e2f6398b633`.
+  - No tests, CI, or deployment run.
+
+- Safe tool execution gateway integration (2026-12-18):
+  - Added authenticated `POST /v1/cognition/tools/execute` using the existing `CognitiveToolCallBody` and typed `ToolInvocation`.
+  - The route delegates only to the injected server-side executor; closed registry, tenant scopes, explicit approval tokens and argument validation remain enforced by the existing safety runtime. No shell, eval, arbitrary code, or default tools were added.
+  - `NativeCognitiveSystem.with_postgres_memory` now accepts a deployment-owned `tool_executor` and passes it into the integrated cognitive system.
+  - Health readiness reports whether a safe tool executor is configured.
+  - Commits: `7362bbecfa9a7bfb293052e280a839b252f28b91`, `28df61083dd7aa79d20446dcfaa0f099127c0fe4`, `de5f3ac2e88e8a52d4457cc5484d9fa2de9c1b64`.
+  - No tests, CI, or deployment run.
+
+- Hybrid retrieval and durable source provenance (2026-12-18):
+  - Unified retrieval now computes corpus-aware BM25 lexical scores across candidate memories and fuses independent semantic-relation, evidence, verified-episode and source-record channel ranks using reciprocal-rank fusion.
+  - Added `PostgresProvenanceMemory`: append-only tenant-scoped records with rights/license/provenance metadata, tags, confidence, and tenant-authenticated retrieval.
+  - Integrated provenance storage into `NativeCognitiveSystem.with_postgres_memory`; it uses the supplied provenance connection factory or the primary PostgreSQL connection factory.
+  - Propagated authenticated tenant context from `NativeCognitiveSystem.retrieve_unified_memory` through `CognitiveMemory.retrieve_unified` to persistent provenance retrieval.
+  - Health readiness reports persistent provenance source-store configuration.
+  - Commits: `15d3dd2aa8dfc9f88d87339f2c505fb8a5d3c4cb`, `4273dbdd713d7f54f11287e2c10638c751f7c76d`, `417cd6b1961f9031b36fc82ad3af8a2b3ea43c16`, `2e4670c74a243486b388f9f801914dfe7ea88a36`, `d21a3090e6d99b01cf313136d45c9d4e655e494b`, `db3697ea3bcb8257620db221b7529ba334661cdc`, `701443e97fdb7391abd4961fa171321206434ae8`, `fcb02d8e4a20600a6eae4a7b6a51d08cd12bfd61`, `9a66576f2f7e0ae0eb9bd30c147b99135f04d37a`, `29cd37d7b83677795971e4f3e6a5597fcf7a4c2a`, `292faafdfe4ab6dcc89fb302d9bb1813dd631a1b`.
+  - No tests, CI, or deployment run.
+
+- Authenticated source ingestion (2026-12-18):
+  - Added `NativeCognitiveSystem.remember_source_record`, which stamps the authenticated tenant and timestamp and persists rights-attested source material through the configured provenance store.
+  - Added `POST /v1/cognition/memory/records` with bounded content and metadata fields, explicit rights attestation, license/provenance fields, tags and confidence.
+  - This records a user's rights attestation; it does not claim independent legal verification.
+  - Commit: `43a4d4d22bce0f5280f77c547eada5fdcad765e9`, `4c279eb4a045b9d476cfa8465222936a4956de7c`.
+  - No tests, CI, or deployment run.
+
+
+## 2026-12-18 — Durable audio experience ingestion
+- Updated `src/core24k/gateway/app.py` so rights-attested audio turns are ingested into the existing native associative memory when that store is configured.
+- The experience is linked to the private audio asset by asset ID, uses the user's explicit rights attestation and content digest as provenance metadata, and includes the normalized waveform. The response explicitly reports whether associative-memory persistence occurred or was not configured.
+- Audio remains privately stored when associative memory is not configured; no transcript is invented when ASR is untrained.
+- Commit: `164a43fd20108e0dffaef9df6f022553cc92c639`.
+- No tests, CI, or deployment run.
+
+
+## 2026-12-19 — Explicit application readiness contract
+- Updated `GET /health` in `src/core24k/gateway/app.py` to preserve liveness status while separately calculating `readiness.ready` and `readiness.missing_components` from the existing checkpoint, persistence, tool-executor and worker signals.
+- This distinguishes a reachable control-plane gateway from a deployment ready for full native execution; it does not mark untrained/missing models as ready.
+- Commit: `24f6c74f0b05cccd1ce9861724d8e81748e2687f`.
+- No tests, CI, or deployment run.
+
+
+## 2026-12-19 — Authenticated job lifecycle timeline
+- Added `GET /v1/jobs/{job_id}/events` in `src/core24k/gateway/app.py`. It exposes the existing repository event stream to the owning authenticated principal, with an explicit allow-list of sequence, event type, status transition, sanitized reason code and timestamp. It does not expose tenant IDs, actor IDs, lease tokens, worker IDs or internal payloads.
+- Reuses the existing `events_for` repository contract; no duplicate event store or schema was added.
+- Commit: `98d69e44b4805a7359dbf45f70997e10cafce3be`.
+- No tests, CI or deployment run.
