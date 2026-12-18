@@ -9,7 +9,7 @@ Status meanings:
 | Area | Existing implementation | Integration status | Remaining to close software bar |
 |---|---|---|---|
 | Gateway/UI | `gateway/app.py`, `gateway/ui.html` | Present; routes and UI connected | One deployment composition with real dependencies; align model selector and queue contract |
-| Application composition | `application.py`, `deployment.py`, `asgi.py`, `jobs/application.py` | Gateway and native worker share repository/assets/cognition; provider-driven ASGI entrypoint and optional reference conditioner are wired | Concrete deployment provider and actual service dependencies |
+| Application composition | `application.py`, `deployment.py`, `asgi.py`, `jobs/application.py` | Provider-driven ASGI entrypoint supports a checkpoint-free control-plane mode and a strict verified native mode | Concrete deployment provider and actual auth/database/storage dependencies |
 | Job lifecycle | `jobs/engine.py`, `jobs/postgres.py`, `jobs/sqlite.py` | Gateway queue and worker abstractions exist; unserviceable queues and unsupported native model IDs are rejected | Select and supply durable DB repository in deployment; add model routing when multiple bundles exist |
 | Native worker | `jobs/worker.py`, `jobs/native_runtime.py` | Generate/Edit/Video operation mapping exists | Runtime checkpoints, trained identity conditioner, worker deployment |
 | Private media | `storage/private_assets.py`, `jobs/private_tensor_assets.py` | Native outputs can be stored; gateway lists/reads assets | Production storage configuration and lifecycle policies |
