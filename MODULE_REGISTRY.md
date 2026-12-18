@@ -21,7 +21,7 @@ Status meanings:
 | Conversation/language | `cognition/`, `conditioning/cognitive.py`, gateway turn route | Authenticated orchestrator → thought → conversation → native generation path exists; generation explicitly uses eval + inference mode | Supply verified cognitive checkpoint, tokenizer/ontology matching the checkpoint, and concrete deployment runtime; verify end-to-end after approval |
 | Memory/retrieval | cognitive memory and persistence modules | Multiple memory paths exist | Reconcile hybrid index/search/reranker and durable runtime wiring |
 | Safe tools | cognition/tool policy and gateway execution route | Policy/approval route exists | Production allowlisted tool registry and isolated executor hardening |
-| Audio ingest | `data/audio_preprocessing.py`, audio turn route | Upload/preprocessing and cognitive route exist | Runtime ASR/encoder, persistent transcript/audio experience wiring |
+| Audio ingest | `data/audio_preprocessing.py`, audio turn route | Private upload, rights/provenance checks, normalized waveform and cognitive orchestration are connected; optional CTC decoding runs inference-only when checkpoint is marked ready | Approved trained audio encoder/ASR checkpoint, durable audio-experience ingestion and live-runtime confirmation |
 | Speech output | TTS architecture/service route | Route is dependency-injected | Trained TTS checkpoint and configured service |
 | Learning/calibration | `learning/`, cognition feedback/consolidation modules | Architecture and feedback paths exist | One connected durable learning loop; controlled promotion pipeline |
 | Search/RAG | semantic/episodic retrieval modules | Retrieval exists in parts | Unified hybrid search/index/rerank and source-aware retrieval |
