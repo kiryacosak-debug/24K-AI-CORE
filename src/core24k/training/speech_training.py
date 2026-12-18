@@ -25,6 +25,11 @@ def train_speech_recognition_step(
         raise TypeError("optimizer must be a torch optimizer")
     if not torch.isfinite(torch.tensor(gradient_clip_norm)) or gradient_clip_norm <= 0:
         raise ValueError("gradient_clip_norm must be finite and positive")
+    audio_config = model.audio_encoder
+    if (batch.sample_rate, batch.frame_length, batch.hop_length) != (
+        audio_config.sample_rate, audio_config.frame_length, audio_config.hop_length,
+    ):
+        raise ValueError("speech batch framing does not match the native audio encoder")
     device = next(model.parameters()).device
     waveforms = batch.waveforms.to(device)
     targets = batch.targets.to(device)
