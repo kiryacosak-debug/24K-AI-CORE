@@ -123,7 +123,7 @@ $("generateSpeech").onclick=async()=>{
   if(speechObjectUrl)URL.revokeObjectURL(speechObjectUrl);
   speechObjectUrl=URL.createObjectURL(blob);
   const player=$("speechPlayback");player.src=speechObjectUrl;player.classList.remove("hidden");
-  await player.play();setCognitionStatus("Native speech generated and playing.","success");
+  setCognitionStatus("Native speech generated. Press play to listen.","success");
  }catch(err){setCognitionStatus(err.message,"error")}
  finally{cognitionBusy=false;$("generateSpeech").disabled=false}
 };
