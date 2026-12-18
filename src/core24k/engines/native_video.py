@@ -44,6 +44,7 @@ class NativeVideoEngine:
         conditioning_resolver: VideoConditioningResolver | None = None,
         temporal_evaluator: VideoTemporalEvaluator | None = None,
         temporal_policy: TemporalPolicy | None = None,
+        require_temporal_evaluation: bool = True,
         max_frames: int = 128,
         max_pixels: int = 4_194_304,
         max_steps: int = 100,
@@ -63,7 +64,10 @@ class NativeVideoEngine:
         self._info = info
         self.artifact_store = artifact_store
         self.conditioning_resolver = conditioning_resolver
+        if type(require_temporal_evaluation) is not bool:
+            raise TypeError("require_temporal_evaluation must be boolean")
         self.temporal_evaluator = temporal_evaluator
+        self.require_temporal_evaluation = require_temporal_evaluation
         self.temporal_policy = temporal_policy or TemporalPolicy()
         self.max_frames = max_frames
         self.max_pixels = max_pixels
@@ -124,6 +128,8 @@ class NativeVideoEngine:
             raise ValueError(f"video engine does not support task: {request.task.value}")
         if getattr(self.model, "generation_ready", True) is not True:
             raise RuntimeError("native video engine is unavailable until an approved trained checkpoint is loaded")
+        if self.require_temporal_evaluation and self.temporal_evaluator is None:
+            raise RuntimeError("native video generation requires configured per-frame temporal and identity evaluation")
         if not tenant_id or not tenant_id.strip():
             raise PermissionError("authenticated tenant scope is required for video artifacts")
         frames = request.frames
