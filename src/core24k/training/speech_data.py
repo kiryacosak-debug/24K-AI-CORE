@@ -26,6 +26,9 @@ class SpeechTrainingBatch:
     targets: Tensor
     input_lengths: Tensor
     target_lengths: Tensor
+    sample_rate: int
+    frame_length: int
+    hop_length: int
 
 
 def prepare_speech_training_batch(
@@ -88,4 +91,5 @@ def prepare_speech_training_batch(
         targets=torch.tensor(targets, dtype=torch.long),
         input_lengths=torch.tensor(input_lengths, dtype=torch.long),
         target_lengths=torch.tensor(target_lengths, dtype=torch.long),
+        sample_rate=sample_rate, frame_length=frame_length, hop_length=hop_length,
     )
