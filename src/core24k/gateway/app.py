@@ -139,6 +139,19 @@ class CognitiveMemorySearchBody(BaseModel):
     limit: int = Field(default=8, ge=1, le=32)
     
 
+class CognitiveMemoryRecordBody(BaseModel):
+    """Client-supplied source material and rights/provenance attestation."""
+    model_config = ConfigDict(extra="forbid")
+    content: str = Field(min_length=1, max_length=50000)
+    memory_type: str = Field(min_length=1, max_length=128)
+    source: str = Field(min_length=1, max_length=2048)
+    license_id: str = Field(min_length=1, max_length=512)
+    rights_verified: bool
+    provenance: str = Field(min_length=1, max_length=4096)
+    tags: list[str] = Field(default_factory=list, max_length=64)
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0)
+
+
 class CognitiveToolCallBody(BaseModel):
     """Client proposal for one server-allowlisted tool invocation."""
     model_config = ConfigDict(extra="forbid")
@@ -855,6 +868,37 @@ def create_app(
             raise HTTPException(
                 status_code=503, detail="native cognitive runtime is not ready",
             ) from exc
+
+    @app.post("/v1/cognition/memory/records")
+    def add_cognitive_memory_record(
+        body: CognitiveMemoryRecordBody,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Store source material only with explicit rights and provenance claims."""
+        if cognitive_system is None:
+            raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
+        remember = getattr(cognitive_system, "remember_source_record", None)
+        if not callable(remember):
+            raise HTTPException(status_code=503, detail="source memory ingestion is unavailable")
+        if body.rights_verified is not True:
+            raise HTTPException(status_code=403, detail="source usage rights must be attested")
+        try:
+            memory_id = remember(
+                content=body.content,
+                memory_type=body.memory_type,
+                source=body.source,
+                license_id=body.license_id,
+                rights_verified=body.rights_verified,
+                provenance=body.provenance,
+                tags=tuple(body.tags),
+                confidence=body.confidence,
+                context=context,
+            )
+            return {"memory_id": memory_id, "status": "stored"}
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="source memory write denied") from exc
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/v1/cognition/tools/execute")
     def execute_cognitive_tool(
