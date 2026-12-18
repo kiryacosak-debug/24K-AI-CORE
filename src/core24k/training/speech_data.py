@@ -1,0 +1,82 @@
+"""Rights-aware CTC speech supervision preparation for native 24K training."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Sequence, Any
+
+import torch
+from torch import Tensor
+
+
+@dataclass(frozen=True)
+class SpeechTrainingRecord:
+    """One aligned audio/transcript pair supplied by an authorized data owner."""
+
+    waveform: Tensor
+    transcript: str
+    source: str
+    license_id: str
+    rights_verified: bool
+
+
+@dataclass(frozen=True)
+class SpeechTrainingBatch:
+    waveforms: Tensor
+    targets: Tensor
+    input_lengths: Tensor
+    target_lengths: Tensor
+
+
+def prepare_speech_training_batch(
+    records: Sequence[SpeechTrainingRecord],
+    tokenizer: Any,
+    *,
+    sample_rate: int = 16000,
+    frame_length: int = 400,
+    hop_length: int = 320,
+    max_duration_seconds: float = 300.0,
+) -> SpeechTrainingBatch:
+    """Pad mono waveforms and encode aligned transcripts for CTC training."""
+    if not records:
+        raise ValueError("at least one speech training record is required")
+    if not callable(getattr(tokenizer, "encode", None)):
+        raise TypeError("tokenizer must provide encode(text)")
+    if min(sample_rate, frame_length, hop_length) <= 0 or max_duration_seconds <= 0:
+        raise ValueError("audio preprocessing parameters must be positive")
+    waves: list[Tensor] = []
+    targets: list[int] = []
+    input_lengths: list[int] = []
+    target_lengths: list[int] = []
+    for record in records:
+        if not isinstance(record, SpeechTrainingRecord):
+            raise TypeError("records must contain SpeechTrainingRecord values")
+        if record.rights_verified is not True:
+            raise PermissionError("speech training requires explicit rights verification")
+        if not record.source.strip() or not record.license_id.strip():
+            raise ValueError("each speech record requires source and license provenance")
+        if not isinstance(record.transcript, str) or not record.transcript.strip():
+            raise ValueError("each speech record requires a non-empty transcript")
+        waveform = record.waveform
+        if not isinstance(waveform, Tensor) or waveform.ndim != 1 or not waveform.is_floating_point():
+            raise ValueError("each waveform must be a mono floating-point tensor")
+        if waveform.numel() < frame_length or waveform.numel() > int(sample_rate * max_duration_seconds):
+            raise ValueError("waveform is outside the configured duration bounds")
+        if not bool(torch.isfinite(waveform).all()):
+            raise ValueError("waveform contains non-finite samples")
+        encoded = tokenizer.encode(record.transcript.strip())
+        if not encoded:
+            raise ValueError("transcript produced no tokenizer tokens")
+        waves.append(waveform.detach().to(dtype=torch.float32))
+        targets.extend(encoded)
+        input_lengths.append(1 + (int(waveform.numel()) - frame_length) // hop_length)
+        target_lengths.append(len(encoded))
+    max_samples = max(int(wave.numel()) for wave in waves)
+    padded = torch.zeros((len(waves), max_samples), dtype=torch.float32)
+    for index, waveform in enumerate(waves):
+        padded[index, :waveform.numel()] = waveform.cpu()
+    return SpeechTrainingBatch(
+        waveforms=padded,
+        targets=torch.tensor(targets, dtype=torch.long),
+        input_lengths=torch.tensor(input_lengths, dtype=torch.long),
+        target_lengths=torch.tensor(target_lengths, dtype=torch.long),
+    )
