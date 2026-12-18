@@ -1207,6 +1207,7 @@ def create_app(
                 "cognitive_checkpoint_loaded": cognitive_checkpoint_ready,
                 "conversation_memory_persistent": getattr(cognitive_system, "conversation_store", None) is not None,
                 "semantic_memory_persistent": getattr(cognitive_system, "semantic_store", None) is not None,
+                "provenance_source_store_persistent": getattr(cognitive_system, "provenance_store", None) is not None,
                 "feedback_store_configured": getattr(cognitive_system, "feedback_store", None) is not None,
                 "experience_store_configured": getattr(cognitive_system, "experience_store", None) is not None,
                 "safe_tool_executor_configured": getattr(cognitive_system, "tool_executor", None) is not None,
