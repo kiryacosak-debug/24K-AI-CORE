@@ -1164,6 +1164,18 @@ def create_app(
 
     @app.post("/v1/jobs", status_code=202)
     def submit(body: SubmitBody, request: Request, context: PrincipalContext = Depends(principal)) -> dict[str, object]:
+        # The in-process native worker consumes the verified bundle loaded at startup;
+        # it cannot dynamically select a different registry engine per queued job.
+        if native_worker is not None and body.model_id != "default":
+            raise HTTPException(
+                status_code=422,
+                detail="Queued native jobs use the verified native bundle (model_id=default). Registered engine IDs are for direct engine execution.",
+            )
+        if native_worker is None and resource_scheduler is None:
+            raise HTTPException(
+                status_code=503,
+                detail="No native or distributed worker is configured; refusing to queue a job that cannot be executed.",
+            )
         key = request.headers.get("Idempotency-Key", "")
         if not key:
             raise HTTPException(status_code=400, detail="Idempotency-Key header is required")
