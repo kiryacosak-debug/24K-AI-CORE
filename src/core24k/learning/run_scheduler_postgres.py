@@ -331,14 +331,14 @@ def run_learning_cycle_once(
         if heartbeat_thread.is_alive() or lease_lost.is_set():
             raise RuntimeError("learning run lease renewal failed; result was not committed")
         store.finish(claim, context=context, result=summary)
-    except Exception:
+    except Exception as exc:
         stop_heartbeat.set()
         heartbeat_thread.join(timeout=2.0)
         # Never persist exception text, prompts, or source payloads in the run ledger.
         try:
             store.fail(
                 claim, context=context, error_code="learning_cycle_failed",
-                retryable=True,
+                retryable=not isinstance(exc, (PermissionError, ValueError, TypeError)),
             )
         except Exception:
             # Lease loss or a database fault must not allow a stale worker to
