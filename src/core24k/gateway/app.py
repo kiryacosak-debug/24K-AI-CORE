@@ -948,6 +948,47 @@ def create_app(
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=422, detail="invalid identity profile request") from exc
 
+    @app.get("/v1/cognition/conversations/{conversation_id}")
+    def get_cognitive_conversation(
+        conversation_id: str,
+        limit: int = 24,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Restore bounded dialogue history for the authenticated tenant."""
+        system = resolve_cognitive_system(context)
+        if system is None:
+            raise HTTPException(
+                status_code=503, detail="native cognitive runtime is not configured",
+            )
+        history = getattr(system, "conversation_history", None)
+        if not callable(history):
+            raise HTTPException(
+                status_code=503, detail="conversation history is unavailable",
+            )
+        try:
+            turns = history(
+                context=context, conversation_id=conversation_id, limit=limit,
+            )
+            return {
+                "conversation_id": conversation_id,
+                "items": [
+                    {
+                        "role": turn.role,
+                        "content": turn.content,
+                        "created_at": turn.created_at.isoformat(),
+                    }
+                    for turn in turns
+                ],
+            }
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="conversation access denied") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=503, detail="conversation history is unavailable",
+            ) from exc
+
     @app.post("/v1/cognition/turn")
     def cognitive_turn(
         body: CognitiveTurnBody,
