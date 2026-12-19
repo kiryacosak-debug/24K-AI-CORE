@@ -130,3 +130,8 @@ At the start of every work session:
 - The authenticated job list and job detail endpoints now derive `lifecycle.progress` from the latest persisted progress event belonging to the current worker claim.
 - The existing UI reads `lifecycle.progress`, so its initial job-card state can now display measured progress without waiting for the first event poll. Retries do not inherit the previous attempt's percentage.
 - Commit: `4b363cd4dcb4e573899884936ae7f36d216a40c8`. No tests, CI or deployment run.
+
+### 2026-12-19 — durable job recovery / resource redispatch
+- Closed a recovery gap shared by SQLite and PostgreSQL repositories: when an expired worker lease or retryable execution failure returns a job to `queued`, its resource outbox row is atomically made dispatchable again.
+- Recovery clears stale outbox leases/errors and resets result-sync state; terminal jobs are not requeued. Previously dispatched, in-flight, or dead outbox rows are revived only when the generation job itself is eligible for retry.
+- This is source-level integration only. No tests, CI, deployment, or live worker recovery were run.
