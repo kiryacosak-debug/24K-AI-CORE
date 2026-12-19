@@ -49,3 +49,10 @@ Current next coding target: step 4, cognitive runtime reconciliation. Durable co
 - [x] Expose result navigation only when the job has succeeded.
 - [ ] Connect client result preview/download for Generate/Edit/Video.
 - [ ] Verify worker output references and full end-to-end execution after user approval.
+
+
+## Latest UI integration
+- [x] Wire job cards to normalized lifecycle metadata and authenticated event history.
+- [x] Correct private result preview to use `/v1/jobs/{job_id}/result` instead of treating a URI as an asset ID.
+- [ ] Add measured worker progress and verify result playback in the browser after approval.
+- [ ] Continue closing Generate/Edit/Video execution and deployment wiring.
