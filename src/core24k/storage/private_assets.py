@@ -284,6 +284,8 @@ class PrivateAssetService:
         context: PrincipalContext,
     ) -> AssetMetadata:
         """Store an explicitly rights-attested MP4 as a private pose-sequence input."""
+        if self._audit is None:
+            raise RuntimeError("pose-sequence rights attestation requires a durable audit repository")
         if rights_verified is not True:
             raise PermissionError("pose-sequence ingestion requires explicit rights confirmation")
         if (
