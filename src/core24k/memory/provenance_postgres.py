@@ -76,6 +76,36 @@ class PostgresProvenanceMemory:
                         json.dumps(list(record.tags)), record.confidence,
                     ))
 
+    def extend(self, records: tuple[MemoryRecord, ...], *, context: PrincipalContext) -> None:
+        """Atomically append a bounded batch of tenant-owned source chunks."""
+        tenant_id = self._authorize(context)
+        if not isinstance(records, tuple) or not records:
+            raise ValueError("records must be a non-empty tuple")
+        if any(not isinstance(record, MemoryRecord) for record in records):
+            raise TypeError("all records must be MemoryRecord instances")
+        if any(record.tenant_id != tenant_id for record in records):
+            raise PermissionError("source batch contains a record from another tenant")
+        identifiers = [record.memory_id for record in records]
+        if len(identifiers) != len(set(identifiers)):
+            raise ValueError("source batch contains duplicate memory IDs")
+        with self._connection_factory() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    self._install_tenant(cursor, tenant_id)
+                    for record in records:
+                        cursor.execute("""
+                            INSERT INTO core_provenance_memory_records
+                                (tenant_id, memory_id, content, memory_type, source,
+                                 license_id, rights_verified, provenance, created_at,
+                                 tags, confidence)
+                            VALUES (%s, %s, %s, %s, %s, %s, TRUE, %s, %s, %s::jsonb, %s)
+                        """, (
+                            tenant_id, record.memory_id, record.content,
+                            record.memory_type, record.source, record.license_id,
+                            record.provenance, record.created_at,
+                            json.dumps(list(record.tags)), record.confidence,
+                        ))
+
     def retrieve(
         self, query: str, *, tenant_id: str, limit: int = 5,
         memory_types: tuple[str, ...] | None = None,
