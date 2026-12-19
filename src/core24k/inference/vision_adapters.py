@@ -337,7 +337,19 @@ class PrivateVideoPoseSequenceLoader:
             0, decoded_count - 1, num=frames, dtype=np.int64,
         )
         keypoint_frames = []
+        previous_center = None
         cv2 = self._pose_runtime.cv2
+
+        def torso_center(observation: Any):
+            points = np.asarray(observation.keypoints, dtype=np.float32)
+            if points.ndim != 2 or points.shape[1] != 3 or points.shape[0] < 17:
+                raise ValueError("pose runtime returned invalid keypoints")
+            torso = points[[5, 6, 11, 12]]
+            visible = torso[torso[:, 2] >= 0.1]
+            if len(visible) < 2:
+                raise ValueError("pose frame has insufficient torso confidence")
+            return visible[:, :2].mean(axis=0)
+
         for index in selected_indices:
             start = int(index) * frame_bytes
             rgb = np.frombuffer(raw[start:start + frame_bytes], dtype=np.uint8).reshape(
@@ -347,20 +359,30 @@ class PrivateVideoPoseSequenceLoader:
             observations = self._pose_runtime.estimate(bgr)
             if not observations:
                 raise ValueError("a pose-sequence frame contains no detected person")
-            if self._person_index is None:
-                if len(observations) != 1:
-                    raise ValueError("multiple people in a pose frame require an explicit person_index")
-                selected = observations[0]
+            if previous_center is None:
+                if self._person_index is None:
+                    if len(observations) != 1:
+                        raise ValueError("multiple people in the first pose frame require an explicit person_index")
+                    selected = observations[0]
+                else:
+                    if self._person_index >= len(observations):
+                        raise ValueError("selected person is absent from the first pose frame")
+                    selected = observations[self._person_index]
             else:
-                if self._person_index >= len(observations):
-                    raise ValueError("selected person is absent from a pose-sequence frame")
-                selected = observations[self._person_index]
+                ranked = [
+                    (float(np.linalg.norm(torso_center(item) - previous_center)), item)
+                    for item in observations
+                ]
+                distance, selected = min(ranked, key=lambda item: item[0])
+                if distance > 0.5:
+                    raise ValueError("pose-sequence subject tracking became ambiguous")
             points = np.asarray(selected.keypoints, dtype=np.float32)
             if (
                 points.ndim != 2 or points.shape[1] != 3
                 or points.shape[0] < 17 or not np.isfinite(points).all()
             ):
                 raise ValueError("pose runtime returned invalid keypoints")
+            previous_center = torso_center(selected)
             keypoint_frames.append(points)
         if len({item.shape for item in keypoint_frames}) != 1:
             raise ValueError("pose keypoint topology changed between frames")
