@@ -92,3 +92,9 @@ Current next coding target: step 4, cognitive runtime reconciliation. Durable co
 - [x] Repair duplicated `async` declaration in private gallery loader.
 - [x] Reset displayed progress on new worker claim.
 - [ ] Run browser and end-to-end checks after approval.
+
+
+## Latest API integration
+- [x] Expose measured current-attempt progress in `GET /v1/jobs` and `GET /v1/jobs/{job_id}`.
+- [ ] Verify list/detail API and UI behavior after approval.
+- [ ] Continue closing remaining app orchestration and native runtime integration gaps.
