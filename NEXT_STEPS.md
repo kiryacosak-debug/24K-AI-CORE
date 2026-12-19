@@ -41,7 +41,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 
 ### Memory, retrieval and reasoning
 - [x] Centralize user-facing cognitive tasks through the cognitive orchestrator.
-- [x] Connect tenant/model-scoped semantic, episodic, evidence, associative and durable conversation memory paths.\n- [x] Persist verified episodic events in an immutable PostgreSQL tenant/context ledger; restore scoped history on cognitive startup and before retrieval/consolidation.
+- [x] Connect tenant/model-scoped semantic, episodic, evidence, associative and durable conversation memory paths.
+- [x] Persist verified episodic events in an immutable PostgreSQL tenant/context ledger; restore scoped history on cognitive startup and before retrieval/consolidation.
 - [x] Add rights-attested source ingestion and tenant-scoped durable provenance storage.
 - [x] Add lexical BM25-style ranking and reciprocal-rank fusion across memory channels with epistemic/source metadata.
 - [x] Frame evidence-supported semantic prompt context as JSON data with explicit untrusted-data handling; align query tokenization.
