@@ -86,3 +86,9 @@ Current next coding target: step 4, cognitive runtime reconciliation. Durable co
 - [x] Display measured current-attempt progress in job cards; reset baseline on retries.
 - [ ] After approval, run targeted repository/worker/UI tests and resolve any integration failures.
 - [ ] Finish complete app-flow verification and training readiness review.
+
+
+## UI correctness follow-up
+- [x] Repair duplicated `async` declaration in private gallery loader.
+- [x] Reset displayed progress on new worker claim.
+- [ ] Run browser and end-to-end checks after approval.
