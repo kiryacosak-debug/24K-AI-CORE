@@ -110,7 +110,7 @@ references remain private asset IDs and cannot be face/pose/audio assets.
 
 Apply PostgreSQL migrations `0034_tool_audit_ledger.sql` and `0035_provenance_memory_rls_immutability.sql` before enabling tool execution or source ingestion. Migration 0035 creates/locks down the provenance table with tenant RLS and an immutable trigger. Construct the allowlisted registry and server-side authorizer, then use `build_postgres_tool_executor(registry, authorizer, connection_factory=..., execution_boundary=...)` from `core24k.tools`. This factory installs the tenant-scoped append-only audit sink. Every accepted invocation writes a `started` event and a terminal `succeeded` or `failed` event; authorization and argument-validation denials are also recorded. Only payload digests and bounded metadata are stored, never raw arguments or tool results.
 
-The tool executor refuses all invocation when the durable audit sink is absent. Mutating and external tools additionally fail closed unless a deployment-owned isolated execution boundary is injected. That boundary must enforce the declared timeout, CPU/memory limits, filesystem/network policy and result-size cap. Do not register shell or arbitrary-code tools.
+The tool executor refuses all invocation when the durable audit sink is absent. Mutating and external tools additionally fail closed unless a deployment-owned isolated execution boundary is injected. That boundary receives and must enforce each tool's declared timeout (5s default, max 300s), CPU budget (5s default, max 300s), memory budget (256 MiB default, 16–4096 MiB), explicit network/filesystem booleans (both false by default), and result-size cap. Do not register shell or arbitrary-code tools.
 
 ## Dense retrieval provider
 
