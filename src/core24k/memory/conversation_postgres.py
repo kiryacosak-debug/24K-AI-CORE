@@ -102,6 +102,38 @@ class PostgresConversationStore:
                     """, (tenant, scope))
                     return int(cursor.fetchone()[0])
 
+    def list_conversations(self, *, context: PrincipalContext, limit: int = 30) -> tuple[dict[str, Any], ...]:
+        """List bounded conversation summaries for the authenticated tenant."""
+        tenant = context.tenant.tenant_id
+        if not isinstance(context, PrincipalContext):
+            raise TypeError("authenticated PrincipalContext is required")
+        require_same_tenant(tenant, context)
+        if type(limit) is not int or limit < 1 or limit > 100:
+            raise ValueError("limit must be between 1 and 100")
+        with self._connection_factory() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    self._install_tenant(cursor, context)
+                    cursor.execute("""
+                        SELECT conversation_id,
+                               MAX(created_at) AS updated_at,
+                               COUNT(*) AS turn_count,
+                               (ARRAY_AGG(content ORDER BY created_at DESC, turn_id DESC))[1]
+                                   AS last_message
+                        FROM core_conversation_turns
+                        WHERE tenant_id = %s
+                        GROUP BY conversation_id
+                        ORDER BY updated_at DESC
+                        LIMIT %s
+                    """, (tenant, limit))
+                    rows = cursor.fetchall()
+        return tuple({
+            "conversation_id": str(row[0]),
+            "updated_at": row[1].isoformat() if isinstance(row[1], datetime) else str(row[1]),
+            "turn_count": int(row[2]),
+            "last_message": str(row[3])[:240],
+        } for row in rows)
+
     def clear(self, *, context: PrincipalContext, conversation_id: str) -> bool:
         tenant, scope = self._scope(context, conversation_id)
         with self._connection_factory() as connection:
