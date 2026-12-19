@@ -1,3 +1,9 @@
+## 2026-12-20 — Trusted tenant cognitive builder
+- Added `core24k.cognition.tenant_builder.TrustedTenantCognitiveBuilder` and immutable configuration for composing one verified native cognitive system per authenticated tenant.
+- The builder binds and resolves the exact tokenizer/checkpoint pair before serving, closes PostgreSQL store factories over the authenticated tenant context, and can inject only deployment-supplied trained dense retrieval, validated reranking, and audited tool execution.
+- Exposes `as_tenant_factory()` through the existing bounded tenant-isolated cache. It does not create checkpoints, encoders, tools, credentials, or schedules.
+- Documented the trusted deployment-provider integration and remaining external dependencies. No tests, CI, merge or deployment run.
+
 ## 2026-12-19 — Tenant-scoped conversation manager
 - Added bounded PostgreSQL conversation summaries scoped to the verified tenant, plus a bounded in-memory fallback when no durable store is configured.
 - Added authenticated `GET /v1/cognition/conversations` and an existing-UI history panel with refresh and resume actions. The list exposes only conversation ID, last-update time, turn count and a short last-message preview.
