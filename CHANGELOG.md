@@ -301,12 +301,13 @@
 - Recovery clears stale outbox lease/error metadata and revives dead dispatch rows only for jobs that remain eligible for retry.
 - No tests, CI, or deployment run.
 
-## 2026-12-19 — Durable cognitive learning scheduler 
-- Added `PostgresLearningRunStore` with tenant RLS, idempotent run identity, atomic claims, fencing tokens, lease heartbeat, retry/terminal state and bounded run summaries. 
-- Added `run_learning_cycle_once` and optional deployment-provider injection; periodic runs never train or activate candidates implicitly. 
-- Added PostgreSQL migration `0036_learning_run_scheduler.sql`. 
-- Source integration only; no tests, CI, or deployment run.\n
-## 2026-12-19 — Durable verified episodic memory 
-- Added append-only PostgreSQL storage for verified episodes, tenant RLS, exact context scoping, payload digests and idempotent replay validation. 
-- Integrated persistence and scoped restoration into the cognitive system and retrieval/consolidation paths. Added migration `0037_verified_episodic_memory.sql`. 
-- Source integration only; no tests, CI, or deployment run.\n
+## 2026-12-19 — Durable cognitive learning scheduler
+- Added `PostgresLearningRunStore` with tenant RLS, idempotent run identity, atomic claims, fencing tokens, lease heartbeat, retry/terminal state and bounded run summaries.
+- Added `run_learning_cycle_once` and optional deployment-provider injection; periodic runs never train or activate candidates implicitly.
+- Added PostgreSQL migration `0036_learning_run_scheduler.sql`.
+- Source integration only; no tests, CI, or deployment run.
+
+## 2026-12-19 — Durable verified episodic memory
+- Added append-only PostgreSQL storage for verified episodes, tenant RLS, exact context scoping, payload digests and idempotent replay validation.
+- Integrated persistence and scoped restoration into the cognitive system and retrieval/consolidation paths. Added migration `0037_verified_episodic_memory.sql`.
+- Source integration only; no tests, CI, or deployment run.
