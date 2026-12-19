@@ -347,6 +347,24 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
             self._save(db, updated)
             return updated
 
+    def report_progress(self, job_id: str, lease_token: str, context: PrincipalContext,
+                        now: float, progress: int) -> None:
+        if type(progress) is not int or not 0 <= progress <= 100:
+            raise ValueError("progress must be an integer from 0 to 100")
+        with self._transaction() as db:
+            job = self._leased(db, job_id, lease_token, context, now)
+            if job.cancel_requested:
+                raise JobConflict("cancellation has been requested")
+            row = db.execute(
+                "SELECT reason_code FROM generation_job_events WHERE job_id=? AND event_type=? "
+                "ORDER BY sequence DESC LIMIT 1", (job_id, "job.progress"),
+            ).fetchone()
+            previous = int(row[0][9:]) if row and row[0] and row[0].startswith("progress:") else 0
+            if progress <= previous:
+                return
+            self._event(db, job, job.lease_owner or job.owner_subject, "job.progress",
+                        JobStatus.RUNNING, JobStatus.RUNNING, now, f"progress:{progress}")
+
     def complete(self, job_id: str, lease_token: str, context: PrincipalContext,
                  now: float, result_ref: str) -> GenerationJob:
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", result_ref):
