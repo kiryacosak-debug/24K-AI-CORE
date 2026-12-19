@@ -1781,7 +1781,7 @@ def create_app(
             if assets is None or body.profile_id is None:
                 raise HTTPException(status_code=503, detail="private pose-sequence storage is not configured")
             try:
-                sequence_record, _sequence_content = assets.read_private_asset(
+                sequence_record = assets.get_private_asset_metadata(
                     pose_sequence_reference_id, context,
                     expected_kind=AssetKind.POSE_SEQUENCE,
                 )
