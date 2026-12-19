@@ -36,6 +36,7 @@ class CoreDeploymentDependencies:
     worker_id: str | None = None
     reference_conditioner: NativeReferenceConditioner | None = None
     learning_run_store: Any | None = None
+    learning_worker_id: str | None = None
     gateway_options: Mapping[str, object] = field(default_factory=dict)
     idle_poll_seconds: float = 1.0
     lease_seconds: int = 120
@@ -86,6 +87,13 @@ def create_deployment_app(
         for name in ("claim", "heartbeat", "finish", "fail", "get")
     ):
         raise TypeError("learning_run_store must implement the durable learning run contract")
+    if dependencies.learning_run_store is not None and (
+        not isinstance(dependencies.learning_worker_id, str)
+        or not dependencies.learning_worker_id.strip()
+    ):
+        raise ValueError("learning_worker_id is required when learning_run_store is configured")
+    if dependencies.learning_run_store is None and dependencies.learning_worker_id is not None:
+        raise ValueError("learning_worker_id requires learning_run_store")
     native_parts = (
         dependencies.cognitive_system is not None,
         dependencies.model_bundle is not None,
@@ -117,6 +125,7 @@ def create_deployment_app(
             lease_seconds=dependencies.lease_seconds,
         )
         app.state.cognitive_learning_run_store = dependencies.learning_run_store
+        app.state.cognitive_learning_worker_id = dependencies.learning_worker_id
         return app
 
     # The complete gateway/UI can run before native checkpoints are trained.
@@ -148,4 +157,5 @@ def create_deployment_app(
     app.state.native_model_bundle = None
     app.state.native_reference_conditioner = None
     app.state.cognitive_learning_run_store = dependencies.learning_run_store
+    app.state.cognitive_learning_worker_id = dependencies.learning_worker_id
     return app
