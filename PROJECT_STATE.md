@@ -118,3 +118,9 @@ At the start of every work session:
 - Progress is recorded in SQLite lifecycle events after validating the active job lease; the same contract is present in the in-memory adapter. Heartbeats renew leases and cancellation remains checked on each sampler step.
 - The UI displays measured progress events for the current attempt. Retry attempts restart progress rather than inheriting an earlier attempt's percentage. The public job lifecycle still reports unknown progress until a progress event is received; successful jobs report 100%.
 - Commits: `fef28c0`, `cc9c68c`, `c28a2bd`, `ba536d1`, `09781ac`, `23950f1`, `42bc2a5`, `892b037`. No tests, CI or deployment run.
+
+
+## Latest UI correctness repair (2026-12-19)
+- Fixed the private gallery loader declaration after finding a duplicated `async` keyword that would break JavaScript parsing.
+- The progress bar now resets visibly when a retry obtains a new worker lease, rather than retaining the previous attempt's percentage.
+- Commit: `fb50acf2ecf2b1f98b9a909bac87cfaf5c703f6a`. Static source inspection only; no tests, CI or deployment run.
