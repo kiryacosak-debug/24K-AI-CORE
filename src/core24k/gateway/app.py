@@ -611,6 +611,7 @@ def create_app(
             raise HTTPException(status_code=503, detail="private pose-sequence storage is not configured")
         content = await file.read(32 * 1024 * 1024 + 1)
         if len(content) > 32 * 1024 * 1024:
+            await file.close()
             raise HTTPException(status_code=413, detail="pose-sequence upload exceeds the 32 MiB limit")
         try:
             record = assets.upload_pose_sequence(
