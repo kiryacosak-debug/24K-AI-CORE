@@ -7,6 +7,7 @@ signed checkpoints and the matching cognitive runtime are supplied.
 from __future__ import annotations
 
 import base64
+import importlib
 import json
 import os
 import re
@@ -146,6 +147,17 @@ class EnvironmentWorkerSecretResolver:
             return self._secrets[worker_id]
         except KeyError as exc:
             raise PermissionError("worker credential is not configured") from exc
+
+def _load_tenant_cognitive_builder(specification: str):
+    module_name, separator, attribute = specification.partition(":")
+    if not separator or not module_name.strip() or not attribute.strip():
+        raise ValueError("CORE_TENANT_COGNITIVE_BUILDER must use module:callable syntax")
+    module = importlib.import_module(module_name)
+    builder = getattr(module, attribute, None)
+    if not callable(builder):
+        raise TypeError("configured tenant cognitive builder is not callable")
+    return builder
+
 
 def build_environment_dependencies(
     environ: Mapping[str, str] | None = None,
@@ -382,8 +394,27 @@ def build_environment_dependencies(
             "worker_secret_resolver": EnvironmentWorkerSecretResolver(secret_map),
             "worker_nonce_store": scheduler,
         })
+    cognitive_system_factory = None
+    learning_run_store = None
+    learning_worker_id = None
+    cognitive_builder_spec = env.get("CORE_TENANT_COGNITIVE_BUILDER", "").strip()
+    if cognitive_builder_spec:
+        from core24k.cognition.tenant_factory import TenantCognitiveSystemFactory
+        cognitive_system_factory = TenantCognitiveSystemFactory(
+            _load_tenant_cognitive_builder(cognitive_builder_spec),
+            max_cached_tenants=int(env.get("CORE_COGNITIVE_MAX_CACHED_TENANTS", "64")),
+        )
+        if env.get("CORE_LEARNING_WORKER_ID", "").strip():
+            learning_run_store, learning_worker_id = build_environment_learning_run_store(env)
+    elif env.get("CORE_LEARNING_WORKER_ID", "").strip():
+        raise RuntimeError(
+            "CORE_LEARNING_WORKER_ID requires CORE_TENANT_COGNITIVE_BUILDER"
+        )
     return CoreDeploymentDependencies(
         verifier=verifier, expected_issuer=issuer, expected_audience=audience,
+        cognitive_system_factory=cognitive_system_factory,
+        learning_run_store=learning_run_store,
+        learning_worker_id=learning_worker_id,
         repository=repository, profiles=profiles, assets=assets,
         identity_connection_factory=connection_factory,
         require_signed_checkpoint_manifests=_boolean(
