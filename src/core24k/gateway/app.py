@@ -1412,6 +1412,10 @@ def create_app(
             "learning_run_store_configured": (
                 getattr(app.state, "cognitive_learning_run_store", None) is not None
             ),
+            "learning_worker_id_configured": (
+                isinstance(getattr(app.state, "cognitive_learning_worker_id", None), str)
+                and bool(getattr(app.state, "cognitive_learning_worker_id", "").strip())
+            ),
             "provenance_source_store_persistent": getattr(cognitive_system, "provenance_store", None) is not None,
             "feedback_store_configured": getattr(cognitive_system, "feedback_store", None) is not None,
             "observation_reconciliation_configured": all(
