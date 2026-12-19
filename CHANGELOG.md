@@ -153,3 +153,10 @@
 - Queue refresh now adapts: 4-second polling while queued/running jobs exist, 20-second refresh while idle, and pauses while the document is hidden.
 - Commits: `09307026b1d5803facb3c715678716bac24652c9`, `fd4be5345116564d533b845966ac3a948d17d16d`, `102cc40e916ba8b7a2cb1fdc81f37c01fc4c2c30`.
 - No tests, CI or deployment run.
+
+
+## 2026-12-19 — Gallery lifecycle and actionable job errors
+- Private gallery preview object URLs are now tracked and revoked before gallery refresh, avoiding accumulated browser resources during repeated navigation/refresh.
+- Job error cards now provide concise operation-specific guidance for known backend-unavailable, native image/video inference, reference-conditioning, profile, and cancellation codes; unknown codes retain a safe generic instruction.
+- Commit: `c5878928140f351273aa1a5f1f79fd8e32e4537c`.
+- No tests, CI or deployment run.
