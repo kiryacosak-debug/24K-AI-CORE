@@ -383,3 +383,8 @@
 - Added provider-side checksum-verified YuNet/AuraFace and rights-attested ONNX whole-body pose wiring, including canonical body-geometry landmark extraction; durable identity storage can now be configured without pretending extractors are trained/available.
 - Expanded health/readiness and the existing UI to expose deployment storage, scheduler and identity-extractor readiness. Updated the master checklist and known-issues register.
 - No tests, CI, merge or deployment run.
+
+## 2026-12-19 — Bubblewrap safe-tool process isolation
+- Implemented Linux Bubblewrap child execution with user/PID/UTS/IPC namespaces, deny-by-default network and writable workspace, cleared environment, read-only runtime/source mounts, dropped capabilities, resource limits and a parent-enforced timeout.
+- Added a factory that composes the isolated runner with the durable PostgreSQL tool audit sink. Tool registry, scopes and one-use approvals remain deployment-provided; no operational tools are registered by default.
+- No tests, CI, or deployment run.
