@@ -989,6 +989,34 @@ def create_app(
                 status_code=503, detail="conversation history is unavailable",
             ) from exc
 
+    @app.delete("/v1/cognition/conversations/{conversation_id}")
+    def delete_cognitive_conversation(
+        conversation_id: str,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Delete only the selected tenant's bounded working conversation."""
+        system = resolve_cognitive_system(context)
+        if system is None:
+            raise HTTPException(
+                status_code=503, detail="native cognitive runtime is not configured",
+            )
+        clear = getattr(system, "clear_conversation", None)
+        if not callable(clear):
+            raise HTTPException(
+                status_code=503, detail="conversation deletion is unavailable",
+            )
+        try:
+            deleted = clear(context=context, conversation_id=conversation_id)
+            return {"conversation_id": conversation_id, "deleted": bool(deleted)}
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="conversation access denied") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=503, detail="conversation deletion is unavailable",
+            ) from exc
+
     @app.post("/v1/cognition/turn")
     def cognitive_turn(
         body: CognitiveTurnBody,
