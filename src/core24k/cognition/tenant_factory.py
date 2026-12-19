@@ -19,7 +19,7 @@ class TenantCognitiveSystemFactory:
         self,
         builder: Callable[[PrincipalContext], object],
         *,
-        max_cached_tenants: int = 64,
+        max_cached_tenants: int = 4,
     ) -> None:
         if not callable(builder):
             raise TypeError("tenant cognitive builder must be callable")
