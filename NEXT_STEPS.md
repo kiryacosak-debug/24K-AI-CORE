@@ -14,7 +14,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [ ] Configure durable associative-memory, semantic, conversation, provenance, feedback and experience stores in the deployment provider.
 
 ### Generate / Edit / Video and media lifecycle
-- [x] Connect Generate/Edit/Video job contracts to the native worker operation map.
+- [x] Connect Generate/Edit/Video job contracts to the native worker operation map.\n- [x] Validate canonical face/pose references at queue submission and pin the resolved immutable identity-profile version into the job payload so later profile changes cannot alter queued work.
 - [x] Enforce queue guardrails: reject unserviceable queues and unsupported native model IDs.
 - [x] Add lease-validated worker progress from actual sampler steps, with retry-attempt reset.
 - [x] Persist job lifecycle, progress events and resource outbox state in SQLite/PostgreSQL adapters.
