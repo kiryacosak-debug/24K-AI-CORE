@@ -129,7 +129,7 @@ class PostgresDenseMemoryRetriever:
                         if cursor.rowcount == 0:
                             cursor.execute(
                                 """SELECT content_sha256, encoder_id, source, license_id,
-                                          rights_provenance, memory_type
+                                          rights_provenance, memory_type, confidence, tags
                                    FROM core_dense_memory_vectors
                                    WHERE tenant_id=%s AND context_ref=%s
                                      AND encoder_fingerprint=%s AND memory_id=%s""",
@@ -143,6 +143,8 @@ class PostgresDenseMemoryRetriever:
                                 or existing[3] != record.license_id
                                 or existing[4] != record.provenance
                                 or existing[5] != record.memory_type
+                                or float(existing[6]) != record.confidence
+                                or tuple(existing[7] or ()) != record.tags
                             ):
                                 raise ValueError("dense memory ID already exists with different immutable source metadata")
         return len(records)
