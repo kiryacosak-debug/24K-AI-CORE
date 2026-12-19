@@ -161,6 +161,31 @@ class CognitiveToolCallBody(BaseModel):
     approval_token: str | None = Field(default=None, max_length=2048)
 
 
+def _public_job_with_progress(job: object, repository: object, context: PrincipalContext) -> dict[str, object]:
+    """Add the latest measured progress for this lease attempt to the public job view."""
+    public = _public_job(job)
+    if job.status is JobStatus.SUCCEEDED:
+        return public
+    try:
+        events = repository.events_for(job.job_id, context)
+    except (AttributeError, JobNotFound):
+        return public
+    last_claim = max((event.sequence for event in events if event.event_type == "job.claimed"), default=0)
+    progress_event = next((event for event in reversed(events)
+                           if event.sequence > last_claim and event.event_type == "job.progress"
+                           and isinstance(event.reason_code, str)
+                           and event.reason_code.startswith("progress:")), None)
+    if progress_event is not None:
+        try:
+            progress = int(progress_event.reason_code[9:])
+        except ValueError:
+            return public
+        if 0 <= progress <= 99:
+            public["lifecycle"]["progress"] = progress
+            public["lifecycle"]["phase"] = "processing"
+    return public
+
+
 def _public_job(job: object) -> dict[str, object]:
     # Explicit allow-list: never serialize lease tokens, worker IDs or raw internals.
     status = job.status.value
@@ -1486,14 +1511,14 @@ def create_app(
     @app.get("/v1/jobs")
     def list_jobs(limit: int = 50, context: PrincipalContext = __import__("fastapi").Depends(principal)) -> dict[str, object]:
         try:
-            return {"items": [_public_job(item) for item in jobs.repository.list_for(context, limit)]}
+            return {"items": [_public_job_with_progress(item, jobs.repository, context) for item in jobs.repository.list_for(context, limit)]}
         except ValueError as exc:
             raise HTTPException(status_code=422, detail="invalid limit") from exc
 
     @app.get("/v1/jobs/{job_id}")
     def get_job(job_id: str, context: PrincipalContext = __import__("fastapi").Depends(principal)) -> dict[str, object]:
         try:
-            return _public_job(jobs.repository.get(job_id, context))
+            return _public_job_with_progress(jobs.repository.get(job_id, context), jobs.repository, context)
         except JobNotFound as exc:
             raise HTTPException(status_code=404, detail="job not found") from exc
 
