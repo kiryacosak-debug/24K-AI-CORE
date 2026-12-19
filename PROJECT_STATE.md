@@ -1,3 +1,7 @@
+## Latest unified learning lifecycle entry point (2026-12-19)
+- `run_learning_cycle` now coordinates leased observation reconciliation, scoped durable experience consolidation and optional controlled candidate training/staging. Training cannot start without an explicit corpus, train-split example IDs and candidate version; activation is opt-in. It does not automatically treat conversation as training data.
+- A durable deployment scheduler, idempotent run IDs, operational history and promotion reporting remain open. No tests, CI, or deployment run.
+
 ## Source chunk identity hardening (2026-12-19)
 - Deterministic chunk IDs include the full source-document digest, preventing a repeated local fragment from colliding across different revisions of the same source/license/provenance. Commit: fa9882f43e31aa54873e76db6287172ca6258293.
 
