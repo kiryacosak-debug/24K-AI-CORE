@@ -81,6 +81,11 @@ def create_deployment_app(
 ) -> Any:
     """Create the complete gateway + native worker ASGI application."""
     dependencies = load_deployment_dependencies(environ)
+    if dependencies.learning_run_store is not None and any(
+        not callable(getattr(dependencies.learning_run_store, name, None))
+        for name in ("claim", "heartbeat", "finish", "fail", "get")
+    ):
+        raise TypeError("learning_run_store must implement the durable learning run contract")
     native_parts = (
         dependencies.cognitive_system is not None,
         dependencies.model_bundle is not None,
@@ -95,7 +100,7 @@ def create_deployment_app(
     if dependencies.reference_conditioner is not None and not all(native_parts):
         raise ValueError("a native reference conditioner cannot be configured without the native model bundle")
     if all(native_parts):
-        return create_native_core_app(
+        app = create_native_core_app(
             verifier=dependencies.verifier,
             expected_issuer=dependencies.expected_issuer,
             expected_audience=dependencies.expected_audience,
@@ -111,6 +116,8 @@ def create_deployment_app(
             idle_poll_seconds=dependencies.idle_poll_seconds,
             lease_seconds=dependencies.lease_seconds,
         )
+        app.state.cognitive_learning_run_store = dependencies.learning_run_store
+        return app
 
     # The complete gateway/UI can run before native checkpoints are trained.
     # No worker or inference backend is fabricated; unavailable tasks fail closed.
