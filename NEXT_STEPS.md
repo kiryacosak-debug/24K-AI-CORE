@@ -9,7 +9,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add unified application composition for authenticated gateway, jobs, profiles, private assets, cognition and native worker.
 - [x] Add ASGI entrypoint and strict deployment-provider contract.
 - [x] Support checkpoint-free control-plane startup without pretending native inference is ready.
-- [ ] Supply a concrete deployment provider with verified authentication, durable job/profile/private-asset stores and deployment configuration. No credentials or external paid provider may be fabricated.
+- [x] Add a PostgreSQL tenant-RLS profile repository for persistent user character profiles; trusted system templates remain code-owned and immutable through CRUD.\n- [ ] Supply a concrete deployment provider with verified authentication, durable job/profile/private-asset stores and deployment configuration. Configure the profile adapter with migration 0038; no credentials or external paid provider may be fabricated.
 - [ ] Configure durable associative-memory, semantic, conversation, provenance, feedback and experience stores in the deployment provider.
 
 ### Generate / Edit / Video and media lifecycle
