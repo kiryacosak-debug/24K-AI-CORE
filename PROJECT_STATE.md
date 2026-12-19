@@ -1,3 +1,8 @@
+## Latest native bundle deployment integration (2026-12-19)
+- The built-in provider can now load a real native image/video/VAE bundle from operator-supplied paths and exact JSON configs, verify SHA-256/architecture/strict state dictionaries, enforce the trusted Ed25519 public key, and compose a native worker only with a valid tenant-bound worker context, configured cognitive builder and stable worker ID.
+- Added an optional native reference-conditioner provider hook receiving the verified bundle, tenant worker context, private assets and configured face/pose extractors. It does not invent the trained projection weights; without that hook, reference-conditioned native generation remains unavailable.
+- No trained checkpoints, worker credentials or hardware are included. No tests, CI, or deployment run.
+
 ## Latest per-tenant cognitive gateway integration (2026-12-19)
 - Added `TenantCognitiveSystemFactory`: a bounded LRU cache keyed by verified tenant ID. It validates each built system's runtime tenant, stable model identity and authorization boundary; it never shares one tenant's system with another tenant.
 - The gateway's conversation, audio, learning-cycle, memory-ingest/search and tool routes now resolve the cognitive system from the authenticated `PrincipalContext`. `/health` can report factory and cached-tenant readiness without exposing tenant data. Deployment dependencies and the native composition path accept the optional factory while preserving the native worker's explicit single-tenant context.
