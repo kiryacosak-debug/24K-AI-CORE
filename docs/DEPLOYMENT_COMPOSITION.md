@@ -178,4 +178,6 @@ explicitly reviewed operation. The deployment still owns schedule cadence,
 authenticated tenant selection, database credentials, retention, alerting and
 operator-facing status. Migration 0036 and a configured store are required;
 the source does not start an autonomous scheduler.
-\n## Durable verified episodic memory\n\n`NativeCognitiveSystem.with_postgres_memory` now constructs `PostgresEpisodicMemoryStore` from `episodic_connection_factory` (or the main PostgreSQL connection factory). Apply migration `0037_verified_episodic_memory.sql` before startup. Verified episodes are appended under the authenticated tenant and exact model context, then restored at startup and before unified retrieval/consolidation. The table is forced through tenant RLS and immutable after insertion. Ordinary dialogue and unverified episodes are not silently promoted into this ledger.\n
+ 
+## Durable verified episodic memory\n 
+`NativeCognitiveSystem.with_postgres_memory` now constructs `PostgresEpisodicMemoryStore` from `episodic_connection_factory` (or the main PostgreSQL connection factory). Apply migration `0037_verified_episodic_memory.sql` before startup. Verified episodes are appended under the authenticated tenant and exact model context, then restored at startup and before unified retrieval/consolidation. The table is forced through tenant RLS and immutable after insertion. Ordinary dialogue and unverified episodes are not silently promoted into this ledger.\n
