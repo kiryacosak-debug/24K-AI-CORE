@@ -71,3 +71,10 @@ At the start of every work session:
 - `GET /health` continues to report gateway liveness, and now independently reports `readiness.ready` plus a precise `readiness.missing_components` list using the existing checkpoint, persistent-store, tool-executor, reference-conditioner and worker signals.
 - This prevents control-plane-only operation from being mistaken for a fully executable native deployment. Readiness is descriptive; no runtime validation was performed.
 - Commit: `24f6c74f0b05cccd1ce9861724d8e81748e2687f`. No tests, CI, or deployment run.
+
+
+## Latest integration — client-ready job lifecycle response (2026-12-19)
+- Public job responses now include a normalized lifecycle object: waiting/processing/completed/failed/cancelled, terminal flag, and progress value.
+- No fabricated percentages: queued/running/failed/cancelled report progress as null; succeeded reports 100%. This is honest until worker-level measured progress events are implemented.
+- Added self/events/cancel links only for implemented routes. Result retrieval remains unimplemented and is not advertised.
+- Commits: `8cfaaa9b4621a21bcc2b0af08468e8b97cbff63b`, `5da3666e3eacabf850fa4d4803d8b177640d780e`. No tests, CI or deployment run.
