@@ -421,6 +421,15 @@ class CognitiveMemory:
     def remember(self, record: MemoryRecord, *, context: object | None = None) -> None:
         self.provenance.add(record, context=context)
 
+    def remember_many(self, records: tuple[MemoryRecord, ...], *, context: object) -> None:
+        """Persist a source document's chunks atomically through the configured store."""
+        if not isinstance(records, tuple) or not records:
+            raise ValueError("records must be a non-empty tuple")
+        extend = getattr(self.provenance, "extend", None)
+        if not callable(extend):
+            raise RuntimeError("configured provenance store does not support atomic batch writes")
+        extend(records, context=context)
+
     def retrieve(self, query: str, *, tenant_id: str, limit: int = 5,
                  memory_types: tuple[str, ...] | None = None,
                  context: object | None = None) -> tuple[RetrievalHit, ...]:
