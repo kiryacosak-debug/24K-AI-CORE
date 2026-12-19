@@ -1,4 +1,7 @@
-## Latest unified PostgreSQL cognitive-store defaults (2026-12-19)\n- `NativeCognitiveSystem.with_postgres_memory` now uses its required PostgreSQL connection factory for forecast calibration, feedback, semantic memory, conversation, experience consolidation, provenance and verified episodes by default. Separate SQLite paths explicitly opt into the local-development fallback rather than silently selecting it. Associative neural memory already uses the same PostgreSQL factory. The deployment provider can therefore configure the complete cognitive persistence layer with one migrated connection factory. No tests, CI, or deployment run.\n\n## Latest PostgreSQL migration manifest (2026-12-19)
+## Latest unified PostgreSQL cognitive-store defaults (2026-12-19)
+- `NativeCognitiveSystem.with_postgres_memory` now uses its required PostgreSQL connection factory for forecast calibration, feedback, semantic memory, conversation, experience consolidation, provenance and verified episodes by default. Separate SQLite paths explicitly opt into the local-development fallback rather than silently selecting it. Associative neural memory already uses the same PostgreSQL factory. The deployment provider can therefore configure the complete cognitive persistence layer with one migrated connection factory. No tests, CI, or deployment run.
+
+## Latest PostgreSQL migration manifest (2026-12-19)
 - Added `migrations/postgres/README.md` documenting strict numeric migration order, optional module prerequisites through 0039, pgvector requirement and separation of schema/runtime roles. Deployment docs now point to the manifest. No tests, CI, or deployment run.
 
 ## Latest degraded-readiness UI correction (2026-12-19)
