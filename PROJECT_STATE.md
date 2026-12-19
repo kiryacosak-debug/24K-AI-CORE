@@ -1,4 +1,4 @@
-## Latest learning-run history API (2026-12-19)
+## Latest typed identity-store deployment wiring (2026-12-19)\n- `CoreDeploymentDependencies` now accepts an identity PostgreSQL connection factory as a typed field and merges it into the gateway composition options, which construct the tenant-scoped PostgreSQL identity reference bank and canonical profile registry. The existing gateway still requires configured private assets and verified face/pose extractors before enabling the full identity generation path. No tests, CI, or deployment run.\n\n## Latest learning-run history API (2026-12-19)
 - Added bounded PostgreSQL run-history listing for the exact authenticated tenant/model context and exposed `GET /v1/cognition/learning/runs` alongside the existing trigger and per-run status endpoints. History returns sanitized bounded summaries, lease ownership and timestamps without exception payloads. No tests, CI, or deployment run.
 
 ## Latest authenticated learning-cycle operations API (2026-12-19)
