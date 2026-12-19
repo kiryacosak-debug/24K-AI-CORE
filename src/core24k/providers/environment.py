@@ -11,6 +11,7 @@ import importlib
 import json
 import os
 import re
+import time
 from typing import Any, Mapping
 
 from core24k.auth.session import VerifiedIdentity
@@ -157,6 +158,46 @@ def _load_tenant_cognitive_builder(specification: str):
     if not callable(builder):
         raise TypeError("configured tenant cognitive builder is not callable")
     return builder
+
+
+def _load_native_worker_context(specification: str):
+    module_name, separator, attribute = specification.partition(":")
+    if not separator or not module_name.strip() or not attribute.strip():
+        raise ValueError("CORE_NATIVE_WORKER_CONTEXT_PROVIDER must use module:callable syntax")
+    module = importlib.import_module(module_name)
+    provider = getattr(module, attribute, None)
+    if not callable(provider):
+        raise TypeError("native worker context provider is not callable")
+    from core24k.auth.session import PrincipalContext
+    context = provider()
+    if not isinstance(context, PrincipalContext):
+        raise TypeError("native worker context provider must return PrincipalContext")
+    return context
+
+
+def _load_native_reference_conditioner(
+    specification: str,
+    *,
+    model_bundle: Any,
+    worker_context: Any,
+    assets: Any,
+    identity_feature_extractor: Any,
+    pose_feature_extractor: Any,
+):
+    module_name, separator, attribute = specification.partition(":")
+    if not separator or not module_name.strip() or not attribute.strip():
+        raise ValueError("CORE_NATIVE_REFERENCE_CONDITIONER_PROVIDER must use module:callable syntax")
+    module = importlib.import_module(module_name)
+    factory = getattr(module, attribute, None)
+    if not callable(factory):
+        raise TypeError("native reference conditioner provider is not callable")
+    return factory(
+        model_bundle=model_bundle,
+        worker_context=worker_context,
+        assets=assets,
+        identity_feature_extractor=identity_feature_extractor,
+        pose_feature_extractor=pose_feature_extractor,
+    )
 
 
 def build_environment_dependencies(
@@ -410,9 +451,91 @@ def build_environment_dependencies(
         raise RuntimeError(
             "CORE_LEARNING_WORKER_ID requires CORE_TENANT_COGNITIVE_BUILDER"
         )
+    require_signed_checkpoints = _boolean(
+        env, "CORE_REQUIRE_SIGNED_CHECKPOINTS", False,
+    )
+    native_config_keys = (
+        "CORE_NATIVE_BUNDLE_CONFIG_JSON",
+        "CORE_NATIVE_IMAGE_CHECKPOINT", "CORE_NATIVE_IMAGE_MANIFEST",
+        "CORE_NATIVE_VIDEO_CHECKPOINT", "CORE_NATIVE_VIDEO_MANIFEST",
+        "CORE_NATIVE_AUTOENCODER_CHECKPOINT", "CORE_NATIVE_AUTOENCODER_MANIFEST",
+        "CORE_NATIVE_WORKER_CONTEXT_PROVIDER", "CORE_NATIVE_WORKER_ID",
+    )
+    native_requested = any(env.get(name, "").strip() for name in native_config_keys)
+    model_bundle = None
+    worker_context = None
+    worker_id = None
+    cognitive_system = None
+    reference_conditioner = None
+    if native_requested:
+        native_values = {name: _required(env, name) for name in native_config_keys}
+        if cognitive_system_factory is None:
+            raise RuntimeError(
+                "native worker checkpoints require CORE_TENANT_COGNITIVE_BUILDER"
+            )
+        try:
+            native_config = json.loads(native_values["CORE_NATIVE_BUNDLE_CONFIG_JSON"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError("CORE_NATIVE_BUNDLE_CONFIG_JSON must be valid JSON") from exc
+        if not isinstance(native_config, dict):
+            raise ValueError("CORE_NATIVE_BUNDLE_CONFIG_JSON must contain an object")
+        public_key = None
+        encoded_public_key = env.get("CORE_CHECKPOINT_MANIFEST_PUBLIC_KEY_B64", "").strip()
+        if encoded_public_key:
+            try:
+                public_key = base64.b64decode(encoded_public_key, validate=True)
+            except ValueError as exc:
+                raise ValueError("checkpoint manifest public key must be base64") from exc
+            if len(public_key) != 32:
+                raise ValueError("Ed25519 checkpoint public key must be exactly 32 bytes")
+        if require_signed_checkpoints and public_key is None:
+            raise ValueError("signed checkpoint enforcement requires CORE_CHECKPOINT_MANIFEST_PUBLIC_KEY_B64")
+        from core24k.jobs.native_bundle import load_native_model_bundle
+        model_bundle = load_native_model_bundle(
+            config=native_config,
+            image_checkpoint=native_values["CORE_NATIVE_IMAGE_CHECKPOINT"],
+            image_manifest=native_values["CORE_NATIVE_IMAGE_MANIFEST"],
+            video_checkpoint=native_values["CORE_NATIVE_VIDEO_CHECKPOINT"],
+            video_manifest=native_values["CORE_NATIVE_VIDEO_MANIFEST"],
+            autoencoder_checkpoint=native_values["CORE_NATIVE_AUTOENCODER_CHECKPOINT"],
+            autoencoder_manifest=native_values["CORE_NATIVE_AUTOENCODER_MANIFEST"],
+            device=env.get("CORE_NATIVE_DEVICE", "cpu"),
+            manifest_public_key=public_key,
+        )
+        worker_context = _load_native_worker_context(
+            native_values["CORE_NATIVE_WORKER_CONTEXT_PROVIDER"],
+        )
+        if (
+            worker_context.issuer != issuer
+            or worker_context.audience != audience
+            or worker_context.expires_at <= int(time.time())
+        ):
+            raise PermissionError("native worker context must be currently valid for the configured OIDC issuer/audience")
+        worker_id = native_values["CORE_NATIVE_WORKER_ID"]
+        cognitive_system = cognitive_system_factory(worker_context)
+        conditioner_spec = env.get("CORE_NATIVE_REFERENCE_CONDITIONER_PROVIDER", "").strip()
+        if conditioner_spec:
+            reference_conditioner = _load_native_reference_conditioner(
+                conditioner_spec,
+                model_bundle=model_bundle,
+                worker_context=worker_context,
+                assets=assets,
+                identity_feature_extractor=identity_feature_extractor,
+                pose_feature_extractor=pose_feature_extractor,
+            )
+    elif require_signed_checkpoints:
+        raise RuntimeError("CORE_REQUIRE_SIGNED_CHECKPOINTS cannot be enabled without a native model bundle")
+    elif env.get("CORE_NATIVE_REFERENCE_CONDITIONER_PROVIDER", "").strip():
+        raise RuntimeError("native reference conditioner requires a complete native model bundle")
     return CoreDeploymentDependencies(
         verifier=verifier, expected_issuer=issuer, expected_audience=audience,
+        cognitive_system=cognitive_system,
         cognitive_system_factory=cognitive_system_factory,
+        model_bundle=model_bundle,
+        worker_context=worker_context,
+        worker_id=worker_id,
+        reference_conditioner=reference_conditioner,
+        require_signed_checkpoint_manifests=require_signed_checkpoints,
         learning_run_store=learning_run_store,
         learning_worker_id=learning_worker_id,
         repository=repository, profiles=profiles, assets=assets,
