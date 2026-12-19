@@ -303,18 +303,31 @@ def create_app(
         )
     else:
         identity_asset_loader = None
-    identity_components = (
+    identity_storage_components = (
         identity_reference_bank, identity_profile_registry,
-        identity_feature_extractor, pose_feature_extractor,
     )
-    if any(item is not None for item in identity_components) and not all(
-        item is not None for item in identity_components
+    if any(item is not None for item in identity_storage_components) and not all(
+        item is not None for item in identity_storage_components
     ):
         raise ValueError(
-            "canonical generation wiring requires reference bank, profile registry, "
-            "identity extractor and pose extractor together"
+            "canonical identity persistence requires both reference bank and profile registry"
         )
-    if all(item is not None for item in identity_components):
+    identity_extractor_components = (
+        identity_feature_extractor, pose_feature_extractor,
+    )
+    if any(item is not None for item in identity_extractor_components) and not all(
+        item is not None for item in identity_extractor_components
+    ):
+        raise ValueError(
+            "canonical identity generation requires both face identity and pose extractors"
+        )
+    if all(item is not None for item in identity_extractor_components) and not all(
+        item is not None for item in identity_storage_components
+    ):
+        raise ValueError(
+            "canonical identity extractors require the persistent reference bank and profile registry"
+        )
+    if all(item is not None for item in identity_storage_components + identity_extractor_components):
         if identity_asset_loader is None:
             if assets is None:
                 raise ValueError("private asset storage is required for canonical identity conditioning")
