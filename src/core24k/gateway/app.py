@@ -993,6 +993,50 @@ def create_app(
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail="learning cycle could not be completed") from exc
 
+    @app.get("/v1/cognition/learning/status")
+    def get_cognitive_learning_status(
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Expose tenant-scoped candidate metrics and immutable promotion history."""
+        if cognitive_system is None:
+            raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
+        runtime = getattr(cognitive_system, "runtime", None)
+        model_id = getattr(cognitive_system, "model_id", None)
+        if runtime is None or not isinstance(model_id, str):
+            raise HTTPException(status_code=503, detail="cognitive model registry is unavailable")
+        try:
+            versions = runtime.versions(model_id)
+            activations = runtime.activation_history(model_id)
+            active_version = None
+            try:
+                active_version = runtime.resolve_active(model_id).record.version
+            except LookupError:
+                pass
+            return {
+                "model_id": model_id,
+                "active_version": active_version,
+                "versions": [{
+                    "version": item.version,
+                    "approved": item.approved,
+                    "architecture_id": item.architecture_id,
+                    "architecture_revision": item.architecture_revision,
+                    "created_at": item.created_at,
+                    "baseline_metrics": dict(item.baseline_metrics),
+                    "candidate_metrics": dict(item.candidate_metrics),
+                } for item in versions],
+                "promotion_history": [{
+                    "previous_version": item.previous_version,
+                    "active_version": item.active_version,
+                    "action": item.action,
+                    "reason": item.reason,
+                    "created_at": item.created_at,
+                } for item in activations],
+            }
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="learning status access denied") from exc
+        except (AttributeError, LookupError, RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail="cognitive learning status is unavailable") from exc
+
     @app.get("/v1/cognition/learning/runs")
     def list_cognitive_learning_cycles(
         limit: int = 50,
