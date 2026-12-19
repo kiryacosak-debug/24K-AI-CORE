@@ -10,7 +10,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add ASGI entrypoint and strict deployment-provider contract.
 - [x] Support checkpoint-free control-plane startup without pretending native inference is ready.
 - [x] Add a PostgreSQL tenant-RLS profile repository for persistent user character profiles; trusted system templates remain code-owned and immutable through CRUD.
-- [ ] Supply a concrete deployment provider with verified authentication, durable job/profile/private-asset stores and deployment configuration. Configure the profile adapter with migration 0038; no credentials or external paid provider may be fabricated.
+- [x] Add typed deployment-provider wiring for the PostgreSQL identity connection factory; the gateway constructs tenant-scoped reference/profile stores through its existing composition path.\n- [ ] Supply a concrete deployment provider with verified authentication, durable job/profile/private-asset stores and deployment configuration. Configure the profile adapter with migration 0038 and supply verified identity/pose extractors; no credentials or external paid provider may be fabricated.
 - [ ] Configure durable associative-memory, semantic, conversation, provenance, feedback and experience stores in the deployment provider.
 
 ### Generate / Edit / Video and media lifecycle
