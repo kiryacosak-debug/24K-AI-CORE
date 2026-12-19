@@ -1518,6 +1518,16 @@ def create_app(
                 cognitive_factory_snapshot.get("cognitive_checkpoint_loaded", False)
             )
         deployment_components = getattr(app.state, "deployment_components", {})
+
+        def cognitive_readiness(name: str, fallback: bool) -> bool:
+            if cognitive_system_factory is not None:
+                return bool(cognitive_factory_snapshot.get(name, False))
+            return bool(fallback)
+
+        cycle = getattr(cognitive_health_system, "cycle", None)
+        memory = getattr(cycle, "memory", None)
+        feedback_store = getattr(cognitive_health_system, "feedback_store", None)
+        tool_executor = getattr(cognitive_health_system, "tool_executor", None)
         readiness = {
             "cognitive_runtime_factory_configured": (
                 cognitive_health_system is not None or cognitive_system_factory is not None
@@ -1538,79 +1548,71 @@ def create_app(
             "outbox_database_configured": bool(deployment_components.get("outbox_database_configured", False)),
             "remote_worker_scheduler_configured": bool(getattr(app.state, "remote_worker_enabled", False)),
             "cognitive_checkpoint_loaded": cognitive_checkpoint_ready,
-            "conversation_memory_persistent": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("conversation_memory_persistent", False))
-                : getattr(cognitive_health_system), "conversation_store", None) is not None,
-            "associative_memory_persistent": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("associative_memory_persistent", False))
-                : getattr(getattr(cognitive_health_system), "cycle", None), "associative_memory", None) is not None,
-            "semantic_memory_persistent": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("semantic_memory_persistent", False))
-                : getattr(cognitive_health_system), "semantic_store", None) is not None,
-            "dense_memory_retrieval_configured": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("dense_memory_retrieval_configured", False))
-                : (
-                getattr(getattr(getattr(cognitive_health_system), "cycle", None), "memory", None),
-                        "dense_retriever", None) is not None
+            "conversation_memory_persistent": cognitive_readiness(
+                "conversation_memory_persistent",
+                getattr(cognitive_health_system, "conversation_store", None) is not None,
             ),
-            "memory_reranker_configured": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("memory_reranker_configured", False))
-                : (
-                getattr(getattr(getattr(cognitive_health_system), "cycle", None), "memory", None),
-                        "reranker", None) is not None
+            "associative_memory_persistent": cognitive_readiness(
+                "associative_memory_persistent",
+                getattr(cycle, "associative_memory", None) is not None,
             ),
-            "verified_episodic_memory_persistent": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("verified_episodic_memory_persistent", False))
-                : (
-                getattr(getattr(getattr(cognitive_health_system), "cycle", None), "memory", None),
-                        "episodic_store", None) is not None
+            "semantic_memory_persistent": cognitive_readiness(
+                "semantic_memory_persistent",
+                getattr(cognitive_health_system, "semantic_store", None) is not None,
             ),
-            "learning_run_store_configured": (
-                getattr(app.state, "cognitive_learning_run_store", None) is not None
+            "dense_memory_retrieval_configured": cognitive_readiness(
+                "dense_memory_retrieval_configured",
+                getattr(memory, "dense_retriever", None) is not None,
             ),
+            "memory_reranker_configured": cognitive_readiness(
+                "memory_reranker_configured",
+                getattr(memory, "reranker", None) is not None,
+            ),
+            "verified_episodic_memory_persistent": cognitive_readiness(
+                "verified_episodic_memory_persistent",
+                getattr(memory, "episodic_store", None) is not None,
+            ),
+            "learning_run_store_configured": getattr(app.state, "cognitive_learning_run_store", None) is not None,
             "learning_worker_id_configured": (
                 isinstance(getattr(app.state, "cognitive_learning_worker_id", None), str)
                 and bool(getattr(app.state, "cognitive_learning_worker_id", "").strip())
             ),
-            "provenance_source_store_persistent": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("provenance_source_store_persistent", False))
-                : getattr(cognitive_health_system), "provenance_store", None) is not None,
-            "feedback_store_configured": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("feedback_store_configured", False))
-                : getattr(cognitive_health_system), "feedback_store", None) is not None,
-            "observation_reconciliation_configured": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("observation_reconciliation_configured", False))
-                : all(
-                callable(getattr(getattr(cognitive_health_system), "feedback_store", None), name, None))
-                for name in ("claim_observations", "complete_observation", "retry_observation")
+            "provenance_source_store_persistent": cognitive_readiness(
+                "provenance_source_store_persistent",
+                getattr(cognitive_health_system, "provenance_store", None) is not None,
             ),
-            "forecast_calibration_configured": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("forecast_calibration_configured", False))
-                : (
-                getattr(getattr(getattr(cognitive_health_system), "cycle", None), "forecast_calibrator", None),
-                        "apply_verified_observation", None) is not None
+            "feedback_store_configured": cognitive_readiness(
+                "feedback_store_configured", feedback_store is not None,
             ),
-            "learning_cycle_trigger_configured": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("learning_cycle_trigger_configured", False))
-                : callable(
-                getattr(cognitive_health_system), "run_learning_cycle", None)
+            "observation_reconciliation_configured": cognitive_readiness(
+                "observation_reconciliation_configured",
+                all(callable(getattr(feedback_store, name, None))
+                    for name in ("claim_observations", "complete_observation", "retry_observation")),
             ),
-            "controlled_learning_available": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("controlled_learning_available", False))
-                : callable(
-                getattr(getattr(cognitive_health_system), "cycle", None), "learn_from_corpus", None)
+            "forecast_calibration_configured": cognitive_readiness(
+                "forecast_calibration_configured",
+                callable(getattr(getattr(cycle, "forecast_calibrator", None),
+                                 "apply_verified_observation", None)),
             ),
-            "experience_store_configured": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("experience_store_configured", False))
-                : getattr(cognitive_health_system), "experience_store", None) is not None,
-            "safe_tool_executor_configured": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("safe_tool_executor_configured", False))
-                : getattr(cognitive_health_system), "tool_executor", None) is not None,
-            "safe_tool_audit_configured": (cognitive_system_factory is not None
-                ? bool(cognitive_factory_snapshot.get("safe_tool_audit_configured", False))
-                : getattr(
-                getattr(cognitive_health_system), "tool_executor", None), "audit_sink", None
-            ) is not None,
+            "learning_cycle_trigger_configured": cognitive_readiness(
+                "learning_cycle_trigger_configured",
+                callable(getattr(cognitive_health_system, "run_learning_cycle", None)),
+            ),
+            "controlled_learning_available": cognitive_readiness(
+                "controlled_learning_available",
+                callable(getattr(cycle, "learn_from_corpus", None)),
+            ),
+            "experience_store_configured": cognitive_readiness(
+                "experience_store_configured",
+                getattr(cognitive_health_system, "experience_store", None) is not None,
+            ),
+            "safe_tool_executor_configured": cognitive_readiness(
+                "safe_tool_executor_configured", tool_executor is not None,
+            ),
+            "safe_tool_audit_configured": cognitive_readiness(
+                "safe_tool_audit_configured",
+                getattr(tool_executor, "audit_sink", None) is not None,
+            ),
             "native_model_bundle_loaded": bundle is not None,
             "image_checkpoint_loaded": bool(bundle is not None and getattr(bundle, "image", None) is not None),
             "video_checkpoint_loaded": bool(bundle is not None and getattr(bundle, "video", None) is not None),
