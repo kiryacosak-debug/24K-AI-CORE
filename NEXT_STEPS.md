@@ -65,7 +65,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 ### Learning, calibration and controlled promotion
 - [x] Keep candidate training isolated from active serving and require explicit promotion gates.
 - [x] Connect verified outcomes, feedback records, forecast calibration and experience consolidation modules in the cognitive system.
-- [ ] Reconcile feedback, consolidation, calibration, experiment registration, evaluation and gated model promotion into one durable scheduled/triggered lifecycle.
+- [x] Add one explicit cognitive learning-cycle entry point that reconciles leased verified observations, persists scoped experience consolidation, and optionally trains/evaluates/stages a candidate only with explicit corpus, train-split IDs and version; activation is opt-in.
+- [ ] Connect this entry point to a durable deployment scheduler/trigger with idempotent run IDs, lease ownership and operational run history; expose candidate/evaluation/promotion status.
 - [ ] Ensure every training example has dataset rights/provenance and independent validation evidence.
 - [ ] Expose learning status, candidate state, evaluation results and promotion history in operational reporting.
 
