@@ -139,3 +139,10 @@
 - Job cards also show the latest lifecycle activity from the existing events endpoint. The UI continues to show progress as unreported until a worker supplies measured progress; it does not fabricate percentages.
 - Commit: `142a06cf2be04947af6da0b9da7ba40ecb0c7bea`.
 - No tests, CI or deployment run.
+
+
+## 2026-12-19 — Queue UI repair and incremental activity updates
+- Fixed a runtime reference error in `src/core24k/gateway/ui.html` job rendering: the renderer appended an undeclared `meta` element, which could stop the queue from rendering. It now creates the metadata node before appending it.
+- Connected active queued/running job cards to the existing cursor-based `/events` endpoint, polling only new events every four seconds and clearing old pollers when the job list is re-rendered.
+- Commits: `ef30e66d92a37a4c99e3b39f95e5a5eb59f294e6`, `1900b41b86319ca8f82573bd22e110a88bb3aa17`.
+- No tests, CI or deployment run.
