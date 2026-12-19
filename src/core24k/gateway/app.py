@@ -1272,6 +1272,10 @@ def create_app(
             "cognitive_checkpoint_loaded": cognitive_checkpoint_ready,
             "conversation_memory_persistent": getattr(cognitive_system, "conversation_store", None) is not None,
             "semantic_memory_persistent": getattr(cognitive_system, "semantic_store", None) is not None,
+            "dense_memory_retrieval_configured": (
+                getattr(getattr(getattr(cognitive_system, "cycle", None), "memory", None),
+                        "dense_retriever", None) is not None
+            ),
             "provenance_source_store_persistent": getattr(cognitive_system, "provenance_store", None) is not None,
             "feedback_store_configured": getattr(cognitive_system, "feedback_store", None) is not None,
             "experience_store_configured": getattr(cognitive_system, "experience_store", None) is not None,
@@ -1295,6 +1299,7 @@ def create_app(
             "readiness": readiness,
             "capabilities": {
                 "cognition": cognitive_system is not None,
+                "dense_memory_retrieval": readiness["dense_memory_retrieval_configured"],
                 "native_speech_synthesis": speech_synthesis_service is not None,
                 "native_image_generation": native_worker is not None or (image_model_registry is not None and image_runtime_manager is not None),
                 "native_video_generation": native_worker is not None or (video_model_registry is not None and video_runtime_manager is not None),
