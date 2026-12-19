@@ -336,3 +336,4 @@
 \n## 2026-12-19 — Typed identity-store deployment wiring
 - Added `identity_connection_factory` to the deployment dependency contract and pass it through the unified gateway composition so PostgreSQL identity reference/profile adapters can be constructed centrally.
 - Face/pose extractors, private assets and identity model readiness remain deployment-owned. No tests, CI, or deployment run.
+\n## 2026-12-19 — Learning operations UI\n- Added a compact panel to the existing CORE cognitive console for idempotent learning-cycle triggers, run-ID renewal and recent run history.\n- The UI triggers reconciliation/consolidation only; no model training or activation control was added. No tests, CI, or deployment run.\n
