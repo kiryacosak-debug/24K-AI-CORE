@@ -783,6 +783,9 @@ class NativeCognitiveSystem:
     ) -> Any:
         """Expose memory-grounded outcome prediction under tenant authorization."""
         self._authorize(context)
+        self.cycle.memory.restore_verified_episodes(
+            context=context, context_ref=self._semantic_context_ref(context),
+        )
         return self.cycle.memory.predict_episode_outcome(
             context_ref=self._semantic_context_ref(context),
             subject=subject,
