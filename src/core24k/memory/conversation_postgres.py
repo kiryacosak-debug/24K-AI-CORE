@@ -104,9 +104,9 @@ class PostgresConversationStore:
 
     def list_conversations(self, *, context: PrincipalContext, limit: int = 30) -> tuple[dict[str, Any], ...]:
         """List bounded conversation summaries for the authenticated tenant."""
-        tenant = context.tenant.tenant_id
         if not isinstance(context, PrincipalContext):
             raise TypeError("authenticated PrincipalContext is required")
+        tenant = context.tenant.tenant_id
         require_same_tenant(tenant, context)
         if type(limit) is not int or limit < 1 or limit > 100:
             raise ValueError("limit must be between 1 and 100")
