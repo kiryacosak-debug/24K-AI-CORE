@@ -71,6 +71,7 @@ class BubblewrapToolExecutionBoundary:
         for system_path in (Path("/lib"), Path("/lib64")):
             if system_path.exists() and not system_path.is_symlink():
                 command.extend(["--ro-bind", str(system_path), str(system_path)])
+        command.extend(["--dir", "/opt"])
         runtime_roots = sorted(
             {Path(sys.prefix), Path(sys.base_prefix)},
             key=lambda item: len(item.parts),
@@ -81,7 +82,6 @@ class BubblewrapToolExecutionBoundary:
                     if str(parent) not in {"/", "/usr", "/opt"}:
                         command.extend(["--dir", str(parent)])
                 command.extend(["--ro-bind", str(runtime_root), str(runtime_root)])
-        command.extend(["--dir", "/opt"])
         command.extend(["--ro-bind", str(self._source_root), "/opt/24k-core-src"])
         command.extend(["--proc", "/proc", "--dev", "/dev"])
         command.extend(["--dir", "/etc"])
