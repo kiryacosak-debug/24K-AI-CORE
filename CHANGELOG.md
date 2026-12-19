@@ -1,3 +1,7 @@
+## 2026-12-19 — Explicit isolated-tool resource budgets
+- Each registered tool now declares bounded timeout, CPU seconds and memory MiB plus explicit network/filesystem permissions (both denied by default). The isolated execution boundary receives these values and the result-size cap; it remains responsible for enforcing them in a real sandbox.
+- Commits: 134c67bf9de46895edc729c69965bef72df190d2, fb45071a8e7e362f356ddf035ce6082dc10a1c95, df9940d455e4b131b484ecafec089390f0216c3a, c8e6f7df36123d9d50a223177c1839cf5fee92bf. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Liveness/readiness separation for worker failures
 - `/health` no longer aborts with HTTP 503 before returning diagnostics when a configured worker or resource-outbox thread is down. It now reports liveness separately, returns a degraded status and includes exact worker/outbox readiness states; the UI displays the outbox worker as its own readiness item.
 - This keeps the control plane observable during worker failure without claiming the worker is healthy. Commits: c2e6b87c8496f3d8539722269063a2e3fc620a61, c74d42e697aa942c60e92153d4daebb52e145bfd. No tests, CI, or deployment run.
