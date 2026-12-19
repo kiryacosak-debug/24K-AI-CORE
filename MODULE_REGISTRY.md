@@ -65,3 +65,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 | Runtime readiness console | `gateway/ui.html`, `gateway/app.py` | Existing `/health` readiness fields are now displayed individually in the CORE UI, including missing dependency names and deployment/outbox state | Configure missing deployment-owned dependencies and validate live readiness after user approval; UI status is not runtime validation |
 
+
+| Semantic retrieval prompt boundary | `memory/cognitive.py`, `cognition/system.py` | Evidence-supported semantic context is serialized as JSON data and explicitly framed as untrusted reference content; query tokenization is aligned with unified retrieval | Add trained dense retrieval/reranking and adversarial retrieval evaluation; framing is defense-in-depth, not a complete prompt-injection guarantee |
+
