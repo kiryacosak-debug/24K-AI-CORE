@@ -1,3 +1,9 @@
+## Latest cognitive provider helper integration (2026-12-19)
+- Added `build_environment_learning_run_store`, which preflights migration 0036 and returns the tenant-scoped PostgreSQL learning-run ledger plus a stable configured worker ID.
+- Added `build_environment_dense_retriever`, which requires pgvector/migration 0039 and rejects an encoder unless its reported ID, SHA-256 fingerprint and dimension exactly match deployment settings.
+- Added `build_environment_tool_executor`, which preflights migration 0034 and composes the durable audit store with the Bubblewrap boundary. These are integration factories only: no trained encoder/reranker, cognitive model, tenant-compatible cognitive runtime, tool registry, scope provider or approval verifier is fabricated.
+- No tests, CI, or deployment run.
+
 ## Latest isolated safe-tool process runner (2026-12-19)
 - Added `BubblewrapToolExecutionBoundary` and a restricted child entrypoint. Risky server-registered module-level handlers run in Linux user/PID/UTS/IPC namespaces, with network and writable workspace denied by default, cleared environment, read-only runtime/source mounts, dropped capabilities, CPU/address-space/FD/process limits, bounded JSON result and parent-enforced timeout. Bound methods, closures and client-selected code are rejected.
 - Added `build_bubblewrap_postgres_tool_executor` to compose the boundary with the existing durable tenant-scoped PostgreSQL audit ledger. Production host provisioning, migration 0034, tool registry/scope/approval provider injection and adversarial escape/resource-exhaustion review remain open. No tests, CI, or deployment run.
