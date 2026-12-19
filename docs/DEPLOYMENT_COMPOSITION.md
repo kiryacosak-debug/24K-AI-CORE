@@ -203,3 +203,7 @@ When `learning_run_store` is configured, also supply a stable `learning_worker_i
 ## Dense memory indexing
 
 Apply migration `0039_dense_memory_vectors.sql` on a PostgreSQL deployment with the pgvector extension available. Construct `PostgresDenseMemoryRetriever(connection_factory, encoder, dimension=..., encoder_id=..., encoder_fingerprint=...)` and pass it as `dense_retriever` to `NativeCognitiveSystem` / `with_postgres_memory`. When the same adapter is configured, rights-attested source chunks are indexed automatically after their provenance records persist. The encoder must be a deployment-supplied trained/validated model whose fingerprint remains stable for that model version.
+
+## PostgreSQL migration sequence
+
+Use `migrations/postgres/README.md` as the migration manifest. Apply migrations in numeric order and only enable adapters after their required schema objects and RLS policies are present. Migration `0039_dense_memory_vectors.sql` additionally requires pgvector; the application does not run migrations automatically.
