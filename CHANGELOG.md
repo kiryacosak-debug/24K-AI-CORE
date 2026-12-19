@@ -182,3 +182,9 @@
 - Both `GET /v1/jobs` and `GET /v1/jobs/{job_id}` now expose the measured percentage in `lifecycle.progress`; successful jobs remain 100%, and queued jobs without an active attempt remain unknown.
 - Commit: `4b363cd4dcb4e573899884936ae7f36d216a40c8`.
 - No tests, CI or deployment run.
+
+## 2026-12-19 — crash recovery and resource redispatch
+- SQLite and PostgreSQL now reset stale resource-outbox dispatch state when a worker lease expires and the generation job is requeued.
+- Retryable worker failures now reset the same outbox row to pending at the job's retry availability time.
+- Recovery clears stale outbox lease/error metadata and revives dead dispatch rows only for jobs that remain eligible for retry.
+- No tests, CI, or deployment run.
