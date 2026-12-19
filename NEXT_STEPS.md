@@ -1,129 +1,88 @@
-# 24K AI CORE — Next Construction Steps
+# 24K AI CORE — Master Construction Checklist
 
-Work top-to-bottom. Do not reopen completed items unless source inspection shows a regression.
+This file is the single active checklist. Completed work is checked once; obsolete repeated follow-ups are consolidated here. Work top-to-bottom. Do not reopen completed items unless source inspection finds a regression.
 
-## First progress bar — complete software application
-1. **Supply concrete deployment provider:** the ASGI entrypoint now supports checkpoint-free control-plane mode and verified native mode. Remaining: provide deployment-owned verified auth, durable job repository, profiles and private storage. Native model bundle and worker context can be added later without blocking the control-plane app shell.
-2. **Queue contract guardrails implemented:** no-worker submissions are rejected, native worker requests must use its loaded bundle, and the UI no longer auto-selects an unrelated registry engine. Remaining: expose model readiness/checkpoint status in the UI and implement multi-bundle routing only when it exists.
-3. **Native visual conditioner and canonical identity path implemented:** verified-checkpoint adapter, tenant-bound profile/reference resolution, UI profile version propagation, and gateway validation are connected. Remaining: provide trained projection checkpoint and verified face/pose extractors through the deployment provider. Do not mark runtime-ready before these exist.
-4. **Cognitive request path source-wired:** gateway `/v1/cognition/turn` routes through `CognitiveOrchestrator.execute('cycle')` → `NativeCognitiveSystem.think()` → tenant-scoped unified memory + durable conversation → `NativeCognitiveAgent.generate()` → verified active checkpoint. Text generation now runs in eval/inference mode. Remaining: supply a real verified cognitive checkpoint and matching tokenizer/ontology via deployment provider, then reconcile/verify end-to-end after user approval.
-5. **Audio source path partially connected:** private rights-attested upload → bounded WAV normalization → native acoustic tokens → cognitive orchestration; optional CTC decode is inference-only and remains `not_trained` without an approved checkpoint. Remaining: connect durable audio experience/transcript persistence and verify the ASR/TTS runtime dependencies after user approval.
-6. **Close operational status:** expose capability/readiness states that distinguish configured, checkpoint-ready, worker-running, and trained. The UI must not imply a feature is ready when only a route exists.
+## A. Complete software application
 
-## Second progress bar — cognitive architecture integration
-7. Reconcile all cognitive modules into one lifecycle and persistence map.
-8. Partially completed: authenticated source ingestion/search, tenant-scoped PostgreSQL provenance, BM25 + reciprocal-rank fusion, and epistemic/source metadata are integrated. Remaining: dense embedding retrieval from the native encoder/associative memory, trained or validated reranker, injection-safe source chunking, and retrieval quality evaluation.
-9. Safe tool route and existing scope/approval gate are now connected. Remaining: add bounded isolated execution, timeout/resource limits, durable audit trail, and injection-resistant input/output handling before registering operational tools.
-10. Connect feedback, consolidation, calibration, experiment registration, evaluation, and gated model promotion into one durable learning loop.
+### Application shell and deployment
+- [x] Preserve the existing black/gold CORE UI and keep the repository separate from 24K AI STUDIO.
+- [x] Add unified application composition for authenticated gateway, jobs, profiles, private assets, cognition and native worker.
+- [x] Add ASGI entrypoint and strict deployment-provider contract.
+- [x] Support checkpoint-free control-plane startup without pretending native inference is ready.
+- [ ] Supply a concrete deployment provider with verified authentication, durable job/profile/private-asset stores and deployment configuration. No credentials or external paid provider may be fabricated.
+- [ ] Configure durable associative-memory, semantic, conversation, provenance, feedback and experience stores in the deployment provider.
 
-## Only after both bars
-- Dataset curation and license/provenance validation.
-- Training runs for language, vision/identity/pose, image, video, ASR/audio, and TTS as separate model tracks.
-- Checkpoint validation and inference integration.
-- User-approved tests, CI, deployment, and live acceptance.
+### Generate / Edit / Video and media lifecycle
+- [x] Connect Generate/Edit/Video job contracts to the native worker operation map.
+- [x] Enforce queue guardrails: reject unserviceable queues and unsupported native model IDs.
+- [x] Add lease-validated worker progress from actual sampler steps, with retry-attempt reset.
+- [x] Persist job lifecycle, progress events and resource outbox state in SQLite/PostgreSQL adapters.
+- [x] Recover expired/retryable jobs and atomically redispatch eligible resource-outbox work.
+- [x] Add authenticated private job-result retrieval with owner/profile/asset checks.
+- [x] Connect queue UI to job lifecycle, event polling, measured progress, private preview and download.
+- [x] Add adaptive queue refresh, cleanup of preview object URLs, and actionable sanitized error guidance.
+- [x] Preserve private gallery and audio/media surfaces in the existing UI.
+- [ ] Supply approved native image/video/VAE checkpoints, compatible inference dependencies and an actual worker runtime. Architecture and loaders are not trained models.
+- [ ] Supply trained identity/pose projection checkpoint and verified face/pose extractors through the deployment provider.
+- [ ] Complete live Generate/Edit/Video execution and result-flow acceptance after explicit user approval.
 
-Current next coding target: step 4, cognitive runtime reconciliation. Durable conversation persistence, checkpoint-free app startup, and truthful checkpoint/worker readiness are now wired. Next inspect the tokenizer/model/runtime contract and semantic retrieval path, then close any remaining mismatches without rebuilding existing cognitive modules.
+### Conversation, audio and operational status
+- [x] Wire authenticated cognition turn through orchestrator, thought cycle, tenant-scoped memory, durable conversation and native generation.
+- [x] Persist conversation history through configured PostgreSQL or SQLite fallback.
+- [x] Connect rights-attested audio upload/normalization to cognitive orchestration and optional associative-memory ingestion.
+- [x] Keep ASR explicitly checkpoint-gated and report untrained status honestly.
+- [x] Expose /health liveness separately from component readiness and list exact missing dependencies.
+- [x] Display deployment mode, outbox state and each cognitive/storage/tool/checkpoint/conditioner/worker readiness item in the UI.
+- [ ] Supply a verified cognitive checkpoint plus matching tokenizer/ontology and confirm the model-serving runtime.
+- [ ] Configure approved ASR/TTS checkpoints and speech services; keep them native and optional until trained.
+- [ ] Confirm full audio ingest, retrieval, transcription and speech-output paths after approval.
 
+## B. Cognitive architecture integration
 
-## Latest audio integration
-- [x] Link rights-attested private audio turns to existing associative-memory ingestion when configured; expose `persisted_in_associative_memory` or `not_configured` in the response.
-- [ ] Configure the durable associative-memory backend in the deployment provider and verify real persisted audio retrieval after user approval.
-- [ ] Continue ASR/TTS training and checkpoint integration as separate model tracks.
+### Memory, retrieval and reasoning
+- [x] Centralize user-facing cognitive tasks through the cognitive orchestrator.
+- [x] Connect tenant/model-scoped semantic, episodic, evidence, associative and durable conversation memory paths.
+- [x] Add rights-attested source ingestion and tenant-scoped durable provenance storage.
+- [x] Add lexical BM25-style ranking and reciprocal-rank fusion across memory channels with epistemic/source metadata.
+- [x] Frame evidence-supported semantic prompt context as JSON data with explicit untrusted-data handling; align query tokenization.
+- [ ] Add native dense retrieval from a trained/validated encoder and integrate associative-memory query retrieval deliberately.
+- [ ] Add a trained or independently validated reranker; do not simulate embeddings with lexical scores.
+- [ ] Add source-aware bounded chunking, retrieval quality evaluation and adversarial prompt-injection evaluation.
+- [ ] Reconcile tokenizer/checkpoint compatibility metadata and deployment runtime contract.
 
+### Safe tools
+- [x] Add authenticated tool-execution route backed by closed server-side allowlist, tenant scopes and one-use explicit approval.
+- [x] Bound raw/validated tool arguments (64 KiB default) and JSON-compatible handler results (256 KiB default).
+- [ ] Add deployment-owned isolated execution boundary with hard timeout and resource limits.
+- [ ] Persist append-only tenant-scoped tool audit records for authorization, approval, execution outcome and sanitized errors.
+- [ ] Add adversarial input/output handling before registering operational tools. No shell or arbitrary-code tool is allowed.
 
-## Latest application integration
-- [x] Add an explicit readiness contract to `/health`: `readiness.ready` and `readiness.missing_components`, separate from gateway liveness.
-- [ ] Use the readiness report to finish wiring the deployment provider's durable stores, trained checkpoint bundle, identity conditioner and worker process.
-- [ ] Validate full Generate/Edit/Video execution only after user approval; no tests, CI or deployment have been run.
+### Learning, calibration and controlled promotion
+- [x] Keep candidate training isolated from active serving and require explicit promotion gates.
+- [x] Connect verified outcomes, feedback records, forecast calibration and experience consolidation modules in the cognitive system.
+- [ ] Reconcile feedback, consolidation, calibration, experiment registration, evaluation and gated model promotion into one durable scheduled/triggered lifecycle.
+- [ ] Ensure every training example has dataset rights/provenance and independent validation evidence.
+- [ ] Expose learning status, candidate state, evaluation results and promotion history in operational reporting.
 
+## C. Native model training — only after the software application and cognitive wiring are closed
 
-## Latest job lifecycle contract
-- [x] Add normalized job lifecycle metadata and only advertise existing navigation endpoints.
-- [x] Keep in-flight progress unknown rather than inventing percentages.
-- [ ] Add measured worker progress events and authenticated private result retrieval.
-- [ ] Build/connect the application client to submit, monitor, cancel and display Generate/Edit/Video jobs.
+- [ ] Curate and validate licensed datasets for language, vision/identity/pose, image, video, audio/ASR and TTS.
+- [ ] Train and evaluate the native language/cognitive model and its matching tokenizer/ontology.
+- [ ] Train and evaluate vision, identity and pose encoders/conditioners.
+- [ ] Train and evaluate native image generation/editing model plus VAE.
+- [ ] Train and evaluate native video generation, temporal and motion-conditioning models.
+- [ ] Train and evaluate native audio perception/ASR and speech synthesis models.
+- [ ] Produce signed/hashed manifests and verify checkpoint architecture, tokenizer, provenance and quality gates.
+- [ ] Integrate only approved checkpoints into the native inference bundle; never silently fall back to paid or remote APIs.
 
+## D. Final acceptance — only with explicit user approval
 
-## Latest result-delivery integration
-- [x] Add authenticated private result retrieval for completed jobs, restricted to native image/video assets owned by the caller and matching the job profile.
-- [x] Expose result navigation only when the job has succeeded.
-- [ ] Connect client result preview/download for Generate/Edit/Video.
-- [ ] Verify worker output references and full end-to-end execution after user approval.
+- [ ] Run targeted unit/integration tests for repositories, recovery, cognitive memory, tool safety and media workers.
+- [ ] Run UI/browser acceptance for conversation, memory search, Generate, Edit, Video, audio, gallery, progress, cancellation and private result delivery.
+- [ ] Run multi-tenant isolation, authorization, privacy, rights/provenance and failure-recovery checks.
+- [ ] Run CI, resolve failures and record evidence.
+- [ ] Deploy and complete live acceptance only after the user approves.
 
+## Current construction focus
 
-## Latest UI integration
-- [x] Wire job cards to normalized lifecycle metadata and authenticated event history.
-- [x] Correct private result preview to use `/v1/jobs/{job_id}/result` instead of treating a URI as an asset ID.
-- [ ] Add measured worker progress and verify result playback in the browser after approval.
-- [ ] Continue closing Generate/Edit/Video execution and deployment wiring.
-
-
-## Latest UI construction
-- [x] Repair queue-card rendering so job metadata is created before append.
-- [x] Poll incremental lifecycle events for active jobs and clean up timers on queue refresh.
-- [ ] Add measured worker progress; current UI correctly shows unknown rather than fabricated percentages.
-- [ ] Complete UI interaction verification after user approval.
-
-
-## Latest frontend build
-- [x] Add private result download next to authenticated previews.
-- [x] Revoke generated object URLs on queue rerender.
-- [x] Adaptive queue refresh: 4s active / 20s idle; pause when page hidden.
-- [ ] Implement measured worker progress and connect it to job cards.
-- [ ] Complete end-to-end UI verification after user approval.
-
-
-## Latest UI maintenance
-- [x] Revoke gallery preview object URLs on reload.
-- [x] Add actionable guidance for known job error codes.
-- [ ] Persist measured worker progress through repository and expose it to UI.
-- [ ] Complete remaining Generate/Edit/Video workflow integration and verify after approval.
-
-
-## Latest worker integration
-- [x] Persist lease-validated progress events in SQLite and the in-memory repository.
-- [x] Report actual completed sampler steps from native image/edit/video inference.
-- [x] Display measured current-attempt progress in job cards; reset baseline on retries.
-- [ ] After approval, run targeted repository/worker/UI tests and resolve any integration failures.
-- [ ] Finish complete app-flow verification and training readiness review.
-
-
-## UI correctness follow-up
-- [x] Repair duplicated `async` declaration in private gallery loader.
-- [x] Reset displayed progress on new worker claim.
-- [ ] Run browser and end-to-end checks after approval.
-
-
-## Latest API integration
-- [x] Expose measured current-attempt progress in `GET /v1/jobs` and `GET /v1/jobs/{job_id}`.
-- [ ] Verify list/detail API and UI behavior after approval.
-- [ ] Continue closing remaining app orchestration and native runtime integration gaps.
-
-### Latest crash-recovery integration
-- [x] On expired worker lease, atomically restore eligible queued jobs and make their resource outbox intent dispatchable again in SQLite and PostgreSQL.
-- [x] On retryable worker failure, atomically reset the resource outbox row to pending with the retry availability time.
-- [x] Clear stale dispatch lease/error metadata and revive dead outbox records only when the generation job is actually being retried.
-- [ ] After user approval, exercise process interruption, lease expiry, retry, and duplicate-dispatch idempotency against both repositories and the resource scheduler.
-- [ ] Continue connecting conversation/memory orchestration to the primary UI and closing native Generate/Edit/Video execution.
-
-## Latest readiness console
-- [x] Display the `/health` deployment mode, outbox state, and each reported native/cognitive/persistence/tool dependency in the existing UI.
-- [x] Show exact missing component names without implying trained/live inference readiness.
-- [ ] Configure the deployment provider's actual durable stores, auth, model checkpoints, identity conditioner and worker.
-- [ ] Validate the full application only after user approval.
-
-
-### Cognitive retrieval hardening
-- [x] Frame evidence-supported semantic prompt context as JSON data with explicit untrusted-data handling.
-- [x] Align semantic context query tokenization with unified retrieval to avoid punctuation-sensitive misses.
-- [ ] Add native dense retrieval and a validated reranker; do not simulate embeddings with lexical scores.
-- [ ] Add adversarial retrieval/prompt-injection evaluation and source-aware bounded chunking.
-- [ ] Reconcile tokenizer/checkpoint compatibility metadata and deployment runtime before declaring the cognitive path complete.
-
-
-### Safe tool execution
-- [x] Bound raw and validated tool arguments (64 KiB default) and JSON-compatible handler results (256 KiB default).
-- [ ] Add a deployment-owned isolated execution boundary with hard timeout and resource limits.
-- [ ] Persist an append-only tenant-scoped tool audit trail with invocation, authorization, approval, outcome and error metadata.
-- [ ] Add injection-resistant tool input/output handling before registering operational tools.
-
+Continue with the remaining source-level integrations in sections A and B. Do not start training or deployment work while the software wiring remains incomplete. No tests, CI, merge or deployment have been run without explicit approval.
