@@ -1488,7 +1488,7 @@ def create_app(
         outbox_configured = resource_outbox_worker is not None
         outbox_alive = outbox_thread is not None and outbox_thread.is_alive()
         bundle = getattr(app.state, "native_model_bundle", None)
-        cognitive_health_system = cognitive_health_system
+        cognitive_health_system = cognitive_system
         cognitive_factory_snapshot: dict[str, object] = {}
         if cognitive_system_factory is not None:
             peek = getattr(cognitive_system_factory, "peek", None)
