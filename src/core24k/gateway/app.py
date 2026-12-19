@@ -1274,6 +1274,17 @@ def create_app(
                 getattr(getattr(getattr(cognitive_system, "cycle", None), "memory", None),
                         "dense_retriever", None) is not None
             ),
+            "memory_reranker_configured": (
+                getattr(getattr(getattr(cognitive_system, "cycle", None), "memory", None),
+                        "reranker", None) is not None
+            ),
+            "verified_episodic_memory_persistent": (
+                getattr(getattr(getattr(cognitive_system, "cycle", None), "memory", None),
+                        "episodic_store", None) is not None
+            ),
+            "learning_run_store_configured": (
+                getattr(app.state, "cognitive_learning_run_store", None) is not None
+            ),
             "provenance_source_store_persistent": getattr(cognitive_system, "provenance_store", None) is not None,
             "feedback_store_configured": getattr(cognitive_system, "feedback_store", None) is not None,
             "observation_reconciliation_configured": all(
