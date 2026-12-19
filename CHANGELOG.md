@@ -359,3 +359,7 @@
 
 ## 2026-12-19 — Degraded readiness diagnostics
 - The UI now keeps rendering component readiness on degraded-but-live health responses and preserves the degraded gateway indicator instead of hiding diagnostics. No tests, CI, or deployment run.
+
+## 2026-12-19 — PostgreSQL migration manifest
+- Added the ordered migration manifest through 0039, including module prerequisites, pgvector requirements and deployment role guidance.
+- No tests, CI, or deployment run.
