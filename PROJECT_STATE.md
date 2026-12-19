@@ -1,3 +1,7 @@
+## Checklist reconciliation (2026-12-19)
+- NEXT_STEPS is now one consolidated master checklist. Completed queue/progress/result/recovery/readiness items are no longer repeated as open work; deployment dependencies, trained checkpoints, dense retrieval, safe-tool isolation/audit, and durable learning-loop integration remain open.
+- This is documentation reconciliation only; no tests, CI, or deployment run.
+
 ## Latest readiness refresh (2026-12-19)
 - The readiness panel now refreshes `/health` on the existing adaptive queue loop (4 seconds while jobs are active, 20 seconds while idle), keeping worker and dependency state current without a page reload.
 - Commit: `4a9b8b97bd2df04747232b16221aeeb64f977a4c`. No tests, CI, or deployment run.
