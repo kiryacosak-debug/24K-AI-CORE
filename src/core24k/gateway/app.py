@@ -1283,6 +1283,20 @@ def create_app(
             ),
             "provenance_source_store_persistent": getattr(cognitive_system, "provenance_store", None) is not None,
             "feedback_store_configured": getattr(cognitive_system, "feedback_store", None) is not None,
+            "observation_reconciliation_configured": all(
+                callable(getattr(getattr(cognitive_system, "feedback_store", None), name, None))
+                for name in ("claim_observations", "complete_observation", "retry_observation")
+            ),
+            "forecast_calibration_configured": (
+                getattr(getattr(getattr(cognitive_system, "cycle", None), "forecast_calibrator", None),
+                        "apply_verified_observation", None) is not None
+            ),
+            "learning_cycle_trigger_configured": callable(
+                getattr(cognitive_system, "run_learning_cycle", None)
+            ),
+            "controlled_learning_available": callable(
+                getattr(getattr(cognitive_system, "cycle", None), "learn_from_corpus", None)
+            ),
             "experience_store_configured": getattr(cognitive_system, "experience_store", None) is not None,
             "safe_tool_executor_configured": getattr(cognitive_system, "tool_executor", None) is not None,
             "safe_tool_audit_configured": getattr(
