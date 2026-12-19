@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 from typing import Any, Callable, ContextManager
+from uuid import uuid4
 
 from core24k.auth.session import PrincipalContext
 
@@ -11,6 +12,54 @@ from core24k.auth.session import PrincipalContext
 class PostgresToolScopeProvider:
     def __init__(self, connection_factory: Callable[[], ContextManager[Any]]) -> None:
         self._connection_factory = connection_factory
+
+    def grant_scope(
+        self, *, context: PrincipalContext, subject: str,
+        scope: str, expires_at: Any | None = None,
+    ) -> str:
+        if not isinstance(context, PrincipalContext) or not context.principal.is_admin:
+            raise PermissionError("administrator identity is required to grant tool scopes")
+        if (
+            not isinstance(subject, str) or not subject.strip() or len(subject) > 256
+            or not isinstance(scope, str) or not scope.strip() or len(scope) > 128
+        ):
+            raise ValueError("tool scope subject and name must be bounded")
+        grant_id = str(uuid4())
+        with self._connection_factory() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT set_config('app.tenant_id', %s, true)",
+                    (context.tenant.tenant_id,),
+                )
+                cursor.execute(
+                    """INSERT INTO core_tool_scope_grants
+                       (grant_id, tenant_id, subject, scope, granted_by, expires_at)
+                       VALUES (%s, %s, %s, %s, %s, %s)""",
+                    (
+                        grant_id, context.tenant.tenant_id, subject.strip(),
+                        scope.strip(), context.principal.user_id, expires_at,
+                    ),
+                )
+        return grant_id
+
+    def revoke_scope(self, *, context: PrincipalContext, grant_id: str) -> bool:
+        if not isinstance(context, PrincipalContext) or not context.principal.is_admin:
+            raise PermissionError("administrator identity is required to revoke tool scopes")
+        if not isinstance(grant_id, str) or not grant_id.strip() or len(grant_id) > 64:
+            raise ValueError("grant_id must be bounded")
+        with self._connection_factory() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT set_config('app.tenant_id', %s, true)",
+                    (context.tenant.tenant_id,),
+                )
+                cursor.execute(
+                    """UPDATE core_tool_scope_grants SET revoked_at=now()
+                       WHERE grant_id=%s AND tenant_id=%s AND revoked_at IS NULL
+                       RETURNING grant_id""",
+                    (grant_id, context.tenant.tenant_id),
+                )
+                return cursor.fetchone() is not None
 
     def scopes_for(self, context: PrincipalContext) -> frozenset[str]:
         if not isinstance(context, PrincipalContext):
