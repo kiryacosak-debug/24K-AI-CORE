@@ -1,3 +1,6 @@
+## 2026-12-19 — Source chunk identity collision guard
+- Deterministic chunk IDs now include the full source-document SHA-256 in addition to tenant, source/license/provenance, chunk index and chunk digest. Identical overlapping fragments from distinct document revisions therefore cannot collide merely because their local chunk text matches. Commit: fa9882f43e31aa54873e76db6287172ca6258293. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Provenance memory tenant isolation
 - Added migration 0035 to create/secure the PostgreSQL provenance memory table with forced row-level tenant security and an immutable update/delete trigger. The runtime adapter also ensures these protections when it initializes the table, and atomic chunk-batch writes use the same tenant-scoped transaction.
 - Deployment documentation now lists migrations 0034 and 0035 as prerequisites for safe tool execution and source ingestion. Commits: d35907bdab3900413a25323f42799248c5013fdf, 7b4a5c92ba1b5efd25563aec1e87125c21a0772e, 96a98bcf07b14d999438bf2a9bac609b456f7a38, 42cd4823de92eba96df5e4a77caefcd40ce4c642. No tests, CI, or deployment run.
