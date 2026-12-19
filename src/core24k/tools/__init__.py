@@ -21,6 +21,10 @@ __all__ = [
     "ToolAuthorizer", "ToolAuditEvent", "ToolAuditSink", "ToolExecutionResult", "ToolExecutor",
     "ToolInvocation", "ToolRegistry", "ToolRisk", "ToolScopeProvider",
     "ToolSpec", "PostgresToolAuditStore", "build_postgres_tool_executor",
+    "build_bubblewrap_postgres_tool_executor",
 ]
 
-from .audit_postgres import PostgresToolAuditStore, build_postgres_tool_executor
+from .audit_postgres import (
+    PostgresToolAuditStore, build_postgres_tool_executor,
+    build_bubblewrap_postgres_tool_executor,
+)
