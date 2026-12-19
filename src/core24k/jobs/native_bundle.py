@@ -62,6 +62,7 @@ def _load_component(
     checkpoint_path: str | Path,
     manifest_path: str | Path,
     device: torch.device,
+    manifest_public_key: bytes | None,
 ) -> LoadedNativeCheckpoint:
     loaded = load_verified_checkpoint(
         checkpoint_path,
@@ -70,6 +71,7 @@ def _load_component(
         architecture_id=str(model.architecture_id),
         architecture_revision=str(model.architecture_revision),
         device=device,
+        manifest_public_key=manifest_public_key,
     )
     if loaded.config != config:
         raise ValueError(
@@ -89,6 +91,7 @@ def load_native_model_bundle(
     autoencoder_checkpoint: str | Path,
     autoencoder_manifest: str | Path,
     device: torch.device | str = "cpu",
+    manifest_public_key: bytes | None = None,
 ) -> NativeModelBundle:
     """Load image, video and VAE weights from one explicit, compatible config.
 
@@ -110,17 +113,17 @@ def load_native_model_bundle(
     image = _load_component(
         model=image_model, config=image_config,
         checkpoint_path=image_checkpoint, manifest_path=image_manifest,
-        device=selected_device,
+        device=selected_device, manifest_public_key=manifest_public_key,
     )
     video = _load_component(
         model=video_model, config=video_config,
         checkpoint_path=video_checkpoint, manifest_path=video_manifest,
-        device=selected_device,
+        device=selected_device, manifest_public_key=manifest_public_key,
     )
     vae = _load_component(
         model=autoencoder, config=autoencoder_config,
         checkpoint_path=autoencoder_checkpoint, manifest_path=autoencoder_manifest,
-        device=selected_device,
+        device=selected_device, manifest_public_key=manifest_public_key,
     )
 
     if image_model.latent_channels != video_model.latent_channels:
