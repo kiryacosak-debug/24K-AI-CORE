@@ -1,3 +1,8 @@
+## 2026-12-19 — Cognitive compatibility registry reconciliation
+- Integrated tokenizer/checkpoint fingerprint binding into the single module registry and updated project blockers to reflect that source-level work as complete, while retaining legacy checkpoint migration and deployment verification as open items.
+- Removed stale statements that still described tokenizer reconciliation and generic model routing as unfinished after those contracts had been addressed.
+- Commits: `fca4b0e8000a8b6e30bf1d416650e6b99d76de1a`, `e52caa700aa9df5109334dd5b1eb01b2dd4929b6`.
+
 ## 2026-12-19 — Cognitive tokenizer/checkpoint binding
 - Native BPE tokenizers now expose a deterministic SHA-256 fingerprint over format, special-token IDs and exact merge table.
 - The integrated cognitive system binds its lifecycle runtime to that fingerprint; promoted checkpoints record it, and both lifecycle and direct checkpoint loaders can reject a checkpoint whose tokenizer fingerprint differs. Candidate training writes the same fingerprint into the checkpoint.
