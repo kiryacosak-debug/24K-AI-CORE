@@ -252,6 +252,7 @@ class PrivateVideoPoseSequenceLoader:
         reference_id: str,
         *,
         tenant_id: str,
+        profile_id: str,
         frames: int,
         principal_context: Any,
     ) -> Any:
@@ -269,6 +270,8 @@ class PrivateVideoPoseSequenceLoader:
             raise PermissionError("verified principal context is required for pose-sequence assets")
         if principal_context.tenant.tenant_id != tenant_id:
             raise PermissionError("pose-sequence tenant does not match authenticated context")
+        if not isinstance(profile_id, str) or not profile_id.strip():
+            raise PermissionError("pose-sequence profile scope is required")
         if not isinstance(reference_id, str) or not reference_id.strip() or len(reference_id) > 128:
             raise ValueError("invalid pose-sequence asset ID")
         if type(frames) is not int or not 2 <= frames <= 128:
@@ -279,6 +282,7 @@ class PrivateVideoPoseSequenceLoader:
         )
         if (
             record.tenant_id != tenant_id
+            or record.profile_id != profile_id
             or record.owner_subject != principal_context.principal.user_id
             or record.media_type != "video/mp4"
             or len(content) > self._max_video_bytes
