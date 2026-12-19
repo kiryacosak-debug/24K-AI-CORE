@@ -38,6 +38,7 @@ class CoreDeploymentDependencies:
     learning_run_store: Any | None = None
     learning_worker_id: str | None = None
     identity_connection_factory: Any | None = None
+    require_signed_checkpoint_manifests: bool = False
     gateway_options: Mapping[str, object] = field(default_factory=dict)
     idle_poll_seconds: float = 1.0
     lease_seconds: int = 120
@@ -120,6 +121,16 @@ def create_deployment_app(
         )
     if dependencies.reference_conditioner is not None and not all(native_parts):
         raise ValueError("a native reference conditioner cannot be configured without the native model bundle")
+    if type(dependencies.require_signed_checkpoint_manifests) is not bool:
+        raise TypeError("require_signed_checkpoint_manifests must be boolean")
+    if dependencies.require_signed_checkpoint_manifests:
+        if not all(native_parts):
+            raise ValueError("signed checkpoint enforcement requires a complete native model bundle")
+        if not all(
+            getattr(getattr(dependencies.model_bundle, name, None), "manifest_signature_verified", False)
+            for name in ("image", "video", "autoencoder")
+        ):
+            raise ValueError("all native image/video/autoencoder manifests must verify against the trusted Ed25519 key")
     options = _gateway_options(dependencies)
     if all(native_parts):
         app = create_native_core_app(
