@@ -1712,7 +1712,12 @@ def create_app(
                 profiles.get(body.profile_id, context)
             except (KeyError, PermissionError, ValueError) as exc:
                 raise HTTPException(status_code=404, detail="profile is private or unavailable") from exc
-        payload = {**body.parameters, "prompt": body.prompt, "model_id": body.model_id}
+        payload = {
+            **body.parameters,
+            "prompt": body.prompt,
+            "model_id": body.model_id,
+            "profile_id": body.profile_id,
+        }
         source_asset_id = payload.get("source_asset_id")
         if source_asset_id is not None:
             if body.operation is not JobOperation.EDIT or not isinstance(source_asset_id, str):
