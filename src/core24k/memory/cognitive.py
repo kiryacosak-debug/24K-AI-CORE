@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, Sequence
 
 from core24k.cognition.beliefs import (
     BeliefAssessment, BeliefLedger, BeliefStatus, Evidence, Proposition,
@@ -28,6 +28,51 @@ class CognitiveContext:
     retrieved_memories: tuple[RetrievalHit, ...] = ()
 
 
+
+
+@dataclass(frozen=True)
+class DenseMemoryCandidate:
+    """One tenant-scoped candidate returned by a trained dense retrieval adapter."""
+
+    memory_id: str
+    content: str
+    source: str
+    similarity: float
+    rights_verified: bool
+    evidence_ids: tuple[str, ...] = ()
+    links: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for name in ("memory_id", "content", "source"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+        if isinstance(self.similarity, bool) or not isinstance(self.similarity, (int, float)):
+            raise ValueError("similarity must be numeric")
+        import math
+        if not math.isfinite(float(self.similarity)) or not 0.0 <= float(self.similarity) <= 1.0:
+            raise ValueError("similarity must be finite and in [0, 1]")
+        if self.rights_verified is not True:
+            raise PermissionError("dense retrieval candidates require verified source rights")
+        if not isinstance(self.evidence_ids, tuple) or any(
+            not isinstance(item, str) or not item.strip() for item in self.evidence_ids
+        ):
+            raise ValueError("evidence_ids must be a tuple of non-empty strings")
+        if not isinstance(self.links, tuple) or any(
+            not isinstance(item, str) or not item.strip() for item in self.links
+        ):
+            raise ValueError("links must be a tuple of non-empty strings")
+        object.__setattr__(self, "similarity", float(self.similarity))
+
+
+class DenseMemoryRetriever(Protocol):
+    """Deployment-provided trained encoder + tenant-filtered vector index."""
+
+    def retrieve(
+        self, query: str, *, context_ref: str, tenant_id: str,
+        limit: int, context: object,
+    ) -> Sequence[DenseMemoryCandidate]:
+        ...
 
 
 @dataclass(frozen=True)
@@ -83,12 +128,16 @@ class CognitiveMemory:
     def __init__(self, *, episodic: EpisodicMemory | None = None,
                  semantic: SemanticMemory | None = None, beliefs: BeliefLedger | None = None,
                  provenance: ProvenanceMemory | None = None,
-                 error_tracker: RepeatedErrorTracker | None = None) -> None:
+                 error_tracker: RepeatedErrorTracker | None = None,
+                 dense_retriever: DenseMemoryRetriever | None = None) -> None:
         self.episodic = episodic if episodic is not None else EpisodicMemory()
         self.semantic = semantic if semantic is not None else SemanticMemory()
         self.beliefs = beliefs if beliefs is not None else BeliefLedger()
         self.provenance = provenance if provenance is not None else ProvenanceMemory()
         self.error_tracker = error_tracker if error_tracker is not None else RepeatedErrorTracker()
+        if dense_retriever is not None and not callable(getattr(dense_retriever, "retrieve", None)):
+            raise TypeError("dense_retriever must implement retrieve()")
+        self.dense_retriever = dense_retriever
         self._verified_episode_ids: dict[str, set[str]] = {}
         self._decision_forecasts: dict[str, DecisionForecastRecord] = {}
 
@@ -552,6 +601,34 @@ class CognitiveMemory:
                     kind="verified_episode", status="verified_outcome",
                     content=rendered, score=relevance, source=episode.source,
                     evidence_ids=(episode.event_id,), links=(),
+                ))
+
+        # A learned dense channel is opt-in and must be supplied by a trained,
+        # tenant-filtering deployment adapter. No synthetic embeddings are used.
+        if self.dense_retriever is not None:
+            dense_rows = self.dense_retriever.retrieve(
+                query, context_ref=context_ref.strip(), tenant_id=tenant_id.strip(),
+                limit=limit, context=context,
+            )
+            if not isinstance(dense_rows, Sequence) or isinstance(dense_rows, (str, bytes)):
+                raise TypeError("dense retriever must return a sequence of DenseMemoryCandidate")
+            if len(dense_rows) > limit:
+                raise ValueError("dense retriever returned more candidates than requested")
+            seen_dense_ids: set[str] = set()
+            for candidate in dense_rows:
+                if not isinstance(candidate, DenseMemoryCandidate):
+                    raise TypeError("dense retriever returned an invalid candidate")
+                if candidate.memory_id in seen_dense_ids:
+                    raise ValueError("dense retriever returned duplicate memory IDs")
+                seen_dense_ids.add(candidate.memory_id)
+                hits.append(UnifiedMemoryHit(
+                    kind="dense_source_record",
+                    status="source_record_unverified_claim",
+                    content=candidate.content,
+                    score=candidate.similarity,
+                    source=candidate.source,
+                    evidence_ids=candidate.evidence_ids or (candidate.memory_id,),
+                    links=candidate.links,
                 ))
 
         # Rights-checked source records are useful retrieval candidates, but
