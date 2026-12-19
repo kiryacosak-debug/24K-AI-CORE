@@ -1,6 +1,7 @@
 """Composable cognitive memory primitives."""
 
 from .cognitive import (CognitiveContext, CognitiveMemory, DenseMemoryCandidate, DenseMemoryRetriever, UnifiedMemoryHit)
+from .chunking import SourceChunk, chunk_source_text
 from .episodic import Episode, EpisodicMemory
 from .experience_consolidation import (ConsolidatedExperience, ConsolidatedOutcome, ExperienceConsolidation, ExperienceConsolidator)
 from .experience_postgres import PostgresExperienceConsolidationStore, PersistedExperienceConsolidation
@@ -22,5 +23,5 @@ __all__ = [
     "ErrorObservation", "ErrorPattern", "MemoryRecord", "NeuralMemoryBatch",
     "NeuralMemoryEntry", "ProvenanceMemory", "RepeatedErrorTracker",
     "RetrievalHit", "SemanticMemory", "SemanticRelation", "SQLiteSemanticMemoryStore", "PostgresSemanticMemoryStore",
-    "TenantNeuralMemoryStore", "SQLiteConversationStore", "PostgresConversationStore", "UnifiedMemoryHit",
+    "TenantNeuralMemoryStore", "SQLiteConversationStore", "PostgresConversationStore", "UnifiedMemoryHit", "SourceChunk", "chunk_source_text",
 ]
