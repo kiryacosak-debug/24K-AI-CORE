@@ -120,3 +120,10 @@ Current next coding target: step 4, cognitive runtime reconciliation. Durable co
 - [ ] Add adversarial retrieval/prompt-injection evaluation and source-aware bounded chunking.
 - [ ] Reconcile tokenizer/checkpoint compatibility metadata and deployment runtime before declaring the cognitive path complete.
 
+
+### Safe tool execution
+- [x] Bound raw and validated tool arguments (64 KiB default) and JSON-compatible handler results (256 KiB default).
+- [ ] Add a deployment-owned isolated execution boundary with hard timeout and resource limits.
+- [ ] Persist an append-only tenant-scoped tool audit trail with invocation, authorization, approval, outcome and error metadata.
+- [ ] Add injection-resistant tool input/output handling before registering operational tools.
+
