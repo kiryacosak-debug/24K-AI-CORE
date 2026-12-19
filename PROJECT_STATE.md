@@ -1,3 +1,6 @@
+## Tokenizer fingerprint input validation (2026-12-19)
+- Candidate staging uses the runtime-bound tokenizer fingerprint only when the caller omits the argument; an explicitly empty/invalid value is no longer treated as omission. Commit: `00bf7737b6b3a0c3d6824b643c8ee24700512edc`.
+
 ## Latest cognitive tokenizer compatibility contract (2026-12-19)
 - The native BPE tokenizer has a stable SHA-256 fingerprint covering its exact token mapping. The integrated cognitive system binds the lifecycle runtime to this fingerprint, and promoted checkpoints persist it; checkpoint loaders reject mismatches when a fingerprint is expected.
 - This closes the unsafe assumption that equal vocabulary sizes imply identical token IDs. Legacy checkpoints without the fingerprint require an explicit compatibility migration/re-export before use with the bound integrated runtime. No tests, CI, or deployment run.
