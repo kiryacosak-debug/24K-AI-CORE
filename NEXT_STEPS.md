@@ -71,9 +71,11 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add authenticated tool-execution route backed by closed server-side allowlist, tenant scopes and one-use explicit approval.
 - [x] Bound raw/validated tool arguments (64 KiB default) and JSON-compatible handler results (256 KiB default).
 - [x] Define a deployment-owned isolated execution contract with per-tool timeout, CPU, memory, filesystem and network budgets; fail closed for mutating/external tools when no boundary is configured.
-- [ ] Implement and configure the actual sandbox/process runner that enforces timeout, CPU/memory and filesystem/network restrictions.
+- [x] Implement Linux Bubblewrap child-process isolation with namespace separation, deny-by-default network/workspace, cleared environment, read-only runtime/source mounts, dropped capabilities, CPU/address-space/FD/process limits, bounded JSON result and parent-enforced timeout.
+- [ ] Provision Bubblewrap and user namespaces on the production worker host; exercise adversarial sandbox escapes and resource exhaustion only after approval.
 - [x] Add an append-only PostgreSQL tenant-scoped audit ledger; persist started/denied/succeeded/failed phases with argument/result digests and sanitized reason codes.
-- [ ] Configure the deployment provider with the migrated PostgreSQL audit store and verify audit continuity after approval.
+- [x] Add `build_bubblewrap_postgres_tool_executor` to compose the isolated runner with the durable PostgreSQL tool audit sink.
+- [ ] Inject a tenant-aware server-side scope provider, one-use approval verifier, closed tool registry and this audited executor into the configured cognitive runtime; verify audit continuity after approval.
 - [ ] Add adversarial input/output handling before registering operational tools. No shell or arbitrary-code tool is allowed.
 
 ### Learning, calibration and controlled promotion
