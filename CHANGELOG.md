@@ -175,3 +175,10 @@
 - When a new `job.claimed` event arrives, the job card now resets the visible progress indicator to 0% until the new attempt emits its first measured sampler step.
 - Commit: `fb50acf2ecf2b1f98b9a909bac87cfaf5c703f6a`.
 - No tests, CI or deployment run.
+
+
+## 2026-12-19 — Job API now exposes measured progress
+- Added `_public_job_with_progress`, which derives the public lifecycle percentage from the latest `job.progress` event after the most recent `job.claimed` event. This prevents a retry from inheriting stale progress.
+- Both `GET /v1/jobs` and `GET /v1/jobs/{job_id}` now expose the measured percentage in `lifecycle.progress`; successful jobs remain 100%, and queued jobs without an active attempt remain unknown.
+- Commit: `4b363cd4dcb4e573899884936ae7f36d216a40c8`.
+- No tests, CI or deployment run.
