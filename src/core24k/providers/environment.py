@@ -292,6 +292,72 @@ def build_environment_dependencies(
         connection_factory, outbox_connection_factory=outbox_factory,
     )
     gateway_options: dict[str, object] = {}
+    face_model_paths = (
+        env.get("CORE_YUNET_MODEL_PATH", "").strip(),
+        env.get("CORE_AURAFACE_MODEL_PATH", "").strip(),
+    )
+    pose_model_path = env.get("CORE_POSE_MODEL_PATH", "").strip()
+    identity_feature_extractor = None
+    pose_feature_extractor = None
+    body_landmark_extractor = None
+    if any(face_model_paths) or pose_model_path:
+        if not all(face_model_paths) or not pose_model_path:
+            raise RuntimeError(
+                "canonical identity requires both YuNet/AuraFace files and a standardized pose model"
+            )
+        if not _boolean(env, "CORE_FACE_MODELS_RIGHTS_VERIFIED"):
+            raise PermissionError("face model rights must be explicitly verified")
+        if not _boolean(env, "CORE_FACE_MODELS_COMMERCIAL_USE_ALLOWED"):
+            raise PermissionError("face models are not approved for commercial use")
+        if not env.get("CORE_FACE_MODELS_LICENSES", "").strip():
+            raise ValueError("CORE_FACE_MODELS_LICENSES must document both model licenses")
+        face_provenance = _required(env, "CORE_FACE_MODELS_PROVENANCE_URL")
+        if not face_provenance.startswith("https://"):
+            raise ValueError("face model provenance URL must use HTTPS")
+        pose_rights_verified = _boolean(env, "CORE_POSE_RIGHTS_VERIFIED")
+        pose_commercial = _boolean(env, "CORE_POSE_COMMERCIAL_USE_ALLOWED")
+        if not pose_rights_verified or not pose_commercial:
+            raise PermissionError("pose model rights and commercial-use permission must be verified")
+        from core24k.identity.runtime import YuNetAuraFacePipeline
+        from core24k.pose.runtime import OnnxWholeBodyPoseRuntime, PoseModelManifest
+        from core24k.inference.vision_adapters import (
+            AuraFaceIdentityFeatureExtractor,
+            WholeBodyPoseFeatureExtractor,
+            WholeBodyPoseLandmarkExtractor,
+        )
+        face_pipeline = YuNetAuraFacePipeline(
+            face_model_paths[0], face_model_paths[1],
+            quality_model_path=env.get("CORE_EDIFFIQA_MODEL_PATH") or None,
+        )
+        pose_manifest = PoseModelManifest(
+            model_id=_required(env, "CORE_POSE_MODEL_ID"),
+            sha256=_required(env, "CORE_POSE_MODEL_SHA256"),
+            input_width=int(_required(env, "CORE_POSE_INPUT_WIDTH")),
+            input_height=int(_required(env, "CORE_POSE_INPUT_HEIGHT")),
+            keypoint_count=int(_required(env, "CORE_POSE_KEYPOINT_COUNT")),
+            code_license=_required(env, "CORE_POSE_CODE_LICENSE"),
+            weights_license=_required(env, "CORE_POSE_WEIGHTS_LICENSE"),
+            training_data_rights=_required(env, "CORE_POSE_TRAINING_DATA_RIGHTS"),
+            commercial_use_allowed=pose_commercial,
+            rights_verified=pose_rights_verified,
+            provenance_url=_required(env, "CORE_POSE_PROVENANCE_URL"),
+            normalization=env.get("CORE_POSE_NORMALIZATION", "zero_one"),
+            output_name=env.get("CORE_POSE_OUTPUT_NAME") or None,
+        )
+        pose_runtime = OnnxWholeBodyPoseRuntime(
+            pose_model_path, pose_manifest,
+        )
+        identity_feature_extractor = AuraFaceIdentityFeatureExtractor(
+            face_pipeline,
+            min_confidence=float(env.get("CORE_FACE_DETECTION_THRESHOLD", "0.8")),
+        )
+        pose_feature_extractor = WholeBodyPoseFeatureExtractor(pose_runtime)
+        body_landmark_extractor = WholeBodyPoseLandmarkExtractor(pose_runtime)
+        gateway_options.update({
+            "identity_feature_extractor": identity_feature_extractor,
+            "pose_feature_extractor": pose_feature_extractor,
+            "body_landmark_extractor": body_landmark_extractor,
+        })
     scheduler_dsn = env.get("CORE_SCHEDULER_DATABASE_URL", "").strip()
     if scheduler_dsn:
         if outbox_factory is None:
