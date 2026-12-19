@@ -98,6 +98,8 @@ def create_deployment_app(
         for name in ("claim", "heartbeat", "finish", "fail", "get", "history")
     ):
         raise TypeError("learning_run_store must implement the durable learning run contract")
+    if dependencies.learning_run_store is not None and dependencies.cognitive_system is None:
+        raise ValueError("learning_run_store requires a configured cognitive_system")
     if dependencies.learning_run_store is not None and (
         not isinstance(dependencies.learning_worker_id, str)
         or not dependencies.learning_worker_id.strip()
