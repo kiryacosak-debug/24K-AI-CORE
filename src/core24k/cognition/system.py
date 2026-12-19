@@ -848,7 +848,10 @@ class NativeCognitiveSystem:
                 ),
                 confidence=confidence,
             ))
-        self.cycle.memory.remember_many(tuple(records), context=context)
+        self.cycle.memory.remember_many(
+            tuple(records), context=context,
+            context_ref=self._semantic_context_ref(context),
+        )
         return tuple(record.memory_id for record in records)
 
     def remember_source_record(
