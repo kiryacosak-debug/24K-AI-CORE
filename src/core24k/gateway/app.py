@@ -188,6 +188,7 @@ def _public_job(job: object) -> dict[str, object]:
             "self": f"/v1/jobs/{job.job_id}",
             "events": f"/v1/jobs/{job.job_id}/events",
             "cancel": f"/v1/jobs/{job.job_id}",
+            "result": f"/v1/jobs/{job.job_id}/result" if status == "succeeded" else None,
         },
     }
 
