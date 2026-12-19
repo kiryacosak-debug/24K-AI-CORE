@@ -131,3 +131,11 @@
 - Responses are streamed with private/no-store and nosniff headers. The job serializer advertises the result link only after success.
 - Commits: `12904d071d20a7bb737e0e259b3aed29ae6198e6`, `5125e1349b1a5aa2b619f8a36a3777c7f80b8a38`.
 - No tests, CI or deployment run.
+
+
+## 2026-12-19 — UI wired to job result and activity APIs
+- Updated `src/core24k/gateway/ui.html` job cards to consume the authenticated job response's lifecycle metadata and navigation links.
+- Completed jobs now preview media through `/v1/jobs/{job_id}/result` rather than incorrectly treating the `private-asset://` result URI as an asset ID. Image and video MIME types are handled explicitly.
+- Job cards also show the latest lifecycle activity from the existing events endpoint. The UI continues to show progress as unreported until a worker supplies measured progress; it does not fabricate percentages.
+- Commit: `142a06cf2be04947af6da0b9da7ba40ecb0c7bea`.
+- No tests, CI or deployment run.
