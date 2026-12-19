@@ -1,3 +1,11 @@
+## Latest conversation restoration integration (2026-12-19)
+- Added bounded `NativeCognitiveSystem.conversation_history` retrieval under authenticated tenant authorization; durable reads use the existing tenant-scoped conversation store.
+- Added authenticated `GET /v1/cognition/conversations/{conversation_id}` with an explicit response allow-list (role, content, timestamp).
+- CORE UI restores the active conversation after reload using tab-scoped session state; conversation content is reloaded from the API and bearer credentials remain memory-only.
+- This closes the missing UI-to-persistence restore path. It does not provide a conversation browser/list or change model readiness.
+- Commits: `d3c811df6b1cc4763f231a61bfa97ac35d2b60fb`, `c6c4c0d4be6ae3c849db6bc9d169f655a388ce92`, `ee6c6fddc698dac00b4261a1bb086783f21e9866`.
+- No tests, CI, merge or deployment run.
+
 ## Latest safe-tool adversarial payload controls (2026-12-19)
 - `ToolExecutor` now rejects non-JSON/cyclic/aliased payloads, limits nesting depth, node count, key/string length and total bytes, and requires explicit output validators for mutating/external tools. `ToolExecutionResult` and the API response mark tool output as untrusted evidence. This does not replace prompt-injection review or a tenant-aware registry/approval provider.
 - No tests, CI, or deployment run.
