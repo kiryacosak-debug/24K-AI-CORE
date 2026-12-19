@@ -71,3 +71,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 | Safe tool payload limits | `tools/runtime.py` | Closed allowlist execution rejects non-JSON, non-finite, or oversized raw/validated arguments and handler results | Add deployment-owned timeout/isolation boundary and durable audit trail; verify adversarial tool inputs after approval |
 
+
+| Live readiness refresh | `gateway/ui.html` | System readiness panel refreshes on the existing adaptive queue polling loop | Confirm browser behavior after user approval |
+
