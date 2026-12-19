@@ -7,6 +7,7 @@ when to call run_learning_cycle and supplies an authenticated tenant context.
 from __future__ import annotations
 
 import json
+import threading
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -251,6 +252,24 @@ def run_learning_cycle_once(
             context=context, model_id=model_id, context_ref=context_ref,
             run_id=run_id,
         )
+    stop_heartbeat = threading.Event()
+    lease_lost = threading.Event()
+
+    def renew_lease() -> None:
+        interval = max(1.0, lease_seconds / 3.0)
+        while not stop_heartbeat.wait(interval):
+            try:
+                store.heartbeat(claim, context=context, lease_seconds=lease_seconds)
+            except Exception:
+                # Fail closed: a worker that cannot prove lease ownership may
+                # finish computation, but cannot commit a result.
+                lease_lost.set()
+                return
+
+    heartbeat_thread = threading.Thread(
+        target=renew_lease, name="24k-learning-lease", daemon=True,
+    )
+    heartbeat_thread.start()
     try:
         result = system.run_learning_cycle(
             context=context, context_ref=context_ref, worker_id=worker_id,
@@ -271,17 +290,23 @@ def run_learning_cycle_once(
             "training_requested": result.release is not None,
             "promoted": bool(result.release.promoted) if result.release is not None else False,
         }
+        stop_heartbeat.set()
+        heartbeat_thread.join(timeout=max(2.0, lease_seconds / 3.0 + 1.0))
+        if heartbeat_thread.is_alive() or lease_lost.is_set():
+            raise RuntimeError("learning run lease renewal failed; result was not committed")
         store.finish(claim, context=context, result=summary)
     except Exception:
+        stop_heartbeat.set()
+        heartbeat_thread.join(timeout=2.0)
         # Never persist exception text, prompts, or source payloads in the run ledger.
         try:
             store.fail(
                 claim, context=context, error_code="learning_cycle_failed",
                 retryable=True,
             )
-        except RuntimeError:
-            # A lease expiry/fencing loss is authoritative; a stale worker must
-            # not overwrite the newer owner's state.
+        except Exception:
+            # Lease loss or a database fault must not allow a stale worker to
+            # overwrite another owner's state or mask the original exception.
             pass
         raise
     return store.get(
