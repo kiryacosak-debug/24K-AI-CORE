@@ -98,3 +98,10 @@ At the start of every work session:
 - Active queued/running cards now poll the authenticated incremental lifecycle endpoint with `after_sequence`, update the activity summary from new events, and clean up polling timers when cards are rebuilt.
 - This improves queue visibility; it does not add measured worker progress. Progress remains unknown until the worker emits measured progress.
 - Commits: `ef30e66d92a37a4c99e3b39f95e5a5eb59f294e6`, `1900b41b86319ca8f82573bd22e110a88bb3aa17`. No tests, CI or deployment run.
+
+
+## Latest UI build — private result actions and adaptive queue refresh (2026-12-19)
+- Completed-job cards now provide a private download link alongside the existing authenticated image/video preview.
+- Preview object URLs are revoked on queue rerender. Queue refresh adapts to 4 seconds while jobs are active and 20 seconds while idle, and pauses when the page is hidden.
+- This improves result handling and reduces unnecessary idle polling. Measured worker progress is still not implemented; do not report generated percentages.
+- Commits: `09307026b1d5803facb3c715678716bac24652c9`, `fd4be5345116564d533b845966ac3a948d17d16d`, `102cc40e916ba8b7a2cb1fdc81f37c01fc4c2c30`. No tests, CI or deployment run.
