@@ -1,0 +1,31 @@
+# PostgreSQL migration order
+
+Apply migrations in strict numeric order from `0001` through the latest migration
+required by the enabled modules. Do not apply a later migration while skipping
+an earlier dependency. Back up the database and use the deployment's migration
+role; runtime application roles should not own schema objects.
+
+## Optional module prerequisites
+
+| Migration | Module | Notes |
+|---|---|---|
+| `0029_character_identity_profiles.sql` | Canonical character identity profiles | Immutable versioned snapshots |
+| `0030_identity_references.sql` | Canonical face/pose references | Tenant-scoped private asset references |
+| `0031_identity_reference_rights.sql` | Identity rights attestation | Required before canonical references can condition generation |
+| `0032_native_media_asset_kinds.sql` | Native media assets | Typed private media records |
+| `0033_private_audio_input_assets.sql` | Audio input | Rights-attested private audio |
+| `0034_tool_audit_ledger.sql` | Safe tool execution | Required before using the PostgreSQL audit sink |
+| `0035_provenance_memory_rls_immutability.sql` | Source/provenance memory | Forced tenant RLS and append-only rows |
+| `0036_learning_run_scheduler.sql` | Cognitive learning operations | Idempotent run ledger and fenced leases |
+| `0037_verified_episodic_memory.sql` | Verified episodic memory | Forced tenant RLS and immutable episode history |
+| `0038_character_profiles.sql` | User character profiles | Tenant-scoped profile CRUD; system templates remain code-owned |
+| `0039_dense_memory_vectors.sql` | Dense memory retrieval | Requires the PostgreSQL `vector` extension / pgvector; HNSW index dimension is bounded to 2,000 |
+
+## Deployment notes
+
+- The application does not run schema migrations automatically.
+- Apply all required migrations before enabling their corresponding adapters.
+- Configure tenant RLS settings in every database transaction through the authenticated adapters.
+- Keep schema migration privileges separate from runtime roles.
+- The dense-memory encoder, model fingerprint and dimension must match the values used to index and query vectors.
+- The migrations do not provision authentication, object storage, trained checkpoints, extractors, or sandbox infrastructure.
