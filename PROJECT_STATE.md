@@ -1,3 +1,6 @@
+## Latest safe-tool resource contract (2026-12-19)
+- The isolated execution boundary now receives per-tool timeout, CPU, memory, filesystem and network budgets. Network and filesystem are denied by default; the actual deployment-owned sandbox must enforce these settings. No tests, CI, or deployment run.
+
 ## Latest worker health reporting fix (2026-12-19)
 - `/health` preserves an HTTP liveness response while reporting a configured but stopped worker/outbox as degraded readiness. The UI now lists the resource outbox worker separately, so a worker crash no longer hides all diagnostic detail behind a generic unavailable panel. No tests, CI, or deployment run.
 
