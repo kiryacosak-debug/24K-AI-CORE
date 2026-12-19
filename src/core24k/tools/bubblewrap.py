@@ -51,15 +51,6 @@ class BubblewrapToolExecutionBoundary:
             raise TypeError("sandbox handlers must be importable module-level functions")
         return module, qualified_name
 
-    @staticmethod
-    def _parents(path: Path) -> list[str]:
-        missing: list[str] = []
-        current = path.parent
-        while str(current) not in {"", "/"} and not current.exists():
-            missing.append(str(current))
-            current = current.parent
-        return list(reversed(missing))
-
     def _command(
         self, *, allow_network: bool, allow_filesystem: bool,
     ) -> list[str]:
@@ -80,9 +71,15 @@ class BubblewrapToolExecutionBoundary:
         for system_path in (Path("/lib"), Path("/lib64")):
             if system_path.exists() and not system_path.is_symlink():
                 command.extend(["--ro-bind", str(system_path), str(system_path)])
-        for runtime_root in {Path(sys.prefix), Path(sys.base_prefix)}:
+        runtime_roots = sorted(
+            {Path(sys.prefix), Path(sys.base_prefix)},
+            key=lambda item: len(item.parts),
+        )
+        for runtime_root in runtime_roots:
             if runtime_root.exists() and not str(runtime_root).startswith("/usr"):
-                command.extend(["--dir", str(runtime_root.parent)])
+                for parent in reversed(runtime_root.parents):
+                    if str(parent) not in {"/", "/usr", "/opt"}:
+                        command.extend(["--dir", str(parent)])
                 command.extend(["--ro-bind", str(runtime_root), str(runtime_root)])
         command.extend(["--dir", "/opt"])
         command.extend(["--ro-bind", str(self._source_root), "/opt/24k-core-src"])
@@ -92,6 +89,15 @@ class BubblewrapToolExecutionBoundary:
         if certs.is_dir():
             command.extend(["--dir", "/etc/ssl"])
             command.extend(["--ro-bind", str(certs), "/etc/ssl/certs"])
+        if allow_network:
+            for network_config in (
+                Path("/etc/resolv.conf"), Path("/etc/hosts"),
+                Path("/etc/nsswitch.conf"),
+            ):
+                if network_config.is_file():
+                    command.extend([
+                        "--ro-bind", str(network_config), str(network_config),
+                    ])
         ld_cache = Path("/etc/ld.so.cache")
         if ld_cache.is_file():
             command.extend(["--ro-bind", str(ld_cache), "/etc/ld.so.cache"])
@@ -128,6 +134,14 @@ class BubblewrapToolExecutionBoundary:
             raise TypeError("authenticated PrincipalContext is required")
         if not all(type(value) is bool for value in (allow_network, allow_filesystem)):
             raise TypeError("sandbox network/filesystem policies must be booleans")
+        if (
+            isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+            or not 0 < float(timeout_seconds) <= 300
+            or type(max_cpu_seconds) is not int or not 1 <= max_cpu_seconds <= 300
+            or type(max_memory_mb) is not int or not 16 <= max_memory_mb <= 4096
+            or type(max_result_bytes) is not int or not 1 <= max_result_bytes <= 256 * 1024
+        ):
+            raise ValueError("sandbox resource limits are outside supported bounds")
         module, qualified_name = self._handler_identity(handler)
         request = {
             "handler_module": module,
