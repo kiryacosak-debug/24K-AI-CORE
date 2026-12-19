@@ -457,7 +457,11 @@ def build_environment_learning_run_store(
                 """SELECT
                      to_regclass('public.core_learning_runs') IS NOT NULL,
                      CASE WHEN to_regclass('public.core_learning_runs') IS NOT NULL
-                          THEN has_table_privilege(current_user, 'public.core_learning_runs', 'SELECT,INSERT,UPDATE')
+                          THEN (
+                              has_table_privilege(current_user, 'public.core_learning_runs', 'SELECT')
+                              AND has_table_privilege(current_user, 'public.core_learning_runs', 'INSERT')
+                              AND has_table_privilege(current_user, 'public.core_learning_runs', 'UPDATE')
+                          )
                           ELSE FALSE END"""
             )
             ready = cursor.fetchone()
