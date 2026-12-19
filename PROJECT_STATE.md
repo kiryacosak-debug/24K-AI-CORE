@@ -32,9 +32,9 @@
 
 # 24K AI CORE — Project State
 
-Last updated: 2026-12-18
+Last updated: 2026-12-19
 Branch: `build/multimodal-media-ingestion`
-Latest source integration: native cognitive text generation and optional CTC speech decoding now explicitly run in evaluation + inference mode (`847dc95b2f00bfbe76a7e8bb8fa6b033819ce380`, `a0310bc604e41c934396c1d964085e09966ad2cd`).
+Latest source integration: detailed live readiness UI, semantic prompt-context hardening, bounded/fail-closed safe tool execution, and duplicate cognitive tool-route removal. See the latest dated entries below and the consolidated `NEXT_STEPS.md` checklist.
 
 ## Mission and hard boundaries
 - Build the complete independent 24K AI CORE application, not only the cognitive kernel.
