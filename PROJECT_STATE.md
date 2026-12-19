@@ -1,4 +1,4 @@
-## Latest checkpoint signature readiness reporting (2026-12-19)
+## Latest signed-checkpoint deployment gate (2026-12-19)\n- Added `CoreDeploymentDependencies.require_signed_checkpoint_manifests`. When enabled, deployment startup refuses a native model bundle unless image, video and autoencoder manifests were all verified against the trusted Ed25519 key during loading. The default remains false for local development; production providers must explicitly enable it. No tests, CI, or deployment run.\n\n## Latest checkpoint signature readiness reporting (2026-12-19)
 - Loaded checkpoint records now retain whether their manifest signature was verified. The gateway health contract and UI expose `native_checkpoint_signatures_verified`, requiring all image/video/autoencoder manifests to validate against the configured trusted public key. Unsigned local-development checkpoints remain distinguishable from production-verified artifacts. No tests, CI, or deployment run.
 
 ## Latest Ed25519 checkpoint-manifest support (2026-12-19)
