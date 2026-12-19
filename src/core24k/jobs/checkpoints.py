@@ -6,6 +6,7 @@ Only tensor/state-dict payloads are accepted (never arbitrary pickle objects).
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -41,6 +42,67 @@ def _read_manifest(path: Path) -> dict[str, Any]:
     return value
 
 
+def _manifest_signing_payload(manifest: dict[str, Any]) -> bytes:
+    unsigned = {
+        key: value for key, value in manifest.items()
+        if key != "signature"
+    }
+    try:
+        return json.dumps(
+            unsigned, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("checkpoint manifest is not canonical JSON data") from exc
+
+
+def sign_checkpoint_manifest(
+    manifest: dict[str, Any], *, private_key: bytes,
+) -> dict[str, Any]:
+    """Sign a manifest with an Ed25519 private key held only by the training pipeline."""
+    if not isinstance(manifest, dict):
+        raise TypeError("manifest must be a JSON object")
+    if not isinstance(private_key, bytes) or len(private_key) != 32:
+        raise ValueError("Ed25519 private key must contain exactly 32 raw bytes")
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        signed = dict(manifest)
+        signed["signature_algorithm"] = "ed25519"
+        signed.pop("signature", None)
+        signature = Ed25519PrivateKey.from_private_bytes(private_key).sign(
+            _manifest_signing_payload(signed)
+        )
+    except ImportError as exc:
+        raise RuntimeError("cryptography Ed25519 support is required for manifest signing") from exc
+    signed["signature"] = base64.b64encode(signature).decode("ascii")
+    return signed
+
+
+def _verify_manifest_signature(
+    manifest: dict[str, Any], public_key: bytes | None,
+) -> None:
+    signature = manifest.get("signature")
+    algorithm = manifest.get("signature_algorithm")
+    if public_key is None:
+        if signature is not None or algorithm is not None:
+            raise ValueError("signed checkpoint manifest requires a configured trusted public key")
+        return
+    if not isinstance(public_key, bytes) or len(public_key) != 32:
+        raise ValueError("Ed25519 public key must contain exactly 32 raw bytes")
+    if algorithm != "ed25519" or not isinstance(signature, str):
+        raise ValueError("checkpoint manifest is not signed with the required Ed25519 signature")
+    try:
+        signature_bytes = base64.b64decode(signature, validate=True)
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        Ed25519PublicKey.from_public_bytes(public_key).verify(
+            signature_bytes, _manifest_signing_payload(manifest),
+        )
+    except ImportError as exc:
+        raise RuntimeError("cryptography Ed25519 support is required for manifest verification") from exc
+    except Exception as exc:
+        raise ValueError("checkpoint manifest signature verification failed") from exc
+
+
 def load_verified_checkpoint(
     checkpoint_path: str | Path,
     manifest_path: str | Path,
@@ -49,10 +111,12 @@ def load_verified_checkpoint(
     architecture_id: str,
     architecture_revision: str,
     device: torch.device | str = "cpu",
+    manifest_public_key: bytes | None = None,
 ) -> LoadedNativeCheckpoint:
     """Load a state dict only after manifest, digest and architecture verification."""
     checkpoint = Path(checkpoint_path)
     manifest = _read_manifest(Path(manifest_path))
+    _verify_manifest_signature(manifest, manifest_public_key)
     if manifest["architecture_id"] != architecture_id:
         raise ValueError("checkpoint architecture_id mismatch")
     if str(manifest["architecture_revision"]) != architecture_revision:
