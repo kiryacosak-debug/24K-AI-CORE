@@ -12,12 +12,13 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add a PostgreSQL tenant-RLS profile repository for persistent user character profiles; trusted system templates remain code-owned and immutable through CRUD.
 - [x] Add typed deployment-provider wiring for the PostgreSQL identity connection factory; the gateway constructs tenant-scoped reference/profile stores through its existing composition path.
 - [x] Add a concrete environment provider with asymmetric OIDC/JWKS verification, PostgreSQL jobs/profiles/metadata/audit, private S3 storage, migration/RLS preflight, and optional PostgreSQL remote-worker scheduling with HMAC/replay protection and a separate BYPASSRLS outbox relay role.
+- [x] Add bounded per-tenant cognitive system factory support across conversation, audio, learning, memory and tool APIs; the factory validates tenant binding and never reuses a system across tenant IDs.
 - [x] Wire optional checksum-verified YuNet/AuraFace face extraction and rights-attested standardized ONNX whole-body pose extraction into canonical identity and body-geometry paths; fail closed on missing rights/model files or ambiguous multi-person inputs.
 - [ ] Supply actual deployment secrets, apply migrations 0001–0039, provision the private bucket and relay/scheduler roles, and supply legally approved face/pose model files. Do not invent credentials or rights attestations.
 - [x] Make `with_postgres_memory` default every cognitive store (associative, forecast, feedback, semantic, conversation, experience, provenance and verified episodes) to the supplied PostgreSQL connection factory; explicit SQLite paths remain an opt-in local-development fallback.
 - [x] Add the built-in provider's PostgreSQL connection factory and bind it to the persistent application stores.
 - [x] Add provider factories for the PostgreSQL learning-run ledger/stable worker ID, pgvector retriever bound to the encoder's exact reported fingerprint/dimension, and the audited Bubblewrap tool executor.
-- [ ] Inject an actually trained/validated dense encoder and reranker, a tenant-compatible cognitive runtime, and a registered tool set with a server-side scope/approval provider; configure bounded scheduling.
+- [ ] Supply the trusted `CORE_TENANT_COGNITIVE_BUILDER` module that loads the approved cognitive checkpoint/tokenizer/ontology and creates tenant-scoped PostgreSQL stores; then inject an actually trained/validated dense encoder/reranker and a registered tool set with server-side scope/approval provider. Configure bounded learning scheduling.
 
 ### Generate / Edit / Video and media lifecycle
 - [x] Connect Generate/Edit/Video job contracts to the native worker operation map.
