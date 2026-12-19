@@ -432,6 +432,7 @@ def build_environment_dependencies(
             assets=assets,
             pose_runtime=pose_runtime,
             ffmpeg_path=env.get("CORE_POSE_SEQUENCE_FFMPEG") or None,
+            bubblewrap_path=env.get("CORE_POSE_SEQUENCE_BWRAP") or None,
             person_index=(
                 int(env["CORE_POSE_SEQUENCE_PERSON_INDEX"])
                 if env.get("CORE_POSE_SEQUENCE_PERSON_INDEX", "").strip()
