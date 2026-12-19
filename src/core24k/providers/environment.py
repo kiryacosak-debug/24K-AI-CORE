@@ -221,6 +221,16 @@ def build_environment_dependencies(
             "PostgreSQL schema is incomplete; apply migrations in order. Missing: "
             + ", ".join(missing_tables)
         )
+    with connection_factory() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user"
+            )
+            application_role = cursor.fetchone()
+    if application_role is None or bool(application_role[0]):
+        raise RuntimeError(
+            "CORE_DATABASE_URL must use a non-superuser application role without BYPASSRLS"
+        )
     s3_client.head_bucket(Bucket=bucket)
     public_access = s3_client.get_public_access_block(Bucket=bucket).get(
         "PublicAccessBlockConfiguration", {},
@@ -250,9 +260,12 @@ def build_environment_dependencies(
                 cursor.execute(
                     """SELECT
                          (role.rolsuper OR role.rolbypassrls),
-                         to_regclass('public.generation_resource_outbox') IS NOT NULL,
-                         has_table_privilege(current_user, 'public.generation_resource_outbox', 'SELECT'),
-                         has_table_privilege(current_user, 'public.generation_resource_outbox', 'UPDATE')
+                         CASE WHEN to_regclass('public.generation_resource_outbox') IS NOT NULL
+                              THEN has_table_privilege(current_user, 'public.generation_resource_outbox', 'SELECT')
+                              ELSE FALSE END,
+                         CASE WHEN to_regclass('public.generation_resource_outbox') IS NOT NULL
+                              THEN has_table_privilege(current_user, 'public.generation_resource_outbox', 'UPDATE')
+                              ELSE FALSE END
                        FROM pg_roles AS role WHERE role.rolname = current_user"""
                 )
                 relay = cursor.fetchone()
@@ -260,6 +273,18 @@ def build_environment_dependencies(
             raise RuntimeError(
                 "CORE_OUTBOX_DATABASE_URL must use a dedicated BYPASSRLS relay role "
                 "with SELECT and UPDATE on generation_resource_outbox"
+            )
+        with connection_factory() as application_connection:
+            with application_connection.cursor() as cursor:
+                cursor.execute("SELECT current_user")
+                application_role_name = str(cursor.fetchone()[0])
+        with outbox_factory() as relay_connection:
+            with relay_connection.cursor() as cursor:
+                cursor.execute("SELECT current_user")
+                relay_role_name = str(cursor.fetchone()[0])
+        if application_role_name == relay_role_name:
+            raise RuntimeError(
+                "CORE_OUTBOX_DATABASE_URL must use a separate relay role, not the web application role"
             )
     repository = PostgresGenerationJobRepository(
         connection_factory, outbox_connection_factory=outbox_factory,
