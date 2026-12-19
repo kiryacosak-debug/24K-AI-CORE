@@ -64,7 +64,11 @@ class PostgresLearningRunStore:
         values = (model_id, context_ref, run_id)
         if any(not isinstance(value, str) or not value.strip() or len(value) > 256 for value in values):
             raise ValueError("model_id, context_ref, and run_id must be bounded non-empty strings")
-        return context.tenant.tenant_id, model_id.strip(), context_ref.strip(), run_id.strip()
+        tenant_id = context.tenant.tenant_id
+        scope = context_ref.strip()
+        if not scope.startswith(tenant_id + ":") or not scope[len(tenant_id) + 1:]:
+            raise PermissionError("context_ref must be bound to the authenticated tenant")
+        return tenant_id, model_id.strip(), scope, run_id.strip()
 
     @staticmethod
     def _install_tenant(cursor: Any, context: PrincipalContext) -> None:
