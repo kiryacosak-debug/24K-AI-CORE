@@ -130,7 +130,8 @@ process-local conversation history.
 
 `GET /health` reports route capabilities separately from readiness:
 - cognitive checkpoint resolved from the active model runtime;
-- durable conversation, semantic, feedback, experience and tool-audit stores;\n- trained dense memory retrieval provider presence;
+- durable conversation, semantic, feedback, experience and tool-audit stores;
+- trained dense memory retrieval provider presence;
 - native model bundle and image/video/autoencoder checkpoint presence;
 - native reference conditioner presence;
 - native worker running state.
@@ -182,18 +183,23 @@ the source does not start an autonomous scheduler.
 ## Durable verified episodic memory
 
 `NativeCognitiveSystem.with_postgres_memory` now constructs `PostgresEpisodicMemoryStore` from `episodic_connection_factory` (or the main PostgreSQL connection factory). Apply migration `0037_verified_episodic_memory.sql` before startup. Verified episodes are appended under the authenticated tenant and exact model context, then restored at startup and before unified retrieval/consolidation. The table is forced through tenant RLS and immutable after insertion. Ordinary dialogue and unverified episodes are not silently promoted into this ledger.
-\n## Durable character profiles
+
+## Durable character profiles
 
 Use `PostgresProfileRepository(connection_factory, system_templates=...)` as the `profiles` dependency in `CoreDeploymentDependencies` after applying migration `0038_character_profiles.sql`. User profile rows are forced through tenant RLS; private/public visibility is evaluated within the authenticated tenant, and owner checks apply to create/update/delete. System templates remain trusted code-owned `ProfileRecord` values and cannot be mutated through ordinary CRUD. This adapter does not replace the identity verifier or private asset authorization layer.
-\n## Queue-time identity version pinning
+
+## Queue-time identity version pinning
 
 When a queued job includes canonical face/pose references, the gateway validates the selected character profile and private reference ownership, then writes the resolved immutable profile version into the job payload. The worker therefore uses the same canonical profile snapshot that was validated when the job was accepted, even if a newer profile is registered before execution. The deployment must still provide the tenant-bound identity profile registry, reference bank, private asset service and trained extractors/conditioner.
-\n## Learning-cycle operations API
+
+## Learning-cycle operations API
 
 When `learning_run_store` is configured, also supply a stable `learning_worker_id` in `CoreDeploymentDependencies`. The authenticated `POST /v1/cognition/learning/runs/{run_id}` endpoint triggers one idempotent reconciliation/consolidation cycle; the authenticated `GET` endpoint at the same path returns its tenant/model-scoped status. The API does not accept a corpus or candidate activation. External periodic scheduling remains deployment-owned and should use the same stable run IDs and store contract.
-\n## Typed identity persistence wiring
+
+## Typed identity persistence wiring
 
 `CoreDeploymentDependencies.identity_connection_factory` is the typed PostgreSQL connection-factory hook for the gateway's identity persistence. When configured, the gateway constructs `PostgresIdentityReferenceBank` and `PostgresCharacterIdentityProfileRegistry` and binds them to the authenticated tenant. The full identity-generation path still requires private asset storage plus verified face and pose extractors; supply those through the existing gateway adapter options. Apply migrations `0029_character_identity_profiles.sql`, `0030_identity_references.sql` and `0031_identity_reference_rights.sql`.
-\n## Dense memory indexing
+
+## Dense memory indexing
 
 Apply migration `0039_dense_memory_vectors.sql` on a PostgreSQL deployment with the pgvector extension available. Construct `PostgresDenseMemoryRetriever(connection_factory, encoder, dimension=..., encoder_id=..., encoder_fingerprint=...)` and pass it as `dense_retriever` to `NativeCognitiveSystem` / `with_postgres_memory`. When the same adapter is configured, rights-attested source chunks are indexed automatically after their provenance records persist. The encoder must be a deployment-supplied trained/validated model whose fingerprint remains stable for that model version.
