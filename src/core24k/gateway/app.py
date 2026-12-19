@@ -497,7 +497,7 @@ def create_app(
             return cognitive_system_factory(context)
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail="tenant cognitive runtime access denied") from exc
-        except (TypeError, ValueError, RuntimeError) as exc:
+        except Exception as exc:
             raise HTTPException(status_code=503, detail="tenant cognitive runtime is unavailable") from exc
     app.state.native_video_generation_enabled = video_model_registry is not None
     if resource_scheduler is not None and worker_secret_resolver is not None and worker_nonce_store is not None:
