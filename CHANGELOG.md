@@ -1,3 +1,6 @@
+## 2026-12-19 — Dense retrieval tenant/context binding
+- Dense candidate records now carry both tenant ID and exact memory context reference; unified memory rejects any result that does not match the authenticated tenant and current model scope. Deployment docs require the provider to echo these values. Commit: ad8f7a887164a72ec8a39babdcf6127e378e679b. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Cognitive memory search route registration fix
 - Corrected an indentation defect on the authenticated `/v1/cognition/memory/search` decorator that prevented the route from being registered as a top-level gateway endpoint. The memory-record ingestion route and search route are now sibling routes in the app factory.
 - Static source inspection only; no tests, CI, or deployment run. Commit: b6161cb27976dc76ddbb6fcfa0fc98195de1f491.
