@@ -203,6 +203,38 @@ class PostgresLearningRunStore:
                     if cursor.rowcount != 1:
                         raise RuntimeError("learning run lease lost; stale worker cannot commit")
 
+    def history(
+        self, *, context: PrincipalContext, model_id: str,
+        context_ref: str, limit: int = 50,
+    ) -> tuple[LearningRunRecord, ...]:
+        """List bounded run history for exactly one authenticated tenant/model scope."""
+        tenant, model, scope, _ = self._scope(
+            context, model_id, context_ref, "_history_query_",
+        )
+        if type(limit) is not int or not 1 <= limit <= 200:
+            raise ValueError("history limit must be between 1 and 200")
+        with self._connection_factory() as connection:
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    self._install_tenant(cursor, context)
+                    cursor.execute(
+                        """SELECT run_id, status, attempt, worker_id, lease_until,
+                                  result_json, error_code, created_at, updated_at
+                           FROM core_learning_runs
+                           WHERE tenant_id=%s AND model_id=%s AND context_ref=%s
+                           ORDER BY created_at DESC, run_id DESC LIMIT %s""",
+                        (tenant, model, scope, limit),
+                    )
+                    rows = cursor.fetchall()
+        records = []
+        for row in rows:
+            payload = row[5] if isinstance(row[5], dict) or row[5] is None else json.loads(row[5])
+            records.append(LearningRunRecord(
+                tenant, model, scope, str(row[0]), str(row[1]), int(row[2]),
+                row[3], row[4], payload, row[6], row[7], row[8],
+            ))
+        return tuple(records)
+
     def get(
         self, *, context: PrincipalContext, model_id: str,
         context_ref: str, run_id: str,
