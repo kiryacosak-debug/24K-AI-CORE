@@ -66,8 +66,8 @@ class PostgresLearningRunStore:
             raise ValueError("model_id, context_ref, and run_id must be bounded non-empty strings")
         tenant_id = context.tenant.tenant_id
         scope = context_ref.strip()
-        if not scope.startswith(tenant_id + ":") or not scope[len(tenant_id) + 1:]:
-            raise PermissionError("context_ref must be bound to the authenticated tenant")
+        if scope != tenant_id + ":" + model_id.strip():
+            raise PermissionError("learning context_ref must match the authenticated tenant and model")
         return tenant_id, model_id.strip(), scope, run_id.strip()
 
     @staticmethod
