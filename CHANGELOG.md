@@ -399,3 +399,8 @@
 - Routed conversation, audio, learning, memory and tool APIs through the authenticated tenant's cognitive system; added health readiness snapshots for cached tenant runtimes.
 - Added deployment-provider support for a trusted tenant cognitive builder and optional durable learning-run ledger. Native worker context remains explicitly single-tenant.
 - No tests, CI, or deployment run.
+
+## 2026-12-19 — Native bundle deployment provider
+- Added environment-driven loading of the native image/video/VAE bundle with exact architecture config matching, checkpoint digest/state validation and optional mandatory Ed25519 signature verification.
+- Added a verified tenant worker-context provider hook, stable worker identity and an optional native reference-conditioner provider hook.
+- Native worker composition remains disabled until actual trained artifacts, trusted worker context and compatible runtime dependencies are supplied. No tests, CI, or deployment run.
