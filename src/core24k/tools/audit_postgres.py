@@ -89,3 +89,31 @@ def build_postgres_tool_executor(
         execution_boundary=execution_boundary,
         audit_sink=PostgresToolAuditStore(connection_factory),
     )
+
+
+
+def build_bubblewrap_postgres_tool_executor(
+    registry: ToolRegistry,
+    authorizer: ToolAuthorizer,
+    *,
+    connection_factory: Callable[[], ContextManager[Any]],
+    bubblewrap_path: str | None = None,
+    python_executable: str | None = None,
+    source_root: str | None = None,
+    max_argument_bytes: int = 64 * 1024,
+    max_result_bytes: int = 256 * 1024,
+) -> ToolExecutor:
+    """Compose durable audit with Linux namespace/process isolation for risky tools."""
+    from core24k.tools.bubblewrap import BubblewrapToolExecutionBoundary
+
+    boundary = BubblewrapToolExecutionBoundary(
+        bubblewrap_path=bubblewrap_path,
+        python_executable=python_executable,
+        source_root=source_root,
+    )
+    return build_postgres_tool_executor(
+        registry, authorizer, connection_factory=connection_factory,
+        execution_boundary=boundary,
+        max_argument_bytes=max_argument_bytes,
+        max_result_bytes=max_result_bytes,
+    )
