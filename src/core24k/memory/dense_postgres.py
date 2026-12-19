@@ -35,8 +35,8 @@ class PostgresDenseMemoryRetriever:
             getattr(encoder, "encode_documents", None)
         ):
             raise TypeError("encoder must implement encode_query() and encode_documents()")
-        if type(dimension) is not int or not 1 <= dimension <= 16000:
-            raise ValueError("embedding dimension must be between 1 and 16000")
+        if type(dimension) is not int or not 1 <= dimension <= 2000:
+            raise ValueError("embedding dimension must be between 1 and 2000")
         if not isinstance(encoder_id, str) or not encoder_id.strip() or len(encoder_id) > 128:
             raise ValueError("encoder_id must be bounded and non-empty")
         if not isinstance(encoder_fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", encoder_fingerprint):
