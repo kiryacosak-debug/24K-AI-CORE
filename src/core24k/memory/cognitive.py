@@ -83,6 +83,34 @@ class DenseMemoryRetriever(Protocol):
 
 
 @dataclass(frozen=True)
+class MemoryRerankScore:
+    """One bounded relevance score for a candidate position in a reranker batch."""
+
+    candidate_index: int
+    score: float
+
+    def __post_init__(self) -> None:
+        if type(self.candidate_index) is not int or self.candidate_index < 0:
+            raise ValueError("candidate_index must be a non-negative integer")
+        if isinstance(self.score, bool) or not isinstance(self.score, (int, float)):
+            raise ValueError("rerank score must be numeric")
+        import math
+        if not math.isfinite(float(self.score)) or not 0.0 <= float(self.score) <= 1.0:
+            raise ValueError("rerank score must be finite and in [0, 1]")
+        object.__setattr__(self, "score", float(self.score))
+
+
+class MemoryReranker(Protocol):
+    """Deployment-provided trained/validated reranker over bounded candidate sets."""
+
+    def rerank(
+        self, query: str, candidates: Sequence["UnifiedMemoryHit"], *,
+        context_ref: str, tenant_id: str, context: object,
+    ) -> Sequence[MemoryRerankScore]:
+        ...
+
+
+@dataclass(frozen=True)
 class UnifiedMemoryHit:
     """One ranked memory item with an explicit epistemic status and provenance."""
 
@@ -137,7 +165,8 @@ class CognitiveMemory:
                  provenance: ProvenanceMemory | None = None,
                  error_tracker: RepeatedErrorTracker | None = None,
                  dense_retriever: DenseMemoryRetriever | None = None,
-                 episodic_store: object | None = None) -> None:
+                 episodic_store: object | None = None,
+                 reranker: MemoryReranker | None = None) -> None:
         self.episodic = episodic if episodic is not None else EpisodicMemory()
         self.semantic = semantic if semantic is not None else SemanticMemory()
         self.beliefs = beliefs if beliefs is not None else BeliefLedger()
@@ -151,6 +180,9 @@ class CognitiveMemory:
         ):
             raise TypeError("episodic_store must implement append() and load()")
         self.episodic_store = episodic_store
+        if reranker is not None and not callable(getattr(reranker, "rerank", None)):
+            raise TypeError("reranker must implement rerank()")
+        self.reranker = reranker
         self._verified_episode_ids: dict[str, set[str]] = {}
         self._decision_forecasts: dict[str, DecisionForecastRecord] = {}
 
@@ -784,6 +816,43 @@ class CognitiveMemory:
             -item.score, priority.get(item.status, 99), item.kind,
             item.content, item.source,
         ))
+        if self.reranker is not None and ranked_hits:
+            if context is None:
+                raise PermissionError("memory reranking requires an authenticated tenant context")
+            if getattr(getattr(context, "tenant", None), "tenant_id", None) != tenant_id.strip():
+                raise PermissionError("memory reranker context does not match tenant_id")
+            candidate_count = min(len(ranked_hits), max(limit * 8, limit))
+            candidates = tuple(ranked_hits[:candidate_count])
+            scores = self.reranker.rerank(
+                query, candidates, context_ref=context_ref.strip(),
+                tenant_id=tenant_id.strip(), context=context,
+            )
+            if not isinstance(scores, Sequence) or isinstance(scores, (str, bytes)):
+                raise TypeError("memory reranker must return a sequence of MemoryRerankScore")
+            if len(scores) != candidate_count:
+                raise ValueError("memory reranker must score every supplied candidate exactly once")
+            by_index: dict[int, float] = {}
+            for item in scores:
+                if not isinstance(item, MemoryRerankScore):
+                    raise TypeError("memory reranker returned an invalid score record")
+                if item.candidate_index >= candidate_count or item.candidate_index in by_index:
+                    raise ValueError("memory reranker returned an invalid or duplicate candidate index")
+                by_index[item.candidate_index] = item.score
+            if len(by_index) != candidate_count:
+                raise ValueError("memory reranker omitted one or more candidates")
+            reranked = [
+                UnifiedMemoryHit(
+                    kind=item.kind, status=item.status, content=item.content,
+                    score=0.75 * item.score + 0.25 * by_index[index],
+                    source=item.source, evidence_ids=item.evidence_ids, links=item.links,
+                )
+                for index, item in enumerate(candidates)
+            ]
+            reranked.sort(key=lambda item: (
+                -item.score, priority.get(item.status, 99), item.kind,
+                item.content, item.source,
+            ))
+            ranked_hits = reranked + ranked_hits[candidate_count:]
         return tuple(ranked_hits[:limit])
 
     def semantic_context_text(
