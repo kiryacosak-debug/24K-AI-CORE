@@ -203,6 +203,8 @@ class CognitiveMemory:
         self, episode: Episode, *, context_ref: str, context: object | None = None,
     ) -> None:
         """Persist a verified episode before exposing it to scoped learning."""
+        if not isinstance(episode, Episode):
+            raise TypeError("episode must be an Episode")
         if not isinstance(context_ref, str) or not context_ref.strip():
             raise ValueError("context_ref must be non-empty")
         scope = context_ref.strip()
