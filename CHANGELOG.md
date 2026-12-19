@@ -376,3 +376,10 @@
 \n## 2026-12-19 — Signed checkpoint deployment gate
 - Added an explicit deployment setting that fails startup unless all native image/video/autoencoder checkpoint manifests were verified against the trusted Ed25519 public key.
 - Local-development default remains opt-in; production provider must enable it. No tests, CI, or deployment run.
+
+## 2026-12-19 — Concrete production provider and identity runtime wiring
+- Added a built-in OIDC/JWKS + PostgreSQL + private S3 environment provider with migration/RLS preflight and S3 Block Public Access enforcement.
+- Added optional PostgreSQL remote-worker scheduling with per-worker HMAC secrets, durable nonce replay protection and a separate BYPASSRLS outbox relay role.
+- Added provider-side checksum-verified YuNet/AuraFace and rights-attested ONNX whole-body pose wiring, including canonical body-geometry landmark extraction; durable identity storage can now be configured without pretending extractors are trained/available.
+- Expanded health/readiness and the existing UI to expose deployment storage, scheduler and identity-extractor readiness. Updated the master checklist and known-issues register.
+- No tests, CI, merge or deployment run.
