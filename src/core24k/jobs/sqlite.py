@@ -312,6 +312,15 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
                 self._save(db, updated)
                 self._event(db, updated, worker_id, "job.lease_expired",
                             JobStatus.RUNNING, status, now, "lease_expired")
+                if status is JobStatus.QUEUED:
+                    # A recovered job must be dispatchable again after a process/worker crash.
+                    db.execute(
+                        """UPDATE generation_resource_outbox
+                        SET state='pending',available_at=?,lease_token=NULL,
+                            lease_expires_at=NULL,last_error=NULL,result_synced=0,updated_at=?
+                        WHERE job_id=? AND state IN ('dispatched','dispatching')""",
+                        (now, now, old.job_id),
+                    )
             query = f"""SELECT {_COLUMNS} FROM generation_jobs
                 WHERE tenant_id=? AND status='queued' AND cancel_requested=0 AND available_at<=?"""
             args: tuple[object, ...] = (context.tenant.tenant_id, now)
@@ -401,6 +410,14 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
             event = "job.retry_scheduled" if status is JobStatus.QUEUED else "job.failed"
             self._event(db, updated, job.lease_owner or job.owner_subject, event,
                         JobStatus.RUNNING, status, now, error_code)
+            if status is JobStatus.QUEUED:
+                db.execute(
+                    """UPDATE generation_resource_outbox
+                    SET state='pending',available_at=?,lease_token=NULL,
+                        lease_expires_at=NULL,last_error=NULL,result_synced=0,updated_at=?
+                    WHERE job_id=? AND state IN ('dispatched','dispatching')""",
+                    (updated.available_at, now, job_id),
+                )
             return updated
 
     def cancel(self, job_id: str, context: PrincipalContext, now: float) -> GenerationJob:
