@@ -225,13 +225,20 @@ class CognitiveMemory:
         if not isinstance(tenant_id, str) or not tenant_id.strip():
             raise PermissionError("authenticated tenant context is required")
         episodes = self.episodic_store.load(context=context, context_ref=context_ref.strip())
-        existing = {item.event_id for item in self.episodic.all()}
+        existing = {item.event_id: item for item in self.episodic.all()}
         restored = 0
-        verified = self._verified_episode_ids.setdefault(context_ref.strip(), set())
+        scope = context_ref.strip()
+        verified = self._verified_episode_ids.setdefault(scope, set())
         for episode in episodes:
-            if episode.event_id not in existing:
+            prior = existing.get(episode.event_id)
+            if prior is not None and prior != episode:
+                raise ValueError("stored event ID collides with a different in-memory episode")
+            for other_scope, identifiers in self._verified_episode_ids.items():
+                if other_scope != scope and episode.event_id in identifiers:
+                    raise ValueError("stored event ID is already verified in another cognitive context")
+            if prior is None:
                 self.episodic.add(episode)
-                existing.add(episode.event_id)
+                existing[episode.event_id] = episode
                 restored += 1
             verified.add(episode.event_id)
         return restored
