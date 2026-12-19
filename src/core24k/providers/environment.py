@@ -196,6 +196,8 @@ def build_environment_dependencies(
     required_tables = (
         "core_generation_jobs",
         "core_generation_job_events",
+        "core_outbox",
+        "generation_resource_outbox",
         "core_character_profiles",
         "core_profile_assets",
         "core_audit_events",
