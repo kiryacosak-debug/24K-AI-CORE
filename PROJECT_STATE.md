@@ -1,3 +1,7 @@
+## Latest gateway route reconciliation (2026-12-19)
+- Removed a duplicate POST registration for the cognitive tool endpoint. The remaining handler delegates through the canonical orchestrator and fails clearly if it is unavailable.
+- Static source change only; no runtime validation, tests, CI, or deployment. Commit: `0fb6928e1d16db58422e6416890ba69e5b407740`.
+
 ## Latest safe-tool isolation gate (2026-12-19)
 - Mutating/external tool handlers now require an injected deployment-owned ToolExecutionBoundary; without it, execution is rejected even when a valid approval exists. Tool specs carry a bounded timeout (5s default, 300s maximum) for the boundary to enforce.
 - This is a fail-closed contract, not an actual sandbox runner. Durable audit logging and a concrete isolated executor remain blockers. Commit: `f5893c992d6fef23d8b544c9c178fbdbe0126663`. No tests, CI, or deployment run.
