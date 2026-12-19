@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import secrets
 import json
 from enum import Enum
 import math
@@ -173,6 +176,55 @@ class ToolExecutionResult:
     result: Any
 
 
+@dataclass(frozen=True)
+class ToolAuditEvent:
+    """Append-only audit event; payloads are represented only by SHA-256 digests."""
+
+    event_id: str
+    invocation_id: str
+    tool_name: str
+    tool_version: str
+    risk: str
+    phase: str
+    occurred_at: datetime
+    arguments_sha256: str
+    result_sha256: str | None = None
+    reason_code: str | None = None
+
+    def __post_init__(self) -> None:
+        for name, maximum in (
+            ("event_id", 128), ("invocation_id", 128), ("tool_name", 128),
+            ("tool_version", 64), ("risk", 32), ("phase", 32),
+            ("arguments_sha256", 64),
+        ):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip() or len(value) > maximum:
+                raise ValueError(f"{name} must be a bounded non-empty string")
+        if self.phase not in {"started", "denied", "succeeded", "failed"}:
+            raise ValueError("invalid tool audit phase")
+        if self.risk not in {item.value for item in ToolRisk}:
+            raise ValueError("invalid tool audit risk")
+        if not isinstance(self.occurred_at, datetime) or self.occurred_at.tzinfo is None:
+            raise ValueError("occurred_at must be timezone-aware")
+        if self.result_sha256 is not None and (
+            not isinstance(self.result_sha256, str) or len(self.result_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in self.result_sha256)
+        ):
+            raise ValueError("result_sha256 must be a lowercase SHA-256 digest")
+        if self.reason_code is not None and (
+            not isinstance(self.reason_code, str) or len(self.reason_code) > 64
+            or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789_.-" for char in self.reason_code)
+        ):
+            raise ValueError("reason_code must be a bounded lowercase code")
+
+
+class ToolAuditSink(Protocol):
+    """Durable tenant-scoped append-only audit ledger."""
+
+    def append(self, event: ToolAuditEvent, *, context: PrincipalContext) -> None:
+        ...
+
+
 class ToolExecutionBoundary(Protocol):
     """Deployment-owned isolated runner for risky handlers.
 
@@ -203,6 +255,7 @@ class ToolExecutor:
         max_argument_bytes: int = 64 * 1024,
         max_result_bytes: int = 256 * 1024,
         execution_boundary: ToolExecutionBoundary | None = None,
+        audit_sink: ToolAuditSink | None = None,
     ) -> None:
         if not isinstance(registry, ToolRegistry):
             raise TypeError("registry must be a ToolRegistry")
@@ -221,6 +274,9 @@ class ToolExecutor:
         if execution_boundary is not None and not callable(getattr(execution_boundary, "execute", None)):
             raise TypeError("execution_boundary must implement execute()")
         self.execution_boundary = execution_boundary
+        if audit_sink is not None and not callable(getattr(audit_sink, "append", None)):
+            raise TypeError("audit_sink must implement append()")
+        self.audit_sink = audit_sink
 
     @staticmethod
     def _json_size(value: Any, *, label: str) -> int:
@@ -233,57 +289,108 @@ class ToolExecutor:
             raise ValueError(f"{label} must contain finite JSON-compatible values") from exc
         return len(encoded)
 
+    def _audit(
+        self, *, invocation: ToolInvocation, spec: ToolSpec | None,
+        context: PrincipalContext, phase: str, arguments_sha256: str,
+        result_sha256: str | None = None, reason_code: str | None = None,
+    ) -> None:
+        if self.audit_sink is None:
+            raise RuntimeError("durable tenant-scoped tool audit sink is not configured")
+        self.audit_sink.append(
+            ToolAuditEvent(
+                event_id=secrets.token_urlsafe(24),
+                invocation_id=invocation.invocation_id,
+                tool_name=spec.name if spec is not None else invocation.tool_name,
+                tool_version=spec.version if spec is not None else "unknown",
+                risk=spec.risk.value if spec is not None else ToolRisk.READ_ONLY.value,
+                phase=phase, occurred_at=datetime.now(timezone.utc),
+                arguments_sha256=arguments_sha256,
+                result_sha256=result_sha256, reason_code=reason_code,
+            ),
+            context=context,
+        )
+
     def execute(
-        self,
-        invocation: ToolInvocation,
-        *,
-        context: PrincipalContext,
+        self, invocation: ToolInvocation, *, context: PrincipalContext,
         approval_token: str | None = None,
     ) -> ToolExecutionResult:
         if not isinstance(invocation, ToolInvocation):
             raise TypeError("invocation must be a ToolInvocation")
         if not isinstance(context, PrincipalContext):
             raise TypeError("authenticated PrincipalContext is required")
-        if self._json_size(invocation.arguments, label="tool arguments") > self.max_argument_bytes:
+        if self.audit_sink is None:
+            raise RuntimeError("durable tenant-scoped tool audit sink is not configured")
+        raw_size = self._json_size(invocation.arguments, label="tool arguments")
+        if raw_size > self.max_argument_bytes:
             raise ValueError("tool arguments exceed the configured size limit")
+        arguments_sha256 = hashlib.sha256(
+            json.dumps(invocation.arguments, ensure_ascii=False, allow_nan=False,
+                       sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
         spec = self.registry.get(invocation.tool_name)
-        # Authorization derives permissions from the verified context, never request fields.
         authorization = self.authorizer.authorize(
-            context=context,
-            invocation=invocation,
-            spec=spec,
+            context=context, invocation=invocation, spec=spec,
             approval_token=approval_token,
         )
         if not isinstance(authorization, ToolAuthorization):
             raise TypeError("authorizer must return ToolAuthorization")
-        if not authorization.allowed:
+        if not authorization.allowed or (spec.approval_required and not authorization.approved):
+            self._audit(
+                invocation=invocation, spec=spec, context=context, phase="denied",
+                arguments_sha256=arguments_sha256, reason_code="authorization_denied",
+            )
             raise PermissionError(authorization.reason or "tool permission denied")
-        if spec.approval_required and not authorization.approved:
-            raise PermissionError("explicit approval is required for this tool invocation")
         validated = spec.validate_arguments(invocation.arguments)
         if not isinstance(validated, Mapping):
+            self._audit(
+                invocation=invocation, spec=spec, context=context, phase="denied",
+                arguments_sha256=arguments_sha256, reason_code="argument_validation_failed",
+            )
             raise TypeError("tool argument validator must return a mapping")
         if self._json_size(validated, label="validated tool arguments") > self.max_argument_bytes:
-            raise ValueError("validated tool arguments exceed the configured size limit")
-        if spec.risk is ToolRisk.READ_ONLY:
-            result = spec.handler(context, validated)
-        else:
-            if self.execution_boundary is None:
-                raise RuntimeError(
-                    "mutating and external tools require a deployment-owned isolated execution boundary"
-                )
-            result = self.execution_boundary.execute(
-                handler=spec.handler,
-                context=context,
-                arguments=validated,
-                timeout_seconds=float(spec.timeout_seconds),
-                max_result_bytes=self.max_result_bytes,
+            self._audit(
+                invocation=invocation, spec=spec, context=context, phase="denied",
+                arguments_sha256=arguments_sha256, reason_code="argument_size_exceeded",
             )
-        if self._json_size(result, label="tool result") > self.max_result_bytes:
-            raise ValueError("tool result exceeds the configured size limit")
+            raise ValueError("validated tool arguments exceed the configured size limit")
+        validated_digest = hashlib.sha256(
+            json.dumps(validated, ensure_ascii=False, allow_nan=False,
+                       sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        self._audit(
+            invocation=invocation, spec=spec, context=context, phase="started",
+            arguments_sha256=validated_digest,
+        )
+        try:
+            if spec.risk is ToolRisk.READ_ONLY:
+                result = spec.handler(context, validated)
+            else:
+                if self.execution_boundary is None:
+                    raise RuntimeError(
+                        "mutating and external tools require a deployment-owned isolated execution boundary"
+                    )
+                result = self.execution_boundary.execute(
+                    handler=spec.handler, context=context, arguments=validated,
+                    timeout_seconds=float(spec.timeout_seconds),
+                    max_result_bytes=self.max_result_bytes,
+                )
+            if self._json_size(result, label="tool result") > self.max_result_bytes:
+                raise ValueError("tool result exceeds the configured size limit")
+            result_digest = hashlib.sha256(
+                json.dumps(result, ensure_ascii=False, allow_nan=False,
+                           sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+        except Exception:
+            self._audit(
+                invocation=invocation, spec=spec, context=context, phase="failed",
+                arguments_sha256=validated_digest, reason_code="execution_failed",
+            )
+            raise
+        self._audit(
+            invocation=invocation, spec=spec, context=context, phase="succeeded",
+            arguments_sha256=validated_digest, result_sha256=result_digest,
+        )
         return ToolExecutionResult(
-            invocation_id=invocation.invocation_id,
-            tool_name=spec.name,
-            tool_version=spec.version,
-            result=result,
+            invocation_id=invocation.invocation_id, tool_name=spec.name,
+            tool_version=spec.version, result=result,
         )
