@@ -1,3 +1,8 @@
+## 2026-12-19 — Dense retrieval integration contract
+- Added a typed deployment adapter for trained dense retrieval. Unified memory now accepts tenant/context-scoped candidates only when the adapter returns bounded, rights-verified records with finite similarity scores; dense results enter the existing reciprocal-rank fusion as a separate channel and remain epistemically labeled as unverified source claims.
+- Wired the adapter through the cognitive system, including PostgreSQL composition. Gateway /health and the existing UI readiness panel now expose whether trained dense retrieval is configured.
+- No embeddings are fabricated and no default lexical path is mislabeled dense. The trained encoder/vector index and associative similarity provider remain deployment blockers. Commits: cb9852c46df5cb3b07f37e6872bbdf9a8d59ea7e, 4b1f3fee4e8093a5bedf5e51c5a57e4ae48ace52, b8d463056c08052ac067b7d423adcb53202848dc, 2877790d8117c02ac067b7d423adcb53202848dc, dffc5eef1902fe9714a3953172bc18548ecae666, ca4a9565989d06bfc416172aa21c144e0fe0418d, b8f65e8a1ca68f123b2199501a88c5a7230678f2, ec0c00894325b8263e81d3d44df9607379fce1e4. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Strict tokenizer fingerprint override
 - Candidate staging now distinguishes an omitted tokenizer fingerprint from an explicitly empty one; invalid supplied values cannot silently fall back to the runtime's expected fingerprint.
 - Commit: `00bf7737b6b3a0c3d6824b643c8ee24700512edc`. No tests, CI, or deployment run.
