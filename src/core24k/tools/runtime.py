@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from enum import Enum
 from typing import Any, Callable, Mapping, Protocol
 
@@ -169,13 +170,39 @@ class ToolExecutionResult:
 class ToolExecutor:
     """Execute only registered tools after server-side tenant and approval checks."""
 
-    def __init__(self, registry: ToolRegistry, authorizer: ToolAuthorizer) -> None:
+    def __init__(
+        self,
+        registry: ToolRegistry,
+        authorizer: ToolAuthorizer,
+        *,
+        max_argument_bytes: int = 64 * 1024,
+        max_result_bytes: int = 256 * 1024,
+    ) -> None:
         if not isinstance(registry, ToolRegistry):
             raise TypeError("registry must be a ToolRegistry")
         if not callable(getattr(authorizer, "authorize", None)):
             raise TypeError("authorizer must implement authorize()")
+        for name, value in (
+            ("max_argument_bytes", max_argument_bytes),
+            ("max_result_bytes", max_result_bytes),
+        ):
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
         self.registry = registry
         self.authorizer = authorizer
+        self.max_argument_bytes = max_argument_bytes
+        self.max_result_bytes = max_result_bytes
+
+    @staticmethod
+    def _json_size(value: Any, *, label: str) -> int:
+        try:
+            encoded = json.dumps(
+                value, ensure_ascii=False, allow_nan=False,
+                sort_keys=True, separators=(",", ":"),
+            ).encode("utf-8")
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"{label} must contain finite JSON-compatible values") from exc
+        return len(encoded)
 
     def execute(
         self,
@@ -188,6 +215,8 @@ class ToolExecutor:
             raise TypeError("invocation must be a ToolInvocation")
         if not isinstance(context, PrincipalContext):
             raise TypeError("authenticated PrincipalContext is required")
+        if self._json_size(invocation.arguments, label="tool arguments") > self.max_argument_bytes:
+            raise ValueError("tool arguments exceed the configured size limit")
         spec = self.registry.get(invocation.tool_name)
         # Authorization derives permissions from the verified context, never request fields.
         authorization = self.authorizer.authorize(
@@ -205,7 +234,11 @@ class ToolExecutor:
         validated = spec.validate_arguments(invocation.arguments)
         if not isinstance(validated, Mapping):
             raise TypeError("tool argument validator must return a mapping")
+        if self._json_size(validated, label="validated tool arguments") > self.max_argument_bytes:
+            raise ValueError("validated tool arguments exceed the configured size limit")
         result = spec.handler(context, validated)
+        if self._json_size(result, label="tool result") > self.max_result_bytes:
+            raise ValueError("tool result exceeds the configured size limit")
         return ToolExecutionResult(
             invocation_id=invocation.invocation_id,
             tool_name=spec.name,
