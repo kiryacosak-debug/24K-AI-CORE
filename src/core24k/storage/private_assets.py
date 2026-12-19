@@ -27,6 +27,7 @@ class AssetKind(str, Enum):
     NATIVE_IMAGE = "native_image"
     NATIVE_VIDEO = "native_video"
     AUDIO_INPUT = "audio_input"
+    POSE_SEQUENCE = "pose_sequence"
 
 
 @dataclass(frozen=True)
@@ -262,6 +263,74 @@ class PrivateAssetService:
                         "rights_provenance": rights_provenance.strip()[:1000],
                     },
                 ), context)
+        except Exception:
+            if created:
+                try:
+                    self._metadata.delete(asset_id, context)
+                except Exception:
+                    pass
+            self._objects.delete(object_key)
+            raise
+        return record
+
+    def upload_pose_sequence(
+        self, *, profile_id: str, content: bytes,
+        rights_verified: bool, rights_provenance: str,
+        context: PrincipalContext,
+    ) -> AssetMetadata:
+        """Store an explicitly rights-attested MP4 as a private pose-sequence input."""
+        if rights_verified is not True:
+            raise PermissionError("pose-sequence ingestion requires explicit rights confirmation")
+        if (
+            not isinstance(rights_provenance, str)
+            or not rights_provenance.strip()
+            or len(rights_provenance.strip()) > 1000
+        ):
+            raise ValueError("pose-sequence rights provenance is required")
+        if (
+            not isinstance(content, bytes) or len(content) < 12
+            or len(content) > 32 * 1024 * 1024
+            or content[4:8] != b"ftyp"
+        ):
+            raise AssetStorageError("pose-sequence input must be a valid bounded MP4 container")
+        profile = self._profiles.get(profile_id, context)
+        if not can_update_profile(profile, context.principal):
+            raise ProfileAccessError("only the profile owner may add pose-sequence assets")
+        tenant_id = context.tenant.tenant_id
+        namespace = sha256(tenant_id.encode("utf-8")).hexdigest()[:24]
+        asset_id = str(uuid4())
+        object_key = f"private/{namespace}/assets/{asset_id}"
+        record = AssetMetadata(
+            asset_id=asset_id, tenant_id=tenant_id,
+            owner_subject=context.principal.user_id, profile_id=profile_id,
+            object_key=object_key, asset_kind=AssetKind.POSE_SEQUENCE,
+            content_sha256=sha256(content).hexdigest(),
+            media_type="video/mp4", byte_size=len(content),
+        )
+        self._objects.put_private(object_key, content, record.media_type)
+        created = False
+        try:
+            self._metadata.create(record, context)
+            created = True
+            if self._audit is not None:
+                self._audit.append(
+                    AuditEventDraft(
+                        tenant_id=tenant_id,
+                        actor_subject=context.principal.user_id,
+                        action="asset.pose_sequence_uploaded",
+                        resource_type="profile_assets",
+                        resource_id=profile_id,
+                        metadata={
+                            "asset_id": asset_id,
+                            "content_sha256": record.content_sha256,
+                            "media_type": record.media_type,
+                            "byte_size": record.byte_size,
+                            "rights_verified": True,
+                            "rights_provenance": rights_provenance.strip()[:1000],
+                        },
+                    ),
+                    context,
+                )
         except Exception:
             if created:
                 try:
