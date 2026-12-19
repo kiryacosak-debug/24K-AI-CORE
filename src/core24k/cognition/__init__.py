@@ -33,6 +33,8 @@ __all__ = [
     "project_supported_beliefs", "EvidenceGroundedPlanner", "GroundedPlan",
     "PlanExecutionObserver", "PlanObservation", "CognitiveObservationReconciler",
     "InvalidCognitiveObservation", "proposition_fact",
+    "TenantCognitiveBuilderConfig", "TrustedTenantCognitiveBuilder", "TenantCognitiveSystemFactory",
 ]
 
 from .tenant_factory import TenantCognitiveSystemFactory
+from .tenant_builder import TenantCognitiveBuilderConfig, TrustedTenantCognitiveBuilder
