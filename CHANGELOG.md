@@ -124,3 +124,10 @@
 - Added self/events/cancel navigation links pointing only to endpoints that exist. No speculative result URL is exposed.
 - Commits: `8cfaaa9b4621a21bcc2b0af08468e8b97cbff63b`, `5da3666e3eacabf850fa4d4803d8b177640d780e`.
 - No tests, CI or deployment run.
+
+
+## 2026-12-19 — Authenticated private job-result retrieval
+- Added `GET /v1/jobs/{job_id}/result` to `src/core24k/gateway/app.py`. It first resolves the job through the authenticated owner's repository scope, requires a succeeded job, accepts only opaque `private-asset://` result references, reads through `PrivateAssetService`, and verifies the result asset belongs to the job's profile and is a native image/video.
+- Responses are streamed with private/no-store and nosniff headers. The job serializer advertises the result link only after success.
+- Commits: `12904d071d20a7bb737e0e259b3aed29ae6198e6`, `5125e1349b1a5aa2b619f8a36a3777c7f80b8a38`.
+- No tests, CI or deployment run.
