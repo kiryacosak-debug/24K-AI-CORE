@@ -373,4 +373,6 @@
 \n## 2026-12-19 — Checkpoint signature readiness
 - Added per-checkpoint manifest-signature verification state and `/health` + UI reporting for the complete native image/video/autoencoder bundle.
 - No tests, CI, or deployment run.
-\n## 2026-12-19 — Signed checkpoint deployment gate\n- Added an explicit deployment setting that fails startup unless all native image/video/autoencoder checkpoint manifests were verified against the trusted Ed25519 public key.\n- Local-development default remains opt-in; production provider must enable it. No tests, CI, or deployment run.\n
+\n## 2026-12-19 — Signed checkpoint deployment gate
+- Added an explicit deployment setting that fails startup unless all native image/video/autoencoder checkpoint manifests were verified against the trusted Ed25519 public key.
+- Local-development default remains opt-in; production provider must enable it. No tests, CI, or deployment run.
