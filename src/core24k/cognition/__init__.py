@@ -23,7 +23,7 @@ __all__ = [
     "CognitiveOrchestrator", "CognitiveOrchestrationResult",
     "ActionOperator", "BeliefAssessment", "BeliefLedger", "BeliefProjection",
     "CandidateAudit", "ClaimAudit", "CognitiveCycle", "CognitiveGenerationResult", "CognitiveLearningRelease", "CognitiveConversationResult", "CognitiveThoughtResult", "CognitiveSystemStatus",
-    "NativeCognitiveSystem", "ReplannedExecution", "VerifiedExperienceCycle", "CognitiveLearningCycleResult", "DecisionCandidate", "DecisionEngine",
+    "NativeCognitiveSystem", "TenantCognitiveSystemFactory", "ReplannedExecution", "VerifiedExperienceCycle", "CognitiveLearningCycleResult", "DecisionCandidate", "DecisionEngine",
     "DecisionResult", "DecisionForecastRecord", "ForecastCalibrationSummary", "ExperienceCandidateAudit", "ExperienceDecisionCandidate", "ExperienceDecisionEngine", "ExperienceDecisionResult", "BeliefStatus", "Evidence", "PlanResult", "Proposition",
     "ReasoningErrorKind", "ReasoningRevisionLedger", "PostgresReasoningRevisionStore", "RevisionDecision",
     "RevisionProposal", "RevisionStatus", "RevisionEvaluation", "RevisionProposalEvaluator",
@@ -34,3 +34,5 @@ __all__ = [
     "PlanExecutionObserver", "PlanObservation", "CognitiveObservationReconciler",
     "InvalidCognitiveObservation", "proposition_fact",
 ]
+
+from .tenant_factory import TenantCognitiveSystemFactory
