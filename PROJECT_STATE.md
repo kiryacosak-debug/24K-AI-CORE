@@ -1,3 +1,8 @@
+## Latest private temporal pose-sequence pipeline (2026-12-19)
+- Added `AssetKind.POSE_SEQUENCE`, rights-attested private MP4 upload, audit provenance and PostgreSQL migration 0040. The gateway exposes a profile-scoped upload endpoint and validates tenant, owner, profile and asset kind at queued job submission.
+- Added `PrivateVideoPoseSequenceLoader`: reads only through the private asset service, restricts ffmpeg to local file/pipe protocols, bounds input size/duration/frame count/output size/time, runs the configured ONNX pose runtime on sampled frames, rejects ambiguous people and returns finite frame-aligned `[1,T,K,3]` keypoints. The existing Video UI now supports upload and selecting the pose-sequence asset ID.
+- The built-in provider wires the loader when rights-attested pose weights are configured. Actual pose weights, trained native identity projection checkpoint and live native reference-conditioner acceptance remain external. No tests, CI, or deployment run.
+
 ## Latest native bundle deployment integration (2026-12-19)
 - The built-in provider can now load a real native image/video/VAE bundle from operator-supplied paths and exact JSON configs, verify SHA-256/architecture/strict state dictionaries, enforce the trusted Ed25519 public key, and compose a native worker only with a valid tenant-bound worker context, configured cognitive builder and stable worker ID.
 - Added an optional native reference-conditioner provider hook receiving the verified bundle, tenant worker context, private assets and configured face/pose extractors. It does not invent the trained projection weights; without that hook, reference-conditioned native generation remains unavailable.
