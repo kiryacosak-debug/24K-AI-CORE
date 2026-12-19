@@ -1,3 +1,7 @@
+## 2026-12-19 — Duplicate tool route removal
+- Source inspection found two POST handlers registered for the same authenticated cognitive tool endpoint, with separate direct-system and orchestrator dispatch paths. Removed the duplicate and kept one canonical orchestrator route with an explicit unavailable response when the orchestrator is absent.
+- This avoids route-order ambiguity and keeps tool execution under the central cognitive lifecycle. Commit: `0fb6928e1d16db58422e6416890ba69e5b407740`. Static source inspection only; no tests, CI, or deployment run.
+
 ## 2026-12-19 — Fail-closed risky tool execution
 - Added a deployment-owned ToolExecutionBoundary contract carrying a hard timeout and result-size budget. Mutating/external tools now fail closed unless this isolated boundary is configured; they cannot silently execute inline after approval.
 - Tool specs now declare a bounded timeout (default 5 seconds, maximum 300 seconds). Read-only allowlisted tools retain the direct handler path; argument/result JSON size limits remain enforced.
