@@ -572,9 +572,6 @@ def build_environment_dependencies(
         learning_worker_id=learning_worker_id,
         repository=repository, profiles=profiles, assets=assets,
         identity_connection_factory=connection_factory,
-        require_signed_checkpoint_manifests=_boolean(
-            env, "CORE_REQUIRE_SIGNED_CHECKPOINTS", False,
-        ),
         gateway_options=gateway_options,
     )
 
