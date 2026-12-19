@@ -969,6 +969,30 @@ class NativeCognitiveSystem:
             history_turns=len(history) // 2,
         )
 
+    def conversation_history(
+        self, *, context: PrincipalContext, conversation_id: str,
+        limit: int = 24,
+    ) -> tuple[CognitiveConversationTurn, ...]:
+        """Return bounded dialogue history for the authenticated tenant only.
+
+        Conversation turns remain working context, not verified knowledge.
+        Durable stores are always queried with the authenticated context.
+        """
+        self._authorize(context)
+        if not isinstance(conversation_id, str) or not conversation_id.strip():
+            raise ValueError("conversation_id must be non-empty")
+        if type(limit) is not int or limit < 0 or limit > 100:
+            raise ValueError("limit must be between 0 and 100")
+        if self.conversation_store is not None:
+            turns = self.conversation_store.load(
+                context=context, conversation_id=conversation_id, limit=limit,
+            )
+        else:
+            turns = tuple(self._conversations.get(
+                (context.tenant.tenant_id, conversation_id.strip()), (),
+            )[-limit:]) if limit else ()
+        return tuple(turns)
+
     def clear_conversation(
         self, *, context: PrincipalContext, conversation_id: str,
     ) -> bool:
