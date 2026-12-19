@@ -42,6 +42,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Wire authenticated cognition turn through orchestrator, thought cycle, tenant-scoped memory, durable conversation and native generation.
 - [x] Persist conversation history through configured PostgreSQL or SQLite fallback.
 - [x] Expose authenticated tenant-scoped conversation history retrieval and restore the active conversation after page reload using tab-scoped session state.
+- [x] Add authenticated tenant-scoped deletion for one selected working conversation and expose a clear-current-history control in the existing conversation UI.
 - [x] Connect rights-attested audio upload/normalization to cognitive orchestration and optional associative-memory ingestion.
 - [x] Keep ASR explicitly checkpoint-gated and report untrained status honestly.
 - [x] Expose /health liveness separately from component readiness and list exact missing dependencies.
