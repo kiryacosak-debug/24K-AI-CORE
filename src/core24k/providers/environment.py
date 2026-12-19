@@ -183,6 +183,7 @@ def _load_native_reference_conditioner(
     assets: Any,
     identity_feature_extractor: Any,
     pose_feature_extractor: Any,
+    pose_sequence_loader: Any,
 ):
     module_name, separator, attribute = specification.partition(":")
     if not separator or not module_name.strip() or not attribute.strip():
@@ -197,6 +198,7 @@ def _load_native_reference_conditioner(
         assets=assets,
         identity_feature_extractor=identity_feature_extractor,
         pose_feature_extractor=pose_feature_extractor,
+        pose_sequence_loader=pose_sequence_loader,
     )
 
 
@@ -550,6 +552,7 @@ def build_environment_dependencies(
                 assets=assets,
                 identity_feature_extractor=identity_feature_extractor,
                 pose_feature_extractor=pose_feature_extractor,
+                pose_sequence_loader=pose_sequence_loader,
             )
     elif require_signed_checkpoints:
         raise RuntimeError("CORE_REQUIRE_SIGNED_CHECKPOINTS cannot be enabled without a native model bundle")
