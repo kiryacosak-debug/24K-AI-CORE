@@ -1,4 +1,4 @@
-## Latest Ed25519 checkpoint-manifest support (2026-12-19)
+## Latest checkpoint signature readiness reporting (2026-12-19)\n- Loaded checkpoint records now retain whether their manifest signature was verified. The gateway health contract and UI expose `native_checkpoint_signatures_verified`, requiring all image/video/autoencoder manifests to validate against the configured trusted public key. Unsigned local-development checkpoints remain distinguishable from production-verified artifacts. No tests, CI, or deployment run.\n\n## Latest Ed25519 checkpoint-manifest support (2026-12-19)
 - Added canonical JSON Ed25519 signing for checkpoint manifests and optional trusted-public-key verification in the native image/video/VAE loader. When a public key is configured, all manifests must carry a valid signature; signed manifests without a trusted key are rejected. The loader still verifies checkpoint SHA-256, architecture, config and strict tensor state. Actual trained artifacts, signing keys and production public-key configuration remain external. No tests, CI, or deployment run.
 
 ## Latest unified PostgreSQL cognitive-store defaults (2026-12-19)
