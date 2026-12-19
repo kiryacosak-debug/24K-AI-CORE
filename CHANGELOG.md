@@ -1,3 +1,7 @@
+## 2026-12-19 — Provenance memory tenant isolation
+- Added migration 0035 to create/secure the PostgreSQL provenance memory table with forced row-level tenant security and an immutable update/delete trigger. The runtime adapter also ensures these protections when it initializes the table, and atomic chunk-batch writes use the same tenant-scoped transaction.
+- Deployment documentation now lists migrations 0034 and 0035 as prerequisites for safe tool execution and source ingestion. Commits: d35907bdab3900413a25323f42799248c5013fdf, 7b4a5c92ba1b5efd25563aec1e87125c21a0772e, 96a98bcf07b14d999438bf2a9bac609b456f7a38, 42cd4823de92eba96df5e4a77caefcd40ce4c642. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Source-aware chunked memory ingestion
 - Added bounded overlapping source chunking (default 1,800 characters with 180-character overlap), preferring paragraph/sentence boundaries. Each chunk retains source SHA-256, chunk index/count, original character offsets and a deterministic tenant-bound ID.
 - Added atomic batch writes to PostgreSQL provenance memory and the unified cognitive memory layer. The authenticated memory-record API now returns the first chunk ID, all chunk IDs and the chunk count; existing single-ID system callers retain a compatibility wrapper.
