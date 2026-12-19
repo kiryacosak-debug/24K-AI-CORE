@@ -110,7 +110,7 @@ The tool executor refuses all invocation when the durable audit sink is absent. 
 
 ## Dense retrieval provider
 
-The cognitive memory API accepts an optional deployment-owned `DenseMemoryRetriever`. The provider must use a trained/validated encoder and tenant-filtered vector index, and return bounded `DenseMemoryCandidate` records with rights-verified source metadata and finite similarity scores. The CORE validates the candidate contract and fuses dense results as a distinct retrieval channel while retaining their unverified-claim epistemic status. No untrained or synthetic embeddings are substituted. The readiness API and UI report whether the provider is configured.
+The cognitive memory API accepts an optional deployment-owned `DenseMemoryRetriever`. The provider must use a trained/validated encoder and tenant-filtered vector index, and return bounded `DenseMemoryCandidate` records that explicitly echo the authenticated tenant ID and exact memory context reference, with rights-verified source metadata and finite similarity scores. CORE rejects cross-tenant or cross-context results. The CORE validates the candidate contract and fuses dense results as a distinct retrieval channel while retaining their unverified-claim epistemic status. No untrained or synthetic embeddings are substituted. The readiness API and UI report whether the provider is configured.
 
 ## Cognitive persistence and readiness
 
