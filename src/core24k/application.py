@@ -32,6 +32,7 @@ _RESERVED_GATEWAY_OPTIONS = {
     "expected_audience",
     "native_worker",
     "cognitive_system",
+    "cognitive_system_factory",
 }
 
 
@@ -44,6 +45,7 @@ def create_native_core_app(
     profiles: ProfileRepository,
     assets: PrivateAssetService,
     cognitive_system: Any,
+    cognitive_system_factory: Any | None = None,
     model_bundle: NativeModelBundle,
     worker_context: PrincipalContext,
     worker_id: str,
@@ -102,6 +104,7 @@ def create_native_core_app(
         assets=assets,
         native_worker=worker_app.process,
         cognitive_system=cognitive_system,
+        cognitive_system_factory=cognitive_system_factory,
         **options,
     )
     # Keep the complete composition reachable for deployment lifecycle/status
