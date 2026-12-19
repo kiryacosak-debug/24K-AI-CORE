@@ -35,7 +35,7 @@ class BubblewrapToolExecutionBoundary:
         self._bubblewrap = executable
         self._python = python_executable or sys.executable
         self._source_root = Path(source_root or Path(__file__).resolve().parents[2]).resolve()
-        if not Path(self._python).is_file() or not self._source_root.is_dir():
+        if not Path(self._python).is_absolute() or not Path(self._python).is_file() or not self._source_root.is_dir():
             raise ValueError("sandbox Python executable or CORE source root is unavailable")
 
     @staticmethod
