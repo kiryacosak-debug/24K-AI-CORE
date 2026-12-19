@@ -199,3 +199,165 @@ class WholeBodyPoseLandmarkExtractor:
             min(float(left_hip[2]), float(right_hip[2])),
         )
         return result
+
+
+
+class PrivateVideoPoseSequenceLoader:
+    """Decode a tenant-owned MP4 in a bounded ffmpeg process and infer frame poses."""
+
+    def __init__(
+        self,
+        *,
+        assets: Any,
+        pose_runtime: Any,
+        ffmpeg_path: str | None = None,
+        person_index: int | None = None,
+        max_video_bytes: int = 32 * 1024 * 1024,
+        max_source_frames: int = 120,
+        max_duration_seconds: int = 30,
+        timeout_seconds: float = 30.0,
+    ) -> None:
+        import shutil
+
+        if ffmpeg_path is None:
+            try:
+                import imageio_ffmpeg
+                ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
+            except ImportError as exc:
+                raise RuntimeError("install the images extra for bounded MP4 decoding") from exc
+        if not ffmpeg_path or (not __import__("pathlib").Path(ffmpeg_path).is_file()
+                               and shutil.which(ffmpeg_path) is None):
+            raise FileNotFoundError("configured ffmpeg executable is unavailable")
+        if person_index is not None and (type(person_index) is not int or person_index < 0):
+            raise ValueError("person_index must be a non-negative integer")
+        if type(max_video_bytes) is not int or not 1024 <= max_video_bytes <= 32 * 1024 * 1024:
+            raise ValueError("max_video_bytes must be between 1 KiB and 32 MiB")
+        if type(max_source_frames) is not int or not 2 <= max_source_frames <= 120:
+            raise ValueError("max_source_frames must be between 2 and 120")
+        if type(max_duration_seconds) is not int or not 1 <= max_duration_seconds <= 30:
+            raise ValueError("max_duration_seconds must be between 1 and 30")
+        if not 1 <= float(timeout_seconds) <= 60:
+            raise ValueError("ffmpeg timeout must be between 1 and 60 seconds")
+        self._assets = assets
+        self._pose_runtime = pose_runtime
+        self._ffmpeg = ffmpeg_path
+        self._person_index = person_index
+        self._max_video_bytes = max_video_bytes
+        self._max_source_frames = max_source_frames
+        self._max_duration_seconds = max_duration_seconds
+        self._timeout_seconds = float(timeout_seconds)
+
+    def load_pose_sequence(
+        self,
+        reference_id: str,
+        *,
+        tenant_id: str,
+        frames: int,
+        principal_context: Any,
+    ) -> Any:
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        import numpy as np
+        import torch
+
+        from core24k.auth.session import PrincipalContext
+        from core24k.storage.private_assets import AssetKind
+
+        if not isinstance(principal_context, PrincipalContext):
+            raise PermissionError("verified principal context is required for pose-sequence assets")
+        if principal_context.tenant.tenant_id != tenant_id:
+            raise PermissionError("pose-sequence tenant does not match authenticated context")
+        if not isinstance(reference_id, str) or not reference_id.strip() or len(reference_id) > 128:
+            raise ValueError("invalid pose-sequence asset ID")
+        if type(frames) is not int or not 2 <= frames <= 128:
+            raise ValueError("requested pose frame count must be between 2 and 128")
+        record, content = self._assets.read_private_asset(
+            reference_id, principal_context,
+            expected_kind=AssetKind.POSE_SEQUENCE,
+        )
+        if (
+            record.tenant_id != tenant_id
+            or record.owner_subject != principal_context.principal.user_id
+            or record.media_type != "video/mp4"
+            or len(content) > self._max_video_bytes
+        ):
+            raise PermissionError("pose-sequence asset is private or unavailable")
+        width = int(self._pose_runtime.manifest.input_width)
+        height = int(self._pose_runtime.manifest.input_height)
+        if not 32 <= width <= 512 or not 32 <= height <= 512:
+            raise ValueError("pose model dimensions are outside the video decoder budget")
+        frame_bytes = width * height * 3
+        output_limit = frame_bytes * self._max_source_frames
+        if output_limit > 96 * 1024 * 1024:
+            raise ValueError("pose-sequence decode budget exceeds 96 MiB")
+
+        with tempfile.TemporaryDirectory(prefix="24k-pose-sequence-") as directory:
+            input_path = Path(directory) / "sequence.mp4"
+            input_path.write_bytes(content)
+            input_path.chmod(0o600)
+            command = [
+                self._ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+                "-protocol_whitelist", "file,pipe",
+                "-i", str(input_path),
+                "-t", str(self._max_duration_seconds),
+                "-vf",
+                (
+                    "fps=4,"
+                    f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                    f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+                ),
+                "-frames:v", str(self._max_source_frames),
+                "-an", "-sn", "-dn", "-threads", "1",
+                "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+            ]
+            try:
+                decoded = subprocess.run(
+                    command, check=True, stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL, timeout=self._timeout_seconds,
+                    env={"PATH": str(Path(self._ffmpeg).parent)},
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise TimeoutError("pose-sequence decode exceeded its time budget") from exc
+            except subprocess.CalledProcessError as exc:
+                raise ValueError("pose-sequence MP4 could not be decoded") from exc
+
+        raw = decoded.stdout
+        if not raw or len(raw) > output_limit or len(raw) % frame_bytes:
+            raise ValueError("pose-sequence decoder returned invalid or oversized frames")
+        decoded_count = len(raw) // frame_bytes
+        if decoded_count < 1:
+            raise ValueError("pose sequence contains no decodable frames")
+        selected_indices = np.linspace(
+            0, decoded_count - 1, num=frames, dtype=np.int64,
+        )
+        keypoint_frames = []
+        cv2 = self._pose_runtime.cv2
+        for index in selected_indices:
+            start = int(index) * frame_bytes
+            rgb = np.frombuffer(raw[start:start + frame_bytes], dtype=np.uint8).reshape(
+                height, width, 3,
+            )
+            bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+            observations = self._pose_runtime.estimate(bgr)
+            if not observations:
+                raise ValueError("a pose-sequence frame contains no detected person")
+            if self._person_index is None:
+                if len(observations) != 1:
+                    raise ValueError("multiple people in a pose frame require an explicit person_index")
+                selected = observations[0]
+            else:
+                if self._person_index >= len(observations):
+                    raise ValueError("selected person is absent from a pose-sequence frame")
+                selected = observations[self._person_index]
+            points = np.asarray(selected.keypoints, dtype=np.float32)
+            if (
+                points.ndim != 2 or points.shape[1] != 3
+                or points.shape[0] < 17 or not np.isfinite(points).all()
+            ):
+                raise ValueError("pose runtime returned invalid keypoints")
+            keypoint_frames.append(points)
+        if len({item.shape for item in keypoint_frames}) != 1:
+            raise ValueError("pose keypoint topology changed between frames")
+        return torch.from_numpy(np.stack(keypoint_frames, axis=0)).unsqueeze(0)
