@@ -318,6 +318,9 @@ def build_environment_dependencies(
         pose_commercial = _boolean(env, "CORE_POSE_COMMERCIAL_USE_ALLOWED")
         if not pose_rights_verified or not pose_commercial:
             raise PermissionError("pose model rights and commercial-use permission must be verified")
+        pose_provenance = _required(env, "CORE_POSE_PROVENANCE_URL")
+        if not pose_provenance.startswith("https://"):
+            raise ValueError("pose model provenance URL must use HTTPS")
         from core24k.identity.runtime import YuNetAuraFacePipeline
         from core24k.pose.runtime import OnnxWholeBodyPoseRuntime, PoseModelManifest
         from core24k.inference.vision_adapters import (
@@ -340,7 +343,7 @@ def build_environment_dependencies(
             training_data_rights=_required(env, "CORE_POSE_TRAINING_DATA_RIGHTS"),
             commercial_use_allowed=pose_commercial,
             rights_verified=pose_rights_verified,
-            provenance_url=_required(env, "CORE_POSE_PROVENANCE_URL"),
+            provenance_url=pose_provenance,
             normalization=env.get("CORE_POSE_NORMALIZATION", "zero_one"),
             output_name=env.get("CORE_POSE_OUTPUT_NAME") or None,
         )
