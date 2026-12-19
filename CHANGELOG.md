@@ -1,3 +1,9 @@
+## 2026-12-19 — Tenant-scoped conversation restoration
+- Added `NativeCognitiveSystem.conversation_history`, which returns bounded dialogue turns only after authorizing the supplied tenant context and loads durable history through the tenant-scoped conversation store.
+- Added authenticated `GET /v1/cognition/conversations/{conversation_id}`; it returns only role, content and timestamp fields for the authenticated tenant.
+- Updated the existing CORE conversation surface to keep the active conversation ID in tab-scoped session state and restore its saved turns after account connection. The bearer token remains memory-only; conversation content is fetched again through the authenticated API.
+- No tests, CI, merge or deployment run.
+
 ## 2026-12-19 — Tool argument audit coverage
 - Non-JSON or otherwise invalid validated arguments now generate a sanitized denied audit event before the validation error is returned; raw arguments are still never persisted. Commit: f80170d64f00c9ce1a1843f1a9158afed0f789ef. No tests, CI, or deployment run.
 
