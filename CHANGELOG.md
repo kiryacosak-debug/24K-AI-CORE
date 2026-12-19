@@ -117,3 +117,10 @@
 - Existing tenant/owner authorization and event-field allow-list remain in force.
 - Commit: `617bec7c36cca7c548902916004429af72073938`.
 - No tests, CI or deployment run.
+
+
+## 2026-12-19 — Client-ready job lifecycle contract
+- Extended the public job serializer in `src/core24k/gateway/app.py` with truthful lifecycle metadata (`phase`, `terminal`, and `progress`). Progress is intentionally `null` while queued/running because the worker currently exposes no measured step-level progress; only successful completion reports 100%.
+- Added self/events/cancel navigation links pointing only to endpoints that exist. No speculative result URL is exposed.
+- Commits: `8cfaaa9b4621a21bcc2b0af08468e8b97cbff63b`, `5da3666e3eacabf850fa4d4803d8b177640d780e`.
+- No tests, CI or deployment run.
