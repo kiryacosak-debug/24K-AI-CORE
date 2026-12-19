@@ -63,3 +63,11 @@ Current next coding target: step 4, cognitive runtime reconciliation. Durable co
 - [x] Poll incremental lifecycle events for active jobs and clean up timers on queue refresh.
 - [ ] Add measured worker progress; current UI correctly shows unknown rather than fabricated percentages.
 - [ ] Complete UI interaction verification after user approval.
+
+
+## Latest frontend build
+- [x] Add private result download next to authenticated previews.
+- [x] Revoke generated object URLs on queue rerender.
+- [x] Adaptive queue refresh: 4s active / 20s idle; pause when page hidden.
+- [ ] Implement measured worker progress and connect it to job cards.
+- [ ] Complete end-to-end UI verification after user approval.
