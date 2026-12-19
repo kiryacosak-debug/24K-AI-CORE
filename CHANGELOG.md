@@ -404,3 +404,8 @@
 - Added environment-driven loading of the native image/video/VAE bundle with exact architecture config matching, checkpoint digest/state validation and optional mandatory Ed25519 signature verification.
 - Added a verified tenant worker-context provider hook, stable worker identity and an optional native reference-conditioner provider hook.
 - Native worker composition remains disabled until actual trained artifacts, trusted worker context and compatible runtime dependencies are supplied. No tests, CI, or deployment run.
+
+## 2026-12-19 — Private temporal pose-sequence pipeline
+- Added migration 0040 and rights-attested tenant-private MP4 pose-sequence ingestion.
+- Added queue-time asset ownership/profile checks and bounded local ffmpeg decoding to frame-aligned ONNX pose keypoints.
+- Connected upload and selection to the existing Video UI; no native projection weights were fabricated. No tests, CI, or deployment run.
