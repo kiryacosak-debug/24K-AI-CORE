@@ -1,3 +1,7 @@
+## Latest retrieval evaluation capability (2026-12-19)
+- Added an authenticated held-out evaluation harness for unified retrieval reporting Precision@K, Recall@K, MRR and nDCG@K. It requires independently judged relevant IDs and exact tenant/context scope; no judgments or embeddings are fabricated.
+- Independent benchmark execution and adversarial prompt-injection evaluation remain open. No tests, CI, or deployment run.
+
 ## Latest safe-tool resource contract (2026-12-19)
 - The isolated execution boundary now receives per-tool timeout, CPU, memory, filesystem and network budgets. Network and filesystem are denied by default; the actual deployment-owned sandbox must enforce these settings. No tests, CI, or deployment run.
 
