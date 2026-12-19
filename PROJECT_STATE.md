@@ -1,3 +1,6 @@
+## Latest learning readiness visibility (2026-12-19)
+- The readiness panel now exposes observation reconciliation, forecast calibration, the unified learning trigger and controlled candidate-training availability. It reports configuration only; durable scheduling, run history and trained checkpoints remain separate blockers. No tests, CI, or deployment run.
+
 ## Latest unified learning lifecycle entry point (2026-12-19)
 - `run_learning_cycle` now coordinates leased observation reconciliation, scoped durable experience consolidation and optional controlled candidate training/staging. Training cannot start without an explicit corpus, train-split example IDs and candidate version; activation is opt-in. It does not automatically treat conversation as training data.
 - A durable deployment scheduler, idempotent run IDs, operational history and promotion reporting remain open. No tests, CI, or deployment run.
