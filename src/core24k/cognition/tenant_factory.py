@@ -63,6 +63,11 @@ class TenantCognitiveSystemFactory:
                 authorize(context)
             return system
 
+    def peek(self) -> object | None:
+        """Return one cached system for non-user-facing readiness inspection only."""
+        with self._lock:
+            return next(iter(self._systems.values()), None)
+
     def readiness_snapshot(self) -> dict[str, object]:
         with self._lock:
             checkpoint_ready = False
@@ -77,10 +82,39 @@ class TenantCognitiveSystemFactory:
                         break
                     except Exception:
                         continue
+            system = next(iter(self._systems.values()), None)
+            cycle = getattr(system, "cycle", None)
+            memory = getattr(cycle, "memory", None)
+            feedback = getattr(system, "feedback_store", None)
+            tool_executor = getattr(system, "tool_executor", None)
             return {
                 "cognitive_runtime_factory_configured": True,
                 "tenant_runtime_cache_populated": bool(self._systems),
                 "cognitive_checkpoint_loaded": checkpoint_ready,
+                "conversation_memory_persistent": getattr(system, "conversation_store", None) is not None,
+                "associative_memory_persistent": getattr(cycle, "associative_memory", None) is not None,
+                "semantic_memory_persistent": getattr(system, "semantic_store", None) is not None,
+                "dense_memory_retrieval_configured": getattr(memory, "dense_retriever", None) is not None,
+                "memory_reranker_configured": getattr(memory, "reranker", None) is not None,
+                "verified_episodic_memory_persistent": getattr(memory, "episodic_store", None) is not None,
+                "provenance_source_store_persistent": getattr(system, "provenance_store", None) is not None,
+                "feedback_store_configured": feedback is not None,
+                "observation_reconciliation_configured": all(
+                    callable(getattr(feedback, name, None))
+                    for name in ("claim_observations", "complete_observation", "retry_observation")
+                ),
+                "forecast_calibration_configured": callable(
+                    getattr(getattr(cycle, "forecast_calibrator", None), "apply_verified_observation", None)
+                ),
+                "learning_cycle_trigger_configured": callable(
+                    getattr(system, "run_learning_cycle", None)
+                ),
+                "controlled_learning_available": callable(
+                    getattr(cycle, "learn_from_corpus", None)
+                ),
+                "experience_store_configured": getattr(system, "experience_store", None) is not None,
+                "safe_tool_executor_configured": tool_executor is not None,
+                "safe_tool_audit_configured": getattr(tool_executor, "audit_sink", None) is not None,
             }
 
     def clear(self) -> None:
