@@ -206,6 +206,11 @@ class ToolAuditEvent:
             raise ValueError("invalid tool audit risk")
         if not isinstance(self.occurred_at, datetime) or self.occurred_at.tzinfo is None:
             raise ValueError("occurred_at must be timezone-aware")
+        if (
+            len(self.arguments_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in self.arguments_sha256)
+        ):
+            raise ValueError("arguments_sha256 must be a lowercase SHA-256 digest")
         if self.result_sha256 is not None and (
             not isinstance(self.result_sha256, str) or len(self.result_sha256) != 64
             or any(char not in "0123456789abcdef" for char in self.result_sha256)
@@ -340,7 +345,14 @@ class ToolExecutor:
                 arguments_sha256=arguments_sha256, reason_code="authorization_denied",
             )
             raise PermissionError(authorization.reason or "tool permission denied")
-        validated = spec.validate_arguments(invocation.arguments)
+        try:
+            validated = spec.validate_arguments(invocation.arguments)
+        except Exception:
+            self._audit(
+                invocation=invocation, spec=spec, context=context, phase="denied",
+                arguments_sha256=arguments_sha256, reason_code="argument_validation_failed",
+            )
+            raise
         if not isinstance(validated, Mapping):
             self._audit(
                 invocation=invocation, spec=spec, context=context, phase="denied",
