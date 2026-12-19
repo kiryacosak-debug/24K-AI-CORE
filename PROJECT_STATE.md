@@ -1,3 +1,10 @@
+## Latest conversation manager integration (2026-12-19)
+- Added tenant-authorized conversation listing in the cognitive system. PostgreSQL summaries are grouped and filtered by the authenticated tenant; no-store mode lists only that tenant's bounded in-memory conversations.
+- Added authenticated `GET /v1/cognition/conversations` and a Conversation History panel in the existing UI. Users can refresh the list and resume a prior conversation; the existing history endpoint reloads its turns.
+- The list returns only conversation ID, update time, turn count and a 240-character last-message preview. This is working-context navigation, not a claim of model readiness or training.
+- Commits: `212612fe22bcc40e25321b66d5c54c72d25c218a`, `1fc4fc25f82bdeb42458165504f4139c6fb9a7d0`, `f75d8e9b281d3d2d15d27e8f913ab0454541b213`, `7ffeb4c48aa8bbd5c4d072a85dbe6f61f9758470`, `fcf48c5475442dddf282b6e9e435fec825789166`.
+- No tests, CI, merge or deployment run.
+
 ## Latest conversation lifecycle completion (2026-12-19)
 - Added authenticated `DELETE /v1/cognition/conversations/{conversation_id}`; it delegates to the existing cognitive system clear method under the verified tenant context, which removes only that tenant's bounded working conversation from local and configured durable stores.
 - Added a clear-current-history control to the existing UI. It preserves the active conversation ID so the user can continue with a fresh context.
