@@ -1,3 +1,7 @@
+## Latest safe-tool isolation gate (2026-12-19)
+- Mutating/external tool handlers now require an injected deployment-owned ToolExecutionBoundary; without it, execution is rejected even when a valid approval exists. Tool specs carry a bounded timeout (5s default, 300s maximum) for the boundary to enforce.
+- This is a fail-closed contract, not an actual sandbox runner. Durable audit logging and a concrete isolated executor remain blockers. Commit: `f5893c992d6fef23d8b544c9c178fbdbe0126663`. No tests, CI, or deployment run.
+
 ## Checklist reconciliation (2026-12-19)
 - NEXT_STEPS is now one consolidated master checklist. Completed queue/progress/result/recovery/readiness items are no longer repeated as open work; deployment dependencies, trained checkpoints, dense retrieval, safe-tool isolation/audit, and durable learning-loop integration remain open.
 - This is documentation reconciliation only; no tests, CI, or deployment run.
