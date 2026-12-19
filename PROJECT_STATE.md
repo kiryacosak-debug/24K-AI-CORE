@@ -83,7 +83,7 @@
 
 Last updated: 2026-12-19
 Branch: `build/multimodal-media-ingestion`
-Latest source integration: unified learning-cycle trigger, tenant/context-bound dense retrieval contract, atomic source chunk ingestion, PostgreSQL provenance RLS/immutability, durable tool audit ledger, exact tokenizer/checkpoint binding, and live readiness UI. See dated entries below and the consolidated NEXT_STEPS.md checklist.
+Latest source integration: unified learning-cycle trigger, held-out retrieval metrics, tenant/context-bound dense retrieval contract, atomic source chunk ingestion, PostgreSQL provenance RLS/immutability, durable tool audit ledger with sandbox resource budgets, exact tokenizer/checkpoint binding, and detailed liveness/readiness UI. See dated entries below and the consolidated NEXT_STEPS.md checklist.
 
 ## Mission and hard boundaries
 - Build the complete independent 24K AI CORE application, not only the cognitive kernel.
