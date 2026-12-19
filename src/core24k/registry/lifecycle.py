@@ -75,7 +75,11 @@ class CognitiveModelRuntime:
         tokenizer_fingerprint: str | None = None,
     ) -> CognitiveModelVersion:
         """Persist a gated candidate and bind it to the tokenizer that trained it."""
-        selected_fingerprint = tokenizer_fingerprint or self.expected_tokenizer_fingerprint
+        selected_fingerprint = (
+            tokenizer_fingerprint
+            if tokenizer_fingerprint is not None
+            else self.expected_tokenizer_fingerprint
+        )
         if (
             self.expected_tokenizer_fingerprint is not None
             and selected_fingerprint != self.expected_tokenizer_fingerprint
