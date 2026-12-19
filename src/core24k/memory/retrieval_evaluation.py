@@ -80,14 +80,12 @@ def evaluate_unified_retrieval(
             case.query, context_ref=context_ref, tenant_id=tenant_id,
             limit=k, context=context,
         )
-        ranked_ids: list[str] = []
-        for hit in hits:
-            for identifier in tuple(hit.evidence_ids) + tuple(hit.links):
-                if identifier not in ranked_ids:
-                    ranked_ids.append(identifier)
-        ranked_ids = ranked_ids[:k]
+        ranked_hits = tuple(hits[:k])
         relevant = set(case.relevant_ids)
-        binary = [1 if identifier in relevant else 0 for identifier in ranked_ids]
+        binary = [
+            1 if relevant.intersection(tuple(hit.evidence_ids) + tuple(hit.links)) else 0
+            for hit in ranked_hits
+        ]
         relevant_found = sum(binary)
         first_rank = next((index + 1 for index, value in enumerate(binary) if value), None)
         dcg = sum(value / math.log2(index + 2) for index, value in enumerate(binary))
@@ -99,7 +97,7 @@ def evaluate_unified_retrieval(
             recall_at_k=relevant_found / len(relevant),
             reciprocal_rank=1.0 / first_rank if first_rank is not None else 0.0,
             ndcg_at_k=dcg / ideal_dcg if ideal_dcg else 0.0,
-            retrieved_count=len(ranked_ids),
+            retrieved_count=len(ranked_hits),
             relevant_count=len(relevant),
         ))
     count = len(per_query)
