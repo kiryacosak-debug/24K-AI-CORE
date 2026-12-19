@@ -395,7 +395,15 @@ class ToolExecutor:
                 arguments_sha256=arguments_sha256, reason_code="argument_validation_failed",
             )
             raise TypeError("tool argument validator must return a mapping")
-        if self._json_size(validated, label="validated tool arguments") > self.max_argument_bytes:
+        try:
+            validated_size = self._json_size(validated, label="validated tool arguments")
+        except ValueError:
+            self._audit(
+                invocation=invocation, spec=spec, context=context, phase="denied",
+                arguments_sha256=arguments_sha256, reason_code="argument_validation_failed",
+            )
+            raise
+        if validated_size > self.max_argument_bytes:
             self._audit(
                 invocation=invocation, spec=spec, context=context, phase="denied",
                 arguments_sha256=arguments_sha256, reason_code="argument_size_exceeded",
