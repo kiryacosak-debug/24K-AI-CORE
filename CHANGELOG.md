@@ -1,3 +1,8 @@
+## 2026-12-19 — Module registry reconciliation
+- Replaced accumulated historical registry addenda with one current table covering app composition, UI, jobs/outbox, private media, identity, native engines, cognition, retrieval, tools, audio, learning and training.
+- The registry now distinguishes source integration from missing deployment dependencies and trained checkpoints; no feature is marked runtime-ready or trained without evidence.
+- Commits: `16e1a93d05f4c697f1b8d090648fc390b7b68742`, `cca78aa647e2fe0f64566e4207c0cda2da3ccf3a`.
+
 ## 2026-12-19 — Duplicate tool route removal
 - Source inspection found two POST handlers registered for the same authenticated cognitive tool endpoint, with separate direct-system and orchestrator dispatch paths. Removed the duplicate and kept one canonical orchestrator route with an explicit unavailable response when the orchestrator is absent.
 - This avoids route-order ambiguity and keeps tool execution under the central cognitive lifecycle. Commit: `0fb6928e1d16db58422e6416890ba69e5b407740`. Static source inspection only; no tests, CI, or deployment run.
