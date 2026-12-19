@@ -11,9 +11,12 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Support checkpoint-free control-plane startup without pretending native inference is ready.
 - [x] Add a PostgreSQL tenant-RLS profile repository for persistent user character profiles; trusted system templates remain code-owned and immutable through CRUD.
 - [x] Add typed deployment-provider wiring for the PostgreSQL identity connection factory; the gateway constructs tenant-scoped reference/profile stores through its existing composition path.
-- [ ] Supply a concrete deployment provider with verified authentication, durable job/profile/private-asset stores and deployment configuration. Configure the profile adapter with migration 0038 and supply verified identity/pose extractors; no credentials or external paid provider may be fabricated.
+- [x] Add a concrete environment provider with asymmetric OIDC/JWKS verification, PostgreSQL jobs/profiles/metadata/audit, private S3 storage, migration/RLS preflight, and optional PostgreSQL remote-worker scheduling with HMAC/replay protection and a separate BYPASSRLS outbox relay role.
+- [x] Wire optional checksum-verified YuNet/AuraFace face extraction and rights-attested standardized ONNX whole-body pose extraction into canonical identity and body-geometry paths; fail closed on missing rights/model files or ambiguous multi-person inputs.
+- [ ] Supply actual deployment secrets, apply migrations 0001–0039, provision the private bucket and relay/scheduler roles, and supply legally approved face/pose model files. Do not invent credentials or rights attestations.
 - [x] Make `with_postgres_memory` default every cognitive store (associative, forecast, feedback, semantic, conversation, experience, provenance and verified episodes) to the supplied PostgreSQL connection factory; explicit SQLite paths remain an opt-in local-development fallback.
-- [ ] Configure the deployment provider with its migrated PostgreSQL connection factory and inject the trained dense encoder/reranker and tool executor.
+- [x] Add the built-in provider's PostgreSQL connection factory and bind it to the persistent application stores.
+- [ ] Inject a trained/validated dense encoder and reranker, a configured cognitive runtime, and a durable-audited tool executor into the production provider.
 
 ### Generate / Edit / Video and media lifecycle
 - [x] Connect Generate/Edit/Video job contracts to the native worker operation map.
@@ -27,7 +30,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add adaptive queue refresh, cleanup of preview object URLs, and actionable sanitized error guidance.
 - [x] Preserve private gallery and audio/media surfaces in the existing UI.
 - [ ] Supply approved native image/video/VAE checkpoints, compatible inference dependencies and an actual worker runtime. Architecture and loaders are not trained models.
-- [ ] Supply trained identity/pose projection checkpoint and verified face/pose extractors through the deployment provider.
+- [x] Add provider-side wiring for the checksum-verified face and rights-attested pose extractors.
+- [ ] Supply the actual approved extractor weights and train/verify the native identity/pose projection checkpoint; configure temporal pose-sequence loading.
 - [ ] Complete live Generate/Edit/Video execution and result-flow acceptance after explicit user approval.
 
 ### Conversation, audio and operational status
@@ -104,4 +108,4 @@ This file is the single active checklist. Completed work is checked once; obsole
 
 ## Current construction focus
 
-Continue with the remaining source-level integrations in sections A and B. Do not start training or deployment work while the software wiring remains incomplete. No tests, CI, merge or deployment have been run without explicit approval.
+Continue with the remaining source-level integrations in sections A and B. The built-in production control-plane provider is now implemented; actual environment secrets, migrations, approved model files and hardware remain deployment inputs. Do not run tests, CI or deployment until explicit approval. No tests, CI, merge or deployment have been run without explicit approval.
