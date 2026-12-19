@@ -105,3 +105,9 @@ At the start of every work session:
 - Preview object URLs are revoked on queue rerender. Queue refresh adapts to 4 seconds while jobs are active and 20 seconds while idle, and pauses when the page is hidden.
 - This improves result handling and reduces unnecessary idle polling. Measured worker progress is still not implemented; do not report generated percentages.
 - Commits: `09307026b1d5803facb3c715678716bac24652c9`, `fd4be5345116564d533b845966ac3a948d17d16d`, `102cc40e916ba8b7a2cb1fdc81f37c01fc4c2c30`. No tests, CI or deployment run.
+
+
+## Latest UI maintenance — private gallery and error guidance (2026-12-19)
+- Gallery preview object URLs are revoked when the gallery reloads, preventing resource accumulation across repeated refreshes.
+- Job error cards now map common sanitized error codes to practical next-step guidance without exposing raw backend/provider exceptions.
+- Commit: `c5878928140f351273aa1a5f1f79fd8e32e4537c`. No tests, CI or deployment run.
