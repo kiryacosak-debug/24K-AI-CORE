@@ -78,3 +78,11 @@ Current next coding target: step 4, cognitive runtime reconciliation. Durable co
 - [x] Add actionable guidance for known job error codes.
 - [ ] Persist measured worker progress through repository and expose it to UI.
 - [ ] Complete remaining Generate/Edit/Video workflow integration and verify after approval.
+
+
+## Latest worker integration
+- [x] Persist lease-validated progress events in SQLite and the in-memory repository.
+- [x] Report actual completed sampler steps from native image/edit/video inference.
+- [x] Display measured current-attempt progress in job cards; reset baseline on retries.
+- [ ] After approval, run targeted repository/worker/UI tests and resolve any integration failures.
+- [ ] Finish complete app-flow verification and training readiness review.
