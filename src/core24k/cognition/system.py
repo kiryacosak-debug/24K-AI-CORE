@@ -993,6 +993,33 @@ class NativeCognitiveSystem:
             )[-limit:]) if limit else ()
         return tuple(turns)
 
+    def list_conversations(
+        self, *, context: PrincipalContext, limit: int = 30,
+    ) -> tuple[dict[str, Any], ...]:
+        """List recent conversations without exposing another tenant's metadata."""
+        self._authorize(context)
+        if type(limit) is not int or limit < 1 or limit > 100:
+            raise ValueError("limit must be between 1 and 100")
+        if self.conversation_store is not None:
+            listing = getattr(self.conversation_store, "list_conversations", None)
+            if not callable(listing):
+                raise RuntimeError("conversation store does not support listing")
+            return tuple(listing(context=context, limit=limit))
+        tenant_id = context.tenant.tenant_id
+        summaries = []
+        for (owner, conversation_id), turns in self._conversations.items():
+            if owner != tenant_id or not turns:
+                continue
+            latest = turns[-1]
+            summaries.append({
+                "conversation_id": conversation_id,
+                "updated_at": latest.created_at.isoformat(),
+                "turn_count": len(turns),
+                "last_message": latest.content[:240],
+            })
+        summaries.sort(key=lambda item: item["updated_at"], reverse=True)
+        return tuple(summaries[:limit])
+
     def clear_conversation(
         self, *, context: PrincipalContext, conversation_id: str,
     ) -> bool:
