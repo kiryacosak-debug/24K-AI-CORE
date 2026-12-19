@@ -388,3 +388,8 @@
 - Implemented Linux Bubblewrap child execution with user/PID/UTS/IPC namespaces, deny-by-default network and writable workspace, cleared environment, read-only runtime/source mounts, dropped capabilities, resource limits and a parent-enforced timeout.
 - Added a factory that composes the isolated runner with the durable PostgreSQL tool audit sink. Tool registry, scopes and one-use approvals remain deployment-provided; no operational tools are registered by default.
 - No tests, CI, or deployment run.
+
+## 2026-12-19 — Cognitive provider helper factories
+- Added environment-backed factories for the PostgreSQL learning-run ledger/stable worker ID, fingerprint-bound pgvector dense retriever and PostgreSQL-audited Bubblewrap tool executor.
+- Factories preflight required schema/privileges and fail closed when prerequisites are missing; they do not fabricate models, encoders, rerankers, tenant runtime or operational tools.
+- No tests, CI, or deployment run.
