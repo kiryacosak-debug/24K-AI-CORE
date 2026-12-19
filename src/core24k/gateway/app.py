@@ -1097,6 +1097,13 @@ def create_app(
         """Read one authenticated tenant/model-scoped learning run summary."""
         if cognitive_system is None:
             raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
+        authorize = getattr(cognitive_system, "_authorize", None)
+        if not callable(authorize):
+            raise HTTPException(status_code=503, detail="cognitive tenant authorization is unavailable")
+        try:
+            authorize(context)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="learning run access denied") from exc
         store = getattr(app.state, "cognitive_learning_run_store", None)
         model_id = getattr(cognitive_system, "model_id", None)
         if store is None or not isinstance(model_id, str):
