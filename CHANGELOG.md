@@ -330,4 +330,6 @@
 - Added tenant/model-scoped learning-cycle trigger and run-status endpoints backed by the PostgreSQL run ledger.
 - Deployment must provide a stable learning worker ID; API-triggered cycles reconcile and consolidate only, with no implicit training.
 - No tests, CI, or deployment run.
-\n## 2026-12-19 — Learning run history API\n- Added bounded tenant/model-scoped PostgreSQL run history and an authenticated list endpoint; per-run status now includes lease owner and expiry.\n- No tests, CI, or deployment run.\n
+\n## 2026-12-19 — Learning run history API
+- Added bounded tenant/model-scoped PostgreSQL run history and an authenticated list endpoint; per-run status now includes lease owner and expiry.
+- No tests, CI, or deployment run.
