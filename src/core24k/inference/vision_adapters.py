@@ -211,6 +211,7 @@ class PrivateVideoPoseSequenceLoader:
         assets: Any,
         pose_runtime: Any,
         ffmpeg_path: str | None = None,
+        bubblewrap_path: str | None = None,
         person_index: int | None = None,
         max_video_bytes: int = 32 * 1024 * 1024,
         max_source_frames: int = 120,
@@ -219,6 +220,9 @@ class PrivateVideoPoseSequenceLoader:
     ) -> None:
         import shutil
 
+        bubblewrap = shutil.which(bubblewrap_path or "bwrap")
+        if bubblewrap is None:
+            raise RuntimeError("Bubblewrap is required to decode untrusted pose-sequence videos")
         if ffmpeg_path is None:
             try:
                 import imageio_ffmpeg
@@ -248,6 +252,7 @@ class PrivateVideoPoseSequenceLoader:
         self._assets = assets
         self._pose_runtime = pose_runtime
         self._ffmpeg = resolved_ffmpeg
+        self._bubblewrap = bubblewrap
         self._person_index = person_index
         self._max_video_bytes = max_video_bytes
         self._max_source_frames = max_source_frames
@@ -308,10 +313,36 @@ class PrivateVideoPoseSequenceLoader:
             input_path = Path(directory) / "sequence.mp4"
             input_path.write_bytes(content)
             input_path.chmod(0o600)
-            command = [
-                self._ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+            sandbox = [
+                self._bubblewrap,
+                "--die-with-parent", "--new-session",
+                "--unshare-user", "--unshare-pid", "--unshare-uts",
+                "--unshare-ipc", "--unshare-net",
+                "--uid", "0", "--gid", "0", "--cap-drop", "ALL",
+                "--ro-bind", "/usr", "/usr",
+            ]
+            for system_path in (Path("/lib"), Path("/lib64")):
+                if system_path.exists() and not system_path.is_symlink():
+                    sandbox.extend(["--ro-bind", str(system_path), str(system_path)])
+            sandbox.extend(["--dir", "/etc"])
+            ld_cache = Path("/etc/ld.so.cache")
+            if ld_cache.is_file():
+                sandbox.extend(["--ro-bind", str(ld_cache), "/etc/ld.so.cache"])
+            sandbox.extend([
+                "--dev", "/dev", "--proc", "/proc",
+                "--dir", "/input", "--ro-bind", directory, "/input",
+                "--tmpfs", "/tmp", "--chmod", "555", "/tmp",
+            ])
+            ffmpeg_inside = self._ffmpeg
+            if not self._ffmpeg.startswith("/usr/"):
+                sandbox.extend(["--dir", "/opt", "--ro-bind", self._ffmpeg, "/opt/ffmpeg"])
+                ffmpeg_inside = "/opt/ffmpeg"
+            sandbox.extend([
+                "--chdir", "/input", "--clearenv",
+                "--setenv", "PATH", "/usr/bin",
+                ffmpeg_inside, "-hide_banner", "-loglevel", "error", "-nostdin",
                 "-protocol_whitelist", "file,pipe",
-                "-i", str(input_path), "-map", "0:v:0",
+                "-i", "/input/sequence.mp4", "-map", "0:v:0",
                 "-t", str(self._max_duration_seconds),
                 "-vf",
                 (
@@ -322,12 +353,12 @@ class PrivateVideoPoseSequenceLoader:
                 "-frames:v", str(self._max_source_frames),
                 "-an", "-sn", "-dn", "-threads", "1",
                 "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
-            ]
+            ])
             try:
                 decoded = subprocess.run(
-                    command, check=True, stdout=subprocess.PIPE,
+                    sandbox, check=True, stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL, timeout=self._timeout_seconds,
-                    env={"PATH": str(Path(self._ffmpeg).parent)},
+                    cwd="/", env={}, close_fds=True,
                 )
             except subprocess.TimeoutExpired as exc:
                 raise TimeoutError("pose-sequence decode exceeded its time budget") from exc
