@@ -214,3 +214,29 @@ Use `migrations/postgres/README.md` as the migration manifest. Apply migrations 
 
 `load_native_model_bundle(..., manifest_public_key=raw_ed25519_public_key)` enforces valid Ed25519 signatures for image, video and autoencoder manifests when a trusted key is configured. The training pipeline can use `sign_checkpoint_manifest` after computing each checkpoint digest. Production deployment should configure the trusted public key; the private signing key must remain outside the repository and runtime containers. See `docs/CHECKPOINT_MANIFESTS.md`.
 \nFor production, set `CoreDeploymentDependencies.require_signed_checkpoint_manifests=True`. Startup fails if any image, video or autoencoder checkpoint was loaded without successful Ed25519 manifest verification. Local-development defaults remain unsigned-compatible until this gate is explicitly enabled.\n
+## Built-in environment provider
+
+Install the production bundle with `pip install -e '.[deployment]'`. The repository now includes `core24k.providers.environment:build_environment_dependencies`, which supplies:
+
+- OIDC JWT verification through a pinned HTTPS JWKS URL, exact issuer/audience checks, asymmetric RS256/ES256 allowlisting, expiry validation and an optional boolean admin claim.
+- PostgreSQL-backed generation jobs and character profiles, plus PostgreSQL asset metadata and append-only audit events.
+- Private S3-compatible object storage using the standard AWS credential chain, SigV4 and server-side AES256 encryption. The bucket must have Block Public Access enabled and a policy denying public reads/writes.
+- Optional PostgreSQL remote-worker scheduling with HMAC worker authentication, database-backed nonce replay protection, fenced leases and transactional resource-outbox dispatch.
+
+Example control-plane settings (inject values through the hosting platform's secret manager; do not commit them):
+
+```bash
+CORE_DEPLOYMENT_PROVIDER=core24k.providers.environment:build_environment_dependencies
+CORE_DATABASE_URL=postgresql://...
+CORE_OIDC_ISSUER=https://identity.example/
+CORE_OIDC_AUDIENCE=24k-core
+CORE_OIDC_JWKS_URL=https://identity.example/.well-known/jwks.json
+CORE_PRIVATE_ASSET_BUCKET=24k-private-assets
+uvicorn core24k.asgi:app --host 0.0.0.0 --port 8000
+```
+
+To enable distributed workers, additionally configure `CORE_SCHEDULER_DATABASE_URL`, `CORE_OUTBOX_DATABASE_URL` and `CORE_WORKER_SECRETS_JSON`. The outbox DSN must use a dedicated least-privilege relay role that can read/claim cross-tenant outbox records; it must not be the normal tenant-scoped application role. `CORE_WORKER_SECRETS_JSON` maps worker IDs to base64-encoded random secrets of at least 32 bytes. Optional tuning: `CORE_SCHEDULER_SCHEMA`, `CORE_WORKER_LEASE_SECONDS`, `CORE_WORKER_TTL_SECONDS` and `CORE_MAX_ACTIVE_JOBS_PER_TENANT`.
+
+Database application roles must not own tenant tables or bypass RLS. Apply all required migrations in numeric order using `migrations/postgres/README.md` before starting the provider. The scheduler creates its own isolated schema/tables on startup and therefore needs schema/table creation privileges in its configured database/schema.
+
+The built-in provider intentionally starts the durable control plane only. It does not fabricate a cognitive runtime, identity/pose extractors, trained encoders, image/video/VAE checkpoints or a GPU worker. Until those are supplied, health/readiness reports the missing components and native generation remains unavailable.
