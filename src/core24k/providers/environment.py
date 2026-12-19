@@ -497,10 +497,18 @@ def build_environment_dense_retriever(
             "dense retrieval requires pgvector and migration 0039"
         )
     from core24k.memory.dense_postgres import PostgresDenseMemoryRetriever
+    dimension = int(_required(env, "CORE_DENSE_EMBEDDING_DIMENSION"))
+    encoder_id = _required(env, "CORE_DENSE_ENCODER_ID")
+    fingerprint = _required(env, "CORE_DENSE_ENCODER_SHA256")
+    if (
+        getattr(encoder, "dimension", None) != dimension
+        or getattr(encoder, "encoder_id", None) != encoder_id
+        or getattr(encoder, "fingerprint", None) != fingerprint
+    ):
+        raise ValueError(
+            "trained dense encoder dimension, ID and fingerprint must exactly match deployment configuration"
+        )
     return PostgresDenseMemoryRetriever(
-        connection_factory,
-        encoder,
-        dimension=int(_required(env, "CORE_DENSE_EMBEDDING_DIMENSION")),
-        encoder_id=_required(env, "CORE_DENSE_ENCODER_ID"),
-        encoder_fingerprint=_required(env, "CORE_DENSE_ENCODER_SHA256"),
+        connection_factory, encoder, dimension=dimension,
+        encoder_id=encoder_id, encoder_fingerprint=fingerprint,
     )
