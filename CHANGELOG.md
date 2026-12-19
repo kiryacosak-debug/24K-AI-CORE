@@ -318,3 +318,4 @@
 \n## 2026-12-19 — Queue-time canonical identity pinning
 - Queued jobs with face/pose references now persist the exact canonical identity profile version resolved at submission, preventing latest-version drift while a job waits in the queue.
 - Source integration only; no tests, CI, or deployment run.
+\n## 2026-12-19 — Validated memory reranker contract\n- Added optional bounded reranking to unified retrieval with tenant/context checks, full candidate coverage, duplicate/index validation and finite normalized scores.\n- Added health/UI readiness visibility; trained provider and benchmark remain open.\n- Source integration only; no tests, CI, or deployment run.\n
