@@ -1,3 +1,6 @@
+## 2026-12-19 — Tool identity bounds
+- Registered tool names/versions/scopes and invocation IDs/names now have explicit length bounds compatible with the immutable audit schema. Unknown tools and authorization-provider exceptions are also recorded as denied audit events. Commits: 568f1e63f51a47023b408e3ca3a5517f05b6611f, 76f6c73f8cb97f4b6be896d31e543e3fcb0f8a7b. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Unified cognitive learning trigger
 - Added `NativeCognitiveSystem.run_learning_cycle` as one explicit trigger for leased observation reconciliation, scoped durable experience consolidation and optional held-out candidate training/staging. Training requires a caller-supplied corpus, non-empty train-split example IDs and candidate version; candidate activation remains opt-in. The method never turns dialogue into training data.
 - Exported the cycle result type and documented the deployment scheduler contract. Durable scheduling, idempotent run IDs/history and operational promotion reporting remain deployment integration work. Commits: 3dee3c0bc3a9555ea6ef01c0c4e55fae04e6053f, 8f427fcabe6e56f755bc0201b804c075f141747d, 27f3e6c8ab7448aebc5a0133f69868c00c189e0f, 75d277131bfd2cd16d631ee7750d1f7d6a4a2708, d18872ba3f277e6570982c37f2ec6439ea84ec2d. No tests, CI, or deployment run.
