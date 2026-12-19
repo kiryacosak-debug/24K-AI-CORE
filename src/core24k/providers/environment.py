@@ -199,6 +199,8 @@ def build_environment_dependencies(
         "core_outbox",
         "generation_resource_outbox",
         "core_character_profiles",
+        "core_character_identity_profiles",
+        "core_identity_references",
         "core_profile_assets",
         "core_audit_events",
         "core_audit_heads",
