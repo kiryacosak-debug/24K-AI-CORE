@@ -225,8 +225,15 @@ class PrivateVideoPoseSequenceLoader:
                 ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
             except ImportError as exc:
                 raise RuntimeError("install the images extra for bounded MP4 decoding") from exc
-        if not ffmpeg_path or (not __import__("pathlib").Path(ffmpeg_path).is_file()
-                               and shutil.which(ffmpeg_path) is None):
+        if not ffmpeg_path:
+            raise FileNotFoundError("configured ffmpeg executable is unavailable")
+        from pathlib import Path
+        resolved_ffmpeg = (
+            str(Path(ffmpeg_path).resolve())
+            if Path(ffmpeg_path).is_file()
+            else shutil.which(ffmpeg_path)
+        )
+        if resolved_ffmpeg is None:
             raise FileNotFoundError("configured ffmpeg executable is unavailable")
         if person_index is not None and (type(person_index) is not int or person_index < 0):
             raise ValueError("person_index must be a non-negative integer")
@@ -240,7 +247,7 @@ class PrivateVideoPoseSequenceLoader:
             raise ValueError("ffmpeg timeout must be between 1 and 60 seconds")
         self._assets = assets
         self._pose_runtime = pose_runtime
-        self._ffmpeg = ffmpeg_path
+        self._ffmpeg = resolved_ffmpeg
         self._person_index = person_index
         self._max_video_bytes = max_video_bytes
         self._max_source_frames = max_source_frames
