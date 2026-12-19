@@ -1472,6 +1472,7 @@ def create_app(
             "private_object_storage_persistent": bool(deployment_components.get("private_object_storage_persistent", False)),
             "identity_database_configured": bool(deployment_components.get("identity_database_configured", identity_connection_factory is not None)),
             "outbox_database_configured": bool(deployment_components.get("outbox_database_configured", False)),
+            "remote_worker_scheduler_configured": bool(getattr(app.state, "remote_worker_enabled", False)),
             "cognitive_checkpoint_loaded": cognitive_checkpoint_ready,
             "conversation_memory_persistent": getattr(cognitive_system, "conversation_store", None) is not None,
             "associative_memory_persistent": getattr(getattr(cognitive_system, "cycle", None), "associative_memory", None) is not None,
