@@ -4,6 +4,7 @@ from .cognitive import (CognitiveContext, CognitiveMemory, DenseMemoryCandidate,
 from .chunking import SourceChunk, chunk_source_text
 from .retrieval_evaluation import (RetrievalEvaluationCase, RetrievalEvaluationReport, RetrievalQueryMetrics, evaluate_unified_retrieval)
 from .episodic import Episode, EpisodicMemory
+from .episodic_postgres import PostgresEpisodicMemoryStore
 from .experience_consolidation import (ConsolidatedExperience, ConsolidatedOutcome, ExperienceConsolidation, ExperienceConsolidator)
 from .experience_postgres import PostgresExperienceConsolidationStore, PersistedExperienceConsolidation
 from .neural import NeuralMemoryBatch, NeuralMemoryEntry, TenantNeuralMemoryStore
@@ -20,7 +21,7 @@ from .conversation_postgres import PostgresConversationStore
 __all__ = [
     "Concept", "CognitiveContext", "CognitiveMemory", "DenseMemoryCandidate", "DenseMemoryRetriever", "Episode", "EpisodicMemory",
     "ConsolidatedExperience", "ConsolidatedOutcome", "ExperienceConsolidation", "ExperienceConsolidator",
-    "PostgresExperienceConsolidationStore", "PersistedExperienceConsolidation",
+    "PostgresExperienceConsolidationStore", "PersistedExperienceConsolidation", "PostgresEpisodicMemoryStore",
     "ErrorObservation", "ErrorPattern", "MemoryRecord", "NeuralMemoryBatch",
     "NeuralMemoryEntry", "ProvenanceMemory", "RepeatedErrorTracker",
     "RetrievalHit", "SemanticMemory", "SemanticRelation", "SQLiteSemanticMemoryStore", "PostgresSemanticMemoryStore",
