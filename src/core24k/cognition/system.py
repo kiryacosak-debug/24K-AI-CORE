@@ -153,6 +153,7 @@ class NativeCognitiveSystem:
         experience_store: Any | None = None,
         tool_executor: Any | None = None,
         provenance_store: Any | None = None,
+        dense_retriever: Any | None = None,
     ) -> None:
         if not isinstance(runtime, CognitiveModelRuntime):
             raise TypeError("runtime must be a CognitiveModelRuntime")
@@ -191,13 +192,19 @@ class NativeCognitiveSystem:
         ):
             raise TypeError("conversation_store must provide load, append, and clear")
         self.conversation_store = conversation_store
+        if dense_retriever is not None and not callable(getattr(dense_retriever, "retrieve", None)):
+            raise TypeError("dense_retriever must implement retrieve()")
         if self.cycle.memory is None:
             from core24k.memory.cognitive import CognitiveMemory
             self.cycle.memory = CognitiveMemory(
                 beliefs=self.cycle.beliefs, provenance=provenance_store,
+                dense_retriever=dense_retriever,
             )
-        elif provenance_store is not None:
-            self.cycle.memory.provenance = provenance_store
+        else:
+            if provenance_store is not None:
+                self.cycle.memory.provenance = provenance_store
+            if dense_retriever is not None:
+                self.cycle.memory.dense_retriever = dense_retriever
         self.provenance_store = self.cycle.memory.provenance
         if self.cycle.memory.beliefs is not self.cycle.beliefs:
             raise ValueError("cycle memory and cycle must share the same belief ledger")
