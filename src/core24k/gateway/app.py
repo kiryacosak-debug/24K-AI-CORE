@@ -489,6 +489,7 @@ def create_app(
         raise TypeError("cognitive_system_factory must be callable")
     app.state.cognitive_enabled = cognitive_system is not None or cognitive_system_factory is not None
     app.state.native_image_generation_enabled = image_model_registry is not None
+    app.state.native_video_generation_enabled = video_model_registry is not None
 
     def resolve_cognitive_system(context: PrincipalContext) -> object | None:
         if cognitive_system_factory is None:
@@ -499,7 +500,7 @@ def create_app(
             raise HTTPException(status_code=403, detail="tenant cognitive runtime access denied") from exc
         except Exception as exc:
             raise HTTPException(status_code=503, detail="tenant cognitive runtime is unavailable") from exc
-    app.state.native_video_generation_enabled = video_model_registry is not None
+
     if resource_scheduler is not None and worker_secret_resolver is not None and worker_nonce_store is not None:
         app.include_router(create_worker_router(
             resource_scheduler, worker_secret_resolver, worker_nonce_store, clock=clock,
