@@ -163,6 +163,10 @@ class GenerationJobRepository(Protocol):
         self, job_id: str, lease_token: str, context: PrincipalContext,
         now: float, lease_seconds: int,
     ) -> GenerationJob: ...
+    def report_progress(
+        self, job_id: str, lease_token: str, context: PrincipalContext,
+        now: float, progress: int,
+    ) -> None: ...
     def complete(
         self, job_id: str, lease_token: str, context: PrincipalContext,
         now: float, result_ref: str,
@@ -310,6 +314,25 @@ class InMemoryGenerationJobRepository:
             updated = replace(job, lease_expires_at=now + lease_seconds, updated_at=now)
             self._jobs[job_id] = updated
             return updated
+
+    def report_progress(
+        self, job_id: str, lease_token: str, context: PrincipalContext,
+        now: float, progress: int,
+    ) -> None:
+        if type(progress) is not int or not 0 <= progress <= 100:
+            raise ValueError("progress must be an integer from 0 to 100")
+        with self._lock:
+            job = self._leased(job_id, lease_token, context, now)
+            if job.cancel_requested:
+                raise JobConflict("cancellation has been requested")
+            events = self._events.get(job_id, [])
+            previous = next((int(event.reason_code[9:]) for event in reversed(events)
+                             if event.event_type == "job.progress" and event.reason_code
+                             and event.reason_code.startswith("progress:")), 0)
+            if progress <= previous:
+                return
+            self._event(job, job.lease_owner or job.owner_subject, "job.progress",
+                        JobStatus.RUNNING, JobStatus.RUNNING, now, f"progress:{progress}")
 
     def complete(
         self, job_id: str, lease_token: str, context: PrincipalContext,
