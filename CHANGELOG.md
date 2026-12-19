@@ -346,3 +346,4 @@
 - Added a tenant/context/encoder-fingerprint scoped pgvector adapter with HNSW retrieval and append-only rows.
 - Source chunks are indexed after durable provenance writes; both provenance and dense indexing validate idempotent retries and rights metadata. Added migration `0039_dense_memory_vectors.sql`.
 - The trained embedding encoder remains deployment-supplied. No tests, CI, or deployment run.
+\n## 2026-12-19 — Degraded readiness diagnostics\n- The UI now keeps rendering component readiness on degraded-but-live health responses and preserves the degraded gateway indicator instead of hiding diagnostics. No tests, CI, or deployment run.\n
