@@ -1,3 +1,7 @@
+## 2026-12-19 — Live readiness refresh
+- The CORE UI now refreshes `/health` readiness on the same adaptive 4s-active / 20s-idle loop as the queue, so worker/checkpoint/store changes are reflected without reloading the page.
+- Commit: `4a9b8b97bd2df04747232b16221aeeb64f977a4c`. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Safe tool payload bounds
 - `ToolExecutor` now enforces configurable UTF-8 JSON size limits on raw arguments, validated arguments, and handler results. Non-JSON values, non-finite numbers, and oversized payloads are rejected before results are returned to the caller.
 - Defaults are 64 KiB for arguments and 256 KiB for results. This does not yet provide execution timeouts, process isolation, or a durable audit ledger; no operational tools are auto-registered.
