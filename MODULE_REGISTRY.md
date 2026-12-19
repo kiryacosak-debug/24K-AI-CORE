@@ -51,3 +51,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 
 | Gallery resource lifecycle + job error guidance | `gateway/ui.html` | Revoke private preview object URLs on gallery reload and show actionable guidance for known sanitized job errors | Continue worker-measured progress contract and end-to-end UI integration |
+
+
+| Measured native inference progress | `jobs/engine.py`, `jobs/sqlite.py`, `jobs/worker.py`, `jobs/native_backend.py`, `gateway/ui.html` | Sampler step callbacks persist monotonic, lease-validated progress events for image/edit/video; UI displays current-attempt progress | Verify event behavior and UI rendering after user approval; add progress to API summary if needed |
