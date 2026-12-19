@@ -25,6 +25,7 @@ class LoadedNativeCheckpoint:
     model: nn.Module
     proof: TrainedModelProof
     config: dict[str, Any]
+    manifest_signature_verified: bool = False
 
 
 def _read_manifest(path: Path) -> dict[str, Any]:
@@ -80,13 +81,13 @@ def sign_checkpoint_manifest(
 
 def _verify_manifest_signature(
     manifest: dict[str, Any], public_key: bytes | None,
-) -> None:
+) -> bool:
     signature = manifest.get("signature")
     algorithm = manifest.get("signature_algorithm")
     if public_key is None:
         if signature is not None or algorithm is not None:
             raise ValueError("signed checkpoint manifest requires a configured trusted public key")
-        return
+        return False
     if not isinstance(public_key, bytes) or len(public_key) != 32:
         raise ValueError("Ed25519 public key must contain exactly 32 raw bytes")
     if algorithm != "ed25519" or not isinstance(signature, str):
@@ -97,6 +98,7 @@ def _verify_manifest_signature(
         Ed25519PublicKey.from_public_bytes(public_key).verify(
             signature_bytes, _manifest_signing_payload(manifest),
         )
+        return True
     except ImportError as exc:
         raise RuntimeError("cryptography Ed25519 support is required for manifest verification") from exc
     except Exception as exc:
@@ -116,7 +118,7 @@ def load_verified_checkpoint(
     """Load a state dict only after manifest, digest and architecture verification."""
     checkpoint = Path(checkpoint_path)
     manifest = _read_manifest(Path(manifest_path))
-    _verify_manifest_signature(manifest, manifest_public_key)
+    signature_verified = _verify_manifest_signature(manifest, manifest_public_key)
     if manifest["architecture_id"] != architecture_id:
         raise ValueError("checkpoint architecture_id mismatch")
     if str(manifest["architecture_revision"]) != architecture_revision:
@@ -161,4 +163,7 @@ def load_verified_checkpoint(
         architecture_id=architecture_id,
         architecture_revision=architecture_revision,
     )
-    return LoadedNativeCheckpoint(model=model, proof=proof, config=dict(manifest["config"]))
+    return LoadedNativeCheckpoint(
+        model=model, proof=proof, config=dict(manifest["config"]),
+        manifest_signature_verified=signature_verified,
+    )
