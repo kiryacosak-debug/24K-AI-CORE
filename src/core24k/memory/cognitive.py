@@ -618,8 +618,8 @@ class CognitiveMemory:
             raise ValueError("context_ref must be non-empty")
         if not isinstance(tenant_id, str) or not tenant_id.strip():
             raise ValueError("tenant_id must be non-empty")
-        if type(limit) is not int or limit < 1:
-            raise ValueError("limit must be a positive integer")
+        if type(limit) is not int or not 1 <= limit <= 256:
+            raise ValueError("limit must be an integer between 1 and 256")
 
         import re
         terms = {part.casefold() for part in re.findall(r"[\w'-]+", query) if len(part) > 2}
