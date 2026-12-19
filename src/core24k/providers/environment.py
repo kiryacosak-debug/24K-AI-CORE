@@ -643,7 +643,13 @@ def build_environment_dense_retriever(
             cursor.execute(
                 """SELECT
                      to_regclass('public.core_dense_memory_vectors') IS NOT NULL,
-                     EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector')"""
+                     EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector'),
+                     CASE WHEN to_regclass('public.core_dense_memory_vectors') IS NOT NULL
+                          THEN (
+                              has_table_privilege(current_user, 'public.core_dense_memory_vectors', 'SELECT')
+                              AND has_table_privilege(current_user, 'public.core_dense_memory_vectors', 'INSERT')
+                          )
+                          ELSE FALSE END"""
             )
             ready = cursor.fetchone()
     if ready is None or not all(bool(value) for value in ready):
