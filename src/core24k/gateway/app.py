@@ -599,6 +599,42 @@ def create_app(
         finally:
             await file.close()
 
+    @app.post("/v1/profiles/{profile_id}/pose-sequences", status_code=201)
+    async def upload_pose_sequence_asset(
+        profile_id: str,
+        file: UploadFile = File(...),
+        rights_verified: bool = Form(...),
+        rights_provenance: str = Form(..., min_length=1, max_length=1000),
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        if assets is None:
+            raise HTTPException(status_code=503, detail="private pose-sequence storage is not configured")
+        content = await file.read(32 * 1024 * 1024 + 1)
+        if len(content) > 32 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="pose-sequence upload exceeds the 32 MiB limit")
+        try:
+            record = assets.upload_pose_sequence(
+                profile_id=profile_id,
+                content=content,
+                rights_verified=rights_verified,
+                rights_provenance=rights_provenance,
+                context=context,
+            )
+            return {
+                "asset_id": record.asset_id,
+                "profile_id": record.profile_id,
+                "asset_kind": record.asset_kind.value,
+                "media_type": record.media_type,
+                "byte_size": record.byte_size,
+                "sha256": record.content_sha256,
+            }
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="pose-sequence rights or ownership check failed") from exc
+        except (AssetStorageError, KeyError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="pose sequence could not be stored") from exc
+        finally:
+            await file.close()
+
     @app.post("/v1/cognition/speech/generate")
     def generate_native_speech(
         body: NativeSpeechGenerationBody,
