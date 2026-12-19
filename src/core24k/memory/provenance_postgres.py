@@ -128,12 +128,36 @@ class PostgresProvenanceMemory:
                                  license_id, rights_verified, provenance, created_at,
                                  tags, confidence)
                             VALUES (%s, %s, %s, %s, %s, %s, TRUE, %s, %s, %s::jsonb, %s)
+                            ON CONFLICT (tenant_id, memory_id) DO NOTHING
                         """, (
                             tenant_id, record.memory_id, record.content,
                             record.memory_type, record.source, record.license_id,
                             record.provenance, record.created_at,
                             json.dumps(list(record.tags)), record.confidence,
                         ))
+                        if cursor.rowcount == 0:
+                            cursor.execute("""
+                                SELECT content, memory_type, source, license_id,
+                                       rights_verified, provenance, created_at, tags, confidence
+                                FROM core_provenance_memory_records
+                                WHERE tenant_id=%s AND memory_id=%s
+                            """, (tenant_id, record.memory_id))
+                            existing = cursor.fetchone()
+                            if existing is None:
+                                raise RuntimeError("provenance idempotency record disappeared")
+                            stored_tags = existing[7] if isinstance(existing[7], list) else json.loads(existing[7])
+                            if (
+                                existing[0] != record.content
+                                or existing[1] != record.memory_type
+                                or existing[2] != record.source
+                                or existing[3] != record.license_id
+                                or existing[4] is not True
+                                or existing[5] != record.provenance
+                                or existing[6] != record.created_at
+                                or tuple(stored_tags) != record.tags
+                                or float(existing[8]) != record.confidence
+                            ):
+                                raise ValueError("provenance memory ID already exists with different immutable content")
 
     def retrieve(
         self, query: str, *, tenant_id: str, limit: int = 5,
