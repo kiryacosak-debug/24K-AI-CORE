@@ -27,7 +27,11 @@ class PostgresEpisodicMemoryStore:
         require_same_tenant(context.tenant.tenant_id, context)
         if not isinstance(context_ref, str) or not context_ref.strip() or len(context_ref) > 256:
             raise ValueError("context_ref must be bounded and non-empty")
-        return context.tenant.tenant_id, context_ref.strip()
+        tenant_id = context.tenant.tenant_id
+        scope = context_ref.strip()
+        if not scope.startswith(tenant_id + ":") or not scope[len(tenant_id) + 1:]:
+            raise PermissionError("context_ref must be bound to the authenticated tenant")
+        return tenant_id, scope
 
     @staticmethod
     def _install_tenant(cursor: Any, context: PrincipalContext) -> None:
