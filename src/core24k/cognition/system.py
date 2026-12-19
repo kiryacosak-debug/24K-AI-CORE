@@ -201,6 +201,7 @@ class NativeCognitiveSystem:
         self.provenance_store = self.cycle.memory.provenance
         if self.cycle.memory.beliefs is not self.cycle.beliefs:
             raise ValueError("cycle memory and cycle must share the same belief ledger")
+        runtime.bind_tokenizer_fingerprint(tokenizer.fingerprint)
         self.serving = _LifecycleServingAdapter(runtime, model_id)
         self.agent = NativeCognitiveAgent(
             serving=self.serving, cycle=self.cycle,
@@ -1459,6 +1460,7 @@ class NativeCognitiveSystem:
             model_id=self.model_id,
             version=version,
             promotion=training.promotion,
+            tokenizer_fingerprint=self.tokenizer.fingerprint,
         )
         activation = None
         if activate:
