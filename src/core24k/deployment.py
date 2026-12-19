@@ -9,7 +9,7 @@ from __future__ import annotations
 import importlib
 import os
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from core24k.application import create_native_core_app
 from core24k.auth.session import PrincipalContext
@@ -31,7 +31,7 @@ class CoreDeploymentDependencies:
     profiles: ProfileRepository
     assets: PrivateAssetService
     cognitive_system: Any | None = None
-    cognitive_system_factory: Any | None = None
+    cognitive_system_factory: Callable[[PrincipalContext], Any] | None = None
     model_bundle: NativeModelBundle | None = None
     worker_context: PrincipalContext | None = None
     worker_id: str | None = None
