@@ -29,6 +29,7 @@ class ToolSpec:
     risk: ToolRisk
     validate_arguments: Callable[[Mapping[str, Any]], Mapping[str, Any]]
     handler: Callable[[PrincipalContext, Mapping[str, Any]], Any]
+    validate_result: Callable[[Any], Any] | None = None
     approval_required: bool = False
     timeout_seconds: float = 5.0
     max_memory_mb: int = 256
@@ -51,7 +52,11 @@ class ToolSpec:
         if not isinstance(self.risk, ToolRisk):
             raise TypeError("risk must be a ToolRisk")
         if not callable(self.validate_arguments) or not callable(self.handler):
-            raise TypeError("tool validator and handler must be callable")
+            raise TypeError("tool argument validator and handler must be callable")
+        if self.validate_result is not None and not callable(self.validate_result):
+            raise TypeError("validate_result must be callable when configured")
+        if self.risk is not ToolRisk.READ_ONLY and self.validate_result is None:
+            raise ValueError("mutating and external tools require an explicit result validator")
         if isinstance(self.timeout_seconds, bool) or not isinstance(self.timeout_seconds, (int, float)):
             raise ValueError("timeout_seconds must be a finite number in (0, 300]")
         if not math.isfinite(float(self.timeout_seconds)) or not 0 < float(self.timeout_seconds) <= 300:
@@ -192,6 +197,7 @@ class ToolExecutionResult:
     tool_name: str
     tool_version: str
     result: Any
+    result_untrusted: bool = True
 
 
 @dataclass(frozen=True)
@@ -306,6 +312,51 @@ class ToolExecutor:
         self.audit_sink = audit_sink
 
     @staticmethod
+    def _validate_json_tree(
+        value: Any, *, label: str, max_depth: int = 16,
+        max_nodes: int = 10000, max_string_length: int = 8192,
+    ) -> None:
+        if not isinstance(value, dict):
+            raise TypeError(f"{label} must be a JSON object")
+        stack: list[tuple[Any, int]] = [(value, 0)]
+        seen: set[int] = set()
+        nodes = 0
+        while stack:
+            current, depth = stack.pop()
+            nodes += 1
+            if nodes > max_nodes or depth > max_depth:
+                raise ValueError(f"{label} exceeds structural limits")
+            if isinstance(current, dict):
+                identity = id(current)
+                if identity in seen:
+                    raise ValueError(f"{label} contains a recursive or aliased object")
+                seen.add(identity)
+                for key, child in current.items():
+                    if not isinstance(key, str) or not key or len(key) > 128:
+                        raise ValueError(f"{label} contains an invalid object key")
+                    stack.append((child, depth + 1))
+            elif isinstance(current, list):
+                identity = id(current)
+                if identity in seen:
+                    raise ValueError(f"{label} contains a recursive or aliased array")
+                seen.add(identity)
+                for child in current:
+                    stack.append((child, depth + 1))
+            elif isinstance(current, str):
+                if len(current) > max_string_length:
+                    raise ValueError(f"{label} contains an oversized string")
+            elif isinstance(current, bool) or current is None:
+                continue
+            elif isinstance(current, int):
+                if current.bit_length() > 256:
+                    raise ValueError(f"{label} contains an oversized integer")
+            elif isinstance(current, float):
+                if not math.isfinite(current):
+                    raise ValueError(f"{label} contains a non-finite number")
+            else:
+                raise TypeError(f"{label} contains a non-JSON value")
+
+    @staticmethod
     def _json_size(value: Any, *, label: str) -> int:
         try:
             encoded = json.dumps(
@@ -347,6 +398,7 @@ class ToolExecutor:
             raise TypeError("authenticated PrincipalContext is required")
         if self.audit_sink is None:
             raise RuntimeError("durable tenant-scoped tool audit sink is not configured")
+        self._validate_json_tree(invocation.arguments, label="tool arguments")
         raw_size = self._json_size(invocation.arguments, label="tool arguments")
         if raw_size > self.max_argument_bytes:
             raise ValueError("tool arguments exceed the configured size limit")
@@ -389,13 +441,14 @@ class ToolExecutor:
                 arguments_sha256=arguments_sha256, reason_code="argument_validation_failed",
             )
             raise
-        if not isinstance(validated, Mapping):
+        if not isinstance(validated, dict):
             self._audit(
                 invocation=invocation, spec=spec, context=context, phase="denied",
                 arguments_sha256=arguments_sha256, reason_code="argument_validation_failed",
             )
             raise TypeError("tool argument validator must return a mapping")
         try:
+            self._validate_json_tree(validated, label="validated tool arguments")
             validated_size = self._json_size(validated, label="validated tool arguments")
         except ValueError:
             self._audit(
@@ -434,6 +487,9 @@ class ToolExecutor:
                     allow_filesystem=spec.allow_filesystem,
                     max_result_bytes=self.max_result_bytes,
                 )
+            if spec.validate_result is not None:
+                result = spec.validate_result(result)
+            self._validate_json_tree(result, label="tool result")
             if self._json_size(result, label="tool result") > self.max_result_bytes:
                 raise ValueError("tool result exceeds the configured size limit")
             result_digest = hashlib.sha256(
