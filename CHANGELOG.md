@@ -409,3 +409,8 @@
 - Added migration 0040 and rights-attested tenant-private MP4 pose-sequence ingestion.
 - Added queue-time asset ownership/profile checks and bounded local ffmpeg decoding to frame-aligned ONNX pose keypoints.
 - Connected upload and selection to the existing Video UI; no native projection weights were fabricated. No tests, CI, or deployment run.
+
+## 2026-12-19 — Pose decoder sandbox and profile binding
+- Moved untrusted MP4 decoding into a Bubblewrap user/PID/network namespace with only the private input directory mounted read-only.
+- Added profile ID propagation through queued inference and profile-scoped pose-sequence loading; ambiguous subject tracking fails closed.
+- No tests, CI, or deployment run.
