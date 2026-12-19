@@ -62,3 +62,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 | Job API measured progress summary | `gateway/app.py` | Authenticated job list/detail responses expose latest lease-attempt progress in `lifecycle.progress`; retry attempts reset naturally | Validate API response and frontend display after approval |
 
 | Crash recovery / resource redispatch | `jobs/sqlite.py`, `jobs/postgres.py`, `jobs/outbox.py` | Expired leases and retryable failures now reset eligible jobs' outbox dispatch state atomically with the job transition, allowing redispatch after interruption | Verify process-crash recovery and scheduler idempotency after approval; no runtime validation yet |
+
+| Runtime readiness console | `gateway/ui.html`, `gateway/app.py` | Existing `/health` readiness fields are now displayed individually in the CORE UI, including missing dependency names and deployment/outbox state | Configure missing deployment-owned dependencies and validate live readiness after user approval; UI status is not runtime validation |
+
