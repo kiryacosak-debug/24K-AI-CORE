@@ -1,3 +1,7 @@
+## 2026-12-19 — Liveness/readiness separation for worker failures
+- `/health` no longer aborts with HTTP 503 before returning diagnostics when a configured worker or resource-outbox thread is down. It now reports liveness separately, returns a degraded status and includes exact worker/outbox readiness states; the UI displays the outbox worker as its own readiness item.
+- This keeps the control plane observable during worker failure without claiming the worker is healthy. Commits: c2e6b87c8496f3d8539722269063a2e3fc620a61, c74d42e697aa942c60e92153d4daebb52e145bfd. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Learning pipeline readiness visibility
 - Gateway `/health` and the existing UI readiness panel now report whether leased observation reconciliation, forecast calibration, the unified learning-cycle trigger, and controlled candidate training are configured. This is configuration visibility, not proof that scheduled learning runs have executed or that any model is trained.
 - Commits: c0d47b044dda082830ae1c69631d5689d7f7430f, 571c478953bfede89d629c1c0e15329e9ac4190d. No tests, CI, or deployment run.
