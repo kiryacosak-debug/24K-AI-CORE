@@ -311,3 +311,4 @@
 - Added append-only PostgreSQL storage for verified episodes, tenant RLS, exact context scoping, payload digests and idempotent replay validation.
 - Integrated persistence and scoped restoration into the cognitive system and retrieval/consolidation paths. Added migration `0037_verified_episodic_memory.sql`.
 - Source integration only; no tests, CI, or deployment run.
+\n## 2026-12-19 — Durable character profile repository\n- Added PostgreSQL-backed profile CRUD with forced tenant RLS, owner checks, and trusted code-owned system templates.\n- Added migration `0038_character_profiles.sql`; deployment provider can inject the adapter through the existing profile repository contract.\n- Source integration only; no tests, CI, or deployment run.\n
