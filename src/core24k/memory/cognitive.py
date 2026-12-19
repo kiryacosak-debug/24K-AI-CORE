@@ -82,6 +82,16 @@ class DenseMemoryRetriever(Protocol):
         ...
 
 
+class DenseMemoryIndexWriter(Protocol):
+    """Optional writer paired with a dense retriever for source-ingestion indexing."""
+
+    def index_records(
+        self, records: tuple[MemoryRecord, ...], *,
+        context: object, context_ref: str,
+    ) -> int:
+        ...
+
+
 @dataclass(frozen=True)
 class MemoryRerankScore:
     """One bounded relevance score for a candidate position in a reranker batch."""
@@ -506,14 +516,26 @@ class CognitiveMemory:
     def remember(self, record: MemoryRecord, *, context: object | None = None) -> None:
         self.provenance.add(record, context=context)
 
-    def remember_many(self, records: tuple[MemoryRecord, ...], *, context: object) -> None:
-        """Persist a source document's chunks atomically through the configured store."""
+    def remember_many(
+        self, records: tuple[MemoryRecord, ...], *, context: object,
+        context_ref: str | None = None,
+    ) -> None:
+        """Persist source chunks, then idempotently index them when a dense writer exists."""
         if not isinstance(records, tuple) or not records:
             raise ValueError("records must be a non-empty tuple")
         extend = getattr(self.provenance, "extend", None)
         if not callable(extend):
             raise RuntimeError("configured provenance store does not support atomic batch writes")
         extend(records, context=context)
+        index_records = getattr(self.dense_retriever, "index_records", None)
+        if callable(index_records):
+            if not isinstance(context_ref, str) or not context_ref.strip():
+                raise ValueError("dense indexing requires the exact authenticated context_ref")
+            indexed = index_records(
+                records, context=context, context_ref=context_ref.strip(),
+            )
+            if type(indexed) is not int or indexed != len(records):
+                raise RuntimeError("dense index writer did not acknowledge the complete source batch")
 
     def retrieve(self, query: str, *, tenant_id: str, limit: int = 5,
                  memory_types: tuple[str, ...] | None = None,
