@@ -300,7 +300,7 @@ class PrivateVideoPoseSequenceLoader:
             command = [
                 self._ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
                 "-protocol_whitelist", "file,pipe",
-                "-i", str(input_path),
+                "-i", str(input_path), "-map", "0:v:0",
                 "-t", str(self._max_duration_seconds),
                 "-vf",
                 (
