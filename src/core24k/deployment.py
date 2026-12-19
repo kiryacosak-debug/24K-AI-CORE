@@ -84,7 +84,7 @@ def create_deployment_app(
     dependencies = load_deployment_dependencies(environ)
     if dependencies.learning_run_store is not None and any(
         not callable(getattr(dependencies.learning_run_store, name, None))
-        for name in ("claim", "heartbeat", "finish", "fail", "get")
+        for name in ("claim", "heartbeat", "finish", "fail", "get", "history")
     ):
         raise TypeError("learning_run_store must implement the durable learning run contract")
     if dependencies.learning_run_store is not None and (
