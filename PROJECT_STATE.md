@@ -1,3 +1,6 @@
+## Dense retrieval scope validation (2026-12-19)
+- The dense candidate contract now includes explicit tenant and exact context-reference fields, and unified memory rejects cross-tenant/cross-context results before ranking. This supplements the adapter's own tenant-filtered vector query. Commit: ad8f7a887164a72ec8a39babdcf6127e378e679b. No tests, CI, or deployment run.
+
 ## Latest gateway memory-search route fix (2026-12-19)
 - Corrected the misplaced indentation of the cognitive memory-search route decorator so it registers at the gateway level rather than inside the source-ingestion handler. No tests, CI, or deployment run. Commit: b6161cb27976dc76ddbb6fcfa0fc98195de1f491.
 
