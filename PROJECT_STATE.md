@@ -1,3 +1,7 @@
+## Latest readiness refresh (2026-12-19)
+- The readiness panel now refreshes `/health` on the existing adaptive queue loop (4 seconds while jobs are active, 20 seconds while idle), keeping worker and dependency state current without a page reload.
+- Commit: `4a9b8b97bd2df04747232b16221aeeb64f977a4c`. No tests, CI, or deployment run.
+
 ## Latest safe-tool execution hardening (2026-12-19)
 - The closed allowlist executor now bounds raw and validated argument payloads to 64 KiB and result payloads to 256 KiB by default, using finite JSON-compatible values only. Limits are configurable at executor construction.
 - Execution remains synchronous and deployment handlers remain responsible for their own isolation. Timeouts, sandbox/process isolation, and durable audit logging remain open; no tools are auto-registered.
