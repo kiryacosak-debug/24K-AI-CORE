@@ -30,7 +30,7 @@ class EngineJobBackend:
         allowed = {
             "prompt", "negative_prompt", "model_id", "width", "height", "seed",
             "frames", "fps", "reference_ids", "face_reference_id", "pose_reference_id",
-            "parameters",
+            "pose_sequence_reference_id", "profile_id", "parameters",
         }
         unknown = set(payload) - allowed
         if unknown:
@@ -42,6 +42,8 @@ class EngineJobBackend:
         reference_ids = payload.get("reference_ids", ())
         pose_reference_id = payload.get("pose_reference_id")
         face_reference_id = payload.get("face_reference_id")
+        pose_sequence_reference_id = payload.get("pose_sequence_reference_id")
+        profile_id = payload.get("profile_id")
         parameters = payload.get("parameters", {})
         width, height = payload.get("width", 1024), payload.get("height", 1024)
         seed = payload.get("seed")
@@ -51,7 +53,7 @@ class EngineJobBackend:
             raise BackendFailure("invalid_job_parameters", retryable=False)
         if seed is not None and not 0 <= seed <= 2**63 - 1:
             raise BackendFailure("invalid_job_parameters", retryable=False)
-        if frames is not None and (isinstance(frames, bool) or not isinstance(frames, int) or not 1 <= frames <= 600):
+        if frames is not None and (isinstance(frames, bool) or not isinstance(frames, int) or not 2 <= frames <= 128):
             raise BackendFailure("invalid_job_parameters", retryable=False)
         if fps is not None and (isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 120):
             raise BackendFailure("invalid_job_parameters", retryable=False)
@@ -62,22 +64,32 @@ class EngineJobBackend:
             for item in reference_ids
         ):
             raise BackendFailure("invalid_job_parameters", retryable=False)
-        for reference in (pose_reference_id, face_reference_id):
+        for reference in (pose_reference_id, face_reference_id, pose_sequence_reference_id, profile_id):
             if reference is not None and (
                 not isinstance(reference, str)
                 or not re.fullmatch(r"[A-Za-z0-9_-]{8,200}", reference)
             ):
                 raise BackendFailure("invalid_job_parameters", retryable=False)
+        if pose_sequence_reference_id is not None and (
+            task not in (TaskType.TEXT_TO_VIDEO, TaskType.IMAGE_TO_VIDEO)
+            or pose_reference_id is not None
+        ):
+            raise BackendFailure("invalid_job_parameters", retryable=False)
         if not isinstance(parameters, Mapping) or any(not isinstance(key, str) for key in parameters):
             raise BackendFailure("invalid_job_parameters", retryable=False)
         if task in (TaskType.TEXT_TO_IMAGE, TaskType.IMAGE_EDIT) and (frames is not None or fps is not None):
             raise BackendFailure("invalid_job_parameters", retryable=False)
+        request_parameters = dict(parameters)
+        if profile_id is not None:
+            request_parameters["profile_id"] = profile_id
         try:
             request = GenerationRequest(
                 task=task, prompt=prompt, negative_prompt=negative_prompt,
                 reference_ids=tuple(reference_ids), pose_reference_id=pose_reference_id,
-                face_reference_id=face_reference_id, seed=seed, width=width, height=height,
-                frames=frames, fps=fps, parameters=dict(parameters),
+                face_reference_id=face_reference_id,
+                pose_sequence_reference_id=pose_sequence_reference_id,
+                seed=seed, width=width, height=height,
+                frames=frames, fps=fps, parameters=request_parameters,
             )
             request.validate()
             return request
@@ -96,7 +108,7 @@ class EngineJobBackend:
         if self.operation is JobOperation.VIDEO:
             has_video_reference = any(
                 job.payload.get(key)
-                for key in ("reference_ids", "pose_reference_id", "face_reference_id")
+                for key in ("reference_ids", "pose_reference_id", "pose_sequence_reference_id", "face_reference_id")
             )
             task = TaskType.IMAGE_TO_VIDEO if has_video_reference else TaskType.TEXT_TO_VIDEO
         request = self._request(job, task)
