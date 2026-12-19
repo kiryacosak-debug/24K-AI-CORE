@@ -1,3 +1,9 @@
+## 2026-12-19 — Semantic retrieval prompt-injection boundary
+- Semantic facts inserted into native generation context are now serialized as bounded JSON records with explicit data-only/untrusted-context instructions. Concept labels and relation values are source-controlled strings and are no longer interpolated as free-form prompt prose.
+- Query matching now uses the same Unicode-aware token pattern as unified retrieval, avoiding punctuation-sensitive misses (for example, a query term followed by a comma).
+- This is a prompt-framing defense, not a guarantee against prompt injection or a substitute for model-level safety training. Source-record content remains retrieval-only and is not injected into factual prompt context.
+- Commits: `f9e0412b963dddecd7b29e3befc93ea579289724`, `30d3fffe2fb7cf90d0def950ab7ff5c7e6a8b2f7`. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Detailed native readiness console
 - Added a dedicated System readiness panel to the existing black/gold CORE UI. It displays deployment mode, resource-outbox state, and each reported cognitive checkpoint, durable memory/provenance/feedback/experience store, safe tool executor, native model bundle, image/video/autoencoder checkpoint, identity conditioner, and worker state.
 - The panel renders missing dependencies from `/health` without treating configured routes as trained models or proof of live inference. Existing queue, cognition, Generate/Edit/Video, and gallery surfaces remain unchanged.
