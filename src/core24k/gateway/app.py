@@ -1493,7 +1493,9 @@ def create_app(
         if cognitive_system_factory is not None:
             peek = getattr(cognitive_system_factory, "peek", None)
             if callable(peek):
-                cognitive_health_system = peek()
+                cached_system = peek()
+                if cached_system is not None:
+                    cognitive_health_system = cached_system
             snapshot = getattr(cognitive_system_factory, "readiness_snapshot", None)
             if callable(snapshot):
                 try:
@@ -1533,8 +1535,9 @@ def create_app(
                 cognitive_health_system is not None or cognitive_system_factory is not None
             ),
             "tenant_runtime_cache_populated": (
-                cognitive_health_system is not None
-                or bool(cognitive_factory_snapshot.get("tenant_runtime_cache_populated", False))
+                bool(cognitive_factory_snapshot.get("tenant_runtime_cache_populated", False))
+                if cognitive_system_factory is not None
+                else cognitive_health_system is not None
             ),
             "job_repository_persistent": bool(deployment_components.get("job_repository_persistent", False)),
             "profile_repository_persistent": bool(deployment_components.get("profile_repository_persistent", False)),
