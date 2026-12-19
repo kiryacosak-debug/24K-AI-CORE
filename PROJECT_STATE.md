@@ -1,3 +1,7 @@
+## Latest provenance storage hardening (2026-12-19)
+- PostgreSQL source memory now has forced tenant RLS and an immutable trigger; migration 0035 creates the table and applies both protections. The adapter initializes the same policy/trigger and atomically persists chunk batches under the authenticated tenant setting.
+- Production deployment must apply migrations 0034 and 0035 and use a least-privilege database role. No tests, CI, or deployment run.
+
 ## Latest source-aware memory ingestion (2026-12-19)
 - Authenticated source ingestion now creates bounded overlapping chunks with deterministic tenant-bound IDs, source digest, chunk sequence metadata and original character offsets. PostgreSQL persists a full chunk batch atomically; the API returns all generated chunk IDs.
 - This closes bounded source chunking and atomic persistence at the source-code layer. Dense model/vector indexing, retrieval evaluation and adversarial prompt-injection evaluation remain open. No tests, CI, or deployment run.
