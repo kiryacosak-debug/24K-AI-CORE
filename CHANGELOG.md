@@ -1,3 +1,8 @@
+## 2026-12-19 — Safe tool payload bounds
+- `ToolExecutor` now enforces configurable UTF-8 JSON size limits on raw arguments, validated arguments, and handler results. Non-JSON values, non-finite numbers, and oversized payloads are rejected before results are returned to the caller.
+- Defaults are 64 KiB for arguments and 256 KiB for results. This does not yet provide execution timeouts, process isolation, or a durable audit ledger; no operational tools are auto-registered.
+- Commit: `f6d340e23c027b059d42160092b4d6501dba30f8`. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Semantic retrieval prompt-injection boundary
 - Semantic facts inserted into native generation context are now serialized as bounded JSON records with explicit data-only/untrusted-context instructions. Concept labels and relation values are source-controlled strings and are no longer interpolated as free-form prompt prose.
 - Query matching now uses the same Unicode-aware token pattern as unified retrieval, avoiding punctuation-sensitive misses (for example, a query term followed by a comma).
