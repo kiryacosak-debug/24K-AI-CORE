@@ -39,3 +39,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 
 | Private native result delivery | `gateway/app.py`, `storage/private_assets.py`, `jobs/native_backend.py` | Authenticated result endpoint streams only succeeded job outputs after owner, private-asset, profile and native-media checks | Connect Generate/Edit/Video UI to result link; verify actual worker result URI compatibility after approval |
+
+
+| Job console result/activity integration | `gateway/ui.html`, `gateway/app.py` | UI consumes lifecycle metadata, displays recent events, and previews completed image/video via the authenticated job-result route | Add measured worker progress and verify browser playback/download after approval |
