@@ -326,9 +326,13 @@ class InMemoryGenerationJobRepository:
             if job.cancel_requested:
                 raise JobConflict("cancellation has been requested")
             events = self._events.get(job_id, [])
-            previous = next((int(event.reason_code[9:]) for event in reversed(events)
-                             if event.event_type == "job.progress" and event.reason_code
-                             and event.reason_code.startswith("progress:")), 0)
+            previous = 0
+            for event in reversed(events):
+                if event.event_type == "job.claimed":
+                    break
+                if event.event_type == "job.progress" and event.reason_code and event.reason_code.startswith("progress:"):
+                    previous = int(event.reason_code[9:])
+                    break
             if progress <= previous:
                 return
             self._event(job, job.lease_owner or job.owner_subject, "job.progress",
