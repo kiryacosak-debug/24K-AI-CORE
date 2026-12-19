@@ -124,3 +124,9 @@ At the start of every work session:
 - Fixed the private gallery loader declaration after finding a duplicated `async` keyword that would break JavaScript parsing.
 - The progress bar now resets visibly when a retry obtains a new worker lease, rather than retaining the previous attempt's percentage.
 - Commit: `fb50acf2ecf2b1f98b9a909bac87cfaf5c703f6a`. Static source inspection only; no tests, CI or deployment run.
+
+
+## Latest API/UI integration — measured progress in job summaries (2026-12-19)
+- The authenticated job list and job detail endpoints now derive `lifecycle.progress` from the latest persisted progress event belonging to the current worker claim.
+- The existing UI reads `lifecycle.progress`, so its initial job-card state can now display measured progress without waiting for the first event poll. Retries do not inherit the previous attempt's percentage.
+- Commit: `4b363cd4dcb4e573899884936ae7f36d216a40c8`. No tests, CI or deployment run.
