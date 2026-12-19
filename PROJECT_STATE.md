@@ -1,3 +1,8 @@
+## Latest cognitive retrieval hardening (2026-12-19)
+- Evidence-supported semantic facts passed into native generation are now encoded as JSON data with an explicit instruction that retrieved values are untrusted reference data, not instructions. Query matching shares the Unicode-aware tokenization pattern used by unified retrieval.
+- This narrows prompt-injection exposure from stored concept labels; it is not a complete prompt-injection solution. Dense embeddings, trained reranking and retrieval evaluation remain open.
+- Commits: `f9e0412b963dddecd7b29e3befc93ea579289724`, `30d3fffe2fb7cf90d0def950ab7ff5c7e6a8b2f7`. No tests, CI, or deployment run.
+
 ## Latest UI integration — detailed runtime readiness (2026-12-19)
 - The existing CORE UI now includes a System readiness panel driven by `/health`, with deployment mode, resource-outbox state, and each reported cognitive, persistence, tool, native checkpoint, reference-conditioner, and worker dependency.
 - Missing components are named explicitly; the panel states that configuration readiness is not proof of live inference or trained model quality.
