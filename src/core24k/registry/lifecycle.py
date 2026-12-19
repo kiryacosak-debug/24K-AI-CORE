@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import io
+import re
 import threading
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
@@ -37,23 +38,54 @@ class CognitiveModelRuntime:
         registry: CognitiveModelVersionRepository, context: PrincipalContext,
         model_factory: Callable[[CognitiveModelVersion], NativeCognitiveCore],
         max_checkpoint_bytes: int = 2 * 1024**3,
+        expected_tokenizer_fingerprint: str | None = None,
     ) -> None:
         if not callable(model_factory):
             raise TypeError("model_factory must be callable")
         if type(max_checkpoint_bytes) is not int or max_checkpoint_bytes <= 0:
             raise ValueError("max_checkpoint_bytes must be a positive integer")
+        if expected_tokenizer_fingerprint is not None and (
+            not isinstance(expected_tokenizer_fingerprint, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", expected_tokenizer_fingerprint)
+        ):
+            raise ValueError("expected_tokenizer_fingerprint must be a lowercase SHA-256 digest")
         self.store, self.registry, self.context = store, registry, context
         self.model_factory = model_factory
         self.max_checkpoint_bytes = max_checkpoint_bytes
+        self.expected_tokenizer_fingerprint = expected_tokenizer_fingerprint
         self._cache: dict[tuple[str, str, str, str], ActiveCognitiveModel] = {}
         self._lock = threading.RLock()
 
-    def stage_candidate(self, *, model_id: str, version: str, promotion: PromotionResult) -> CognitiveModelVersion:
-        """Persist a gated candidate without changing the serving version."""
+    def bind_tokenizer_fingerprint(self, fingerprint: str) -> None:
+        """Bind this serving runtime to the exact tokenizer used by its agent."""
+        if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+            raise ValueError("tokenizer fingerprint must be a lowercase SHA-256 digest")
+        with self._lock:
+            if (
+                self.expected_tokenizer_fingerprint is not None
+                and self.expected_tokenizer_fingerprint != fingerprint
+            ):
+                raise ValueError("runtime is already bound to a different tokenizer")
+            self.expected_tokenizer_fingerprint = fingerprint
+            # Any model loaded before binding must be re-resolved under the new contract.
+            self._cache.clear()
+
+    def stage_candidate(
+        self, *, model_id: str, version: str, promotion: PromotionResult,
+        tokenizer_fingerprint: str | None = None,
+    ) -> CognitiveModelVersion:
+        """Persist a gated candidate and bind it to the tokenizer that trained it."""
+        selected_fingerprint = tokenizer_fingerprint or self.expected_tokenizer_fingerprint
+        if (
+            self.expected_tokenizer_fingerprint is not None
+            and selected_fingerprint != self.expected_tokenizer_fingerprint
+        ):
+            raise ValueError("candidate tokenizer does not match the serving runtime contract")
         return save_promoted_cognitive_checkpoint(
             model_id=model_id, version=version, promotion=promotion,
             store=self.store, registry=self.registry, context=self.context,
             max_checkpoint_bytes=self.max_checkpoint_bytes,
+            tokenizer_fingerprint=selected_fingerprint,
         )
 
     def _construct_and_load(self, record: CognitiveModelVersion) -> ActiveCognitiveModel:
@@ -78,6 +110,11 @@ class CognitiveModelRuntime:
             raise ValueError("checkpoint failed restricted weights-only decoding") from exc
         if not isinstance(payload, Mapping) or payload.get("format") != "24k-native-cognitive-inference-v1":
             raise ValueError("unsupported native cognitive checkpoint format")
+        if (
+            self.expected_tokenizer_fingerprint is not None
+            and payload.get("tokenizer_fingerprint") != self.expected_tokenizer_fingerprint
+        ):
+            raise ValueError("checkpoint tokenizer fingerprint does not match the serving tokenizer")
         if payload.get("architecture_id") != model.architecture_id:
             raise ValueError("checkpoint architecture ID mismatch")
         if payload.get("architecture_revision") != model.architecture_revision:
