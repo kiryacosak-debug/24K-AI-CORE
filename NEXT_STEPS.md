@@ -34,7 +34,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add environment-driven loading of the native image/video/VAE bundle with exact config matching, SHA-256/architecture/state-dict checks and optional mandatory Ed25519 signatures; compose the single-tenant worker only from a verified context and stable worker ID.
 - [ ] Supply approved trained native image/video/VAE checkpoints, compatible inference dependencies and production GPU/worker capacity. Architecture and loaders are not trained models.
 - [x] Add provider-side wiring for the checksum-verified face and rights-attested pose extractors.
-- [ ] Supply the actual approved extractor weights and train/verify the native identity/pose projection checkpoint; configure temporal pose-sequence loading.
+- [x] Add private rights-attested MP4 pose-sequence ingestion, migration 0040, tenant/owner/profile validation at queue submission, Bubblewrap-isolated ffmpeg decoding and frame-aligned whole-body keypoint extraction; expose upload and selection in the existing Video UI.
+- [ ] Supply the actual approved extractor weights and train/verify the native identity/pose projection checkpoint; configure the native conditioner to consume the face/pose/temporal sequence tensors.
 - [ ] Complete live Generate/Edit/Video execution and result-flow acceptance after explicit user approval.
 
 ### Conversation, audio and operational status
