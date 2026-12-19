@@ -35,7 +35,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Connect rights-attested audio upload/normalization to cognitive orchestration and optional associative-memory ingestion.
 - [x] Keep ASR explicitly checkpoint-gated and report untrained status honestly.
 - [x] Expose /health liveness separately from component readiness and list exact missing dependencies.
-- [x] Display deployment mode, outbox state and each cognitive/storage/tool/checkpoint/conditioner/worker readiness item in the UI.
+- [x] Display deployment mode, outbox state and each cognitive/storage/tool/checkpoint/conditioner/worker readiness item in the UI.\n- [x] Add existing-surface controls for idempotent learning-cycle execution and recent run history without adding a separate app redesign.
 - [ ] Supply a verified cognitive checkpoint plus matching tokenizer/ontology and confirm the model-serving runtime.
 - [ ] Configure approved ASR/TTS checkpoints and speech services; keep them native and optional until trained.
 - [ ] Confirm full audio ingest, retrieval, transcription and speech-output paths after approval.
