@@ -1313,6 +1313,7 @@ def create_app(
                 "tool_name": execution.tool_name,
                 "tool_version": execution.tool_version,
                 "result": execution.result,
+                "result_untrusted": execution.result_untrusted,
             }
         except LookupError as exc:
             raise HTTPException(status_code=404, detail="tool is not registered") from exc
