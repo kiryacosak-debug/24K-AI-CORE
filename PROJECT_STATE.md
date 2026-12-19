@@ -1,4 +1,7 @@
-## Latest degraded-readiness UI correction (2026-12-19)\n- The UI no longer exits its health handler on a degraded-but-live gateway response. It now renders every readiness component and keeps the gateway badge in the degraded state, so worker/outbox and model/storage blockers remain visible during partial outages. No tests, CI, or deployment run.\n\n## Latest PostgreSQL dense-memory index integration (2026-12-19)
+## Latest degraded-readiness UI correction (2026-12-19)
+- The UI no longer exits its health handler on a degraded-but-live gateway response. It now renders every readiness component and keeps the gateway badge in the degraded state, so worker/outbox and model/storage blockers remain visible during partial outages. No tests, CI, or deployment run.
+
+## Latest PostgreSQL dense-memory index integration (2026-12-19)
 - Added `PostgresDenseMemoryRetriever` backed by pgvector/HNSW, tenant/context and encoder-fingerprint filters, normalized embedding validation, rights/provenance checks, immutable rows and idempotent source indexing. Rights-attested source chunks now flow into the dense index when the configured retriever exposes `index_records`; provenance batch persistence is idempotent so an indexing retry cannot duplicate source records. Migration 0039 is required and the trained embedding encoder remains deployment-supplied. No tests, CI, or deployment run.
 
 ## Latest candidate and promotion reporting integration (2026-12-19)
