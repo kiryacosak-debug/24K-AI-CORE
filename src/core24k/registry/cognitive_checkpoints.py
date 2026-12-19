@@ -36,7 +36,9 @@ def _validate_identity(model_id: str, version: str) -> None:
         raise ValueError("version must be a bounded version identifier")
 
 
-def _checkpoint_payload(model: NativeCognitiveCore) -> dict[str, Any]:
+def _checkpoint_payload(
+    model: NativeCognitiveCore, *, tokenizer_fingerprint: str | None = None,
+) -> dict[str, Any]:
     state = {
         name: tensor.detach().to(device="cpu").contiguous().clone()
         for name, tensor in model.state_dict().items()
@@ -49,6 +51,7 @@ def _checkpoint_payload(model: NativeCognitiveCore) -> dict[str, Any]:
         "architecture_id": model.architecture_id,
         "architecture_revision": model.architecture_revision,
         "architecture_config": _architecture_signature(model),
+        "tokenizer_fingerprint": tokenizer_fingerprint,
         "state_sha256": state_dict_sha256(model),
         "model": state,
     }
@@ -63,6 +66,7 @@ def save_promoted_cognitive_checkpoint(
     registry: CognitiveModelVersionRepository,
     context: PrincipalContext,
     max_checkpoint_bytes: int = 2 * 1024**3,
+    tokenizer_fingerprint: str | None = None,
 ) -> CognitiveModelVersion:
     """Persist only a promotion-approved model, then register its verified artifact.
 
@@ -74,6 +78,11 @@ def save_promoted_cognitive_checkpoint(
     _validate_identity(model_id, version)
     if type(max_checkpoint_bytes) is not int or max_checkpoint_bytes <= 0:
         raise ValueError("max_checkpoint_bytes must be a positive integer")
+    if tokenizer_fingerprint is not None and (
+        not isinstance(tokenizer_fingerprint, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", tokenizer_fingerprint)
+    ):
+        raise ValueError("tokenizer_fingerprint must be a lowercase SHA-256 digest")
     if not isinstance(promotion, PromotionResult) or not promotion.promoted or promotion.reasons:
         raise PermissionError("only a promotion-approved candidate can be checkpointed")
     model = promotion.active_model
@@ -82,7 +91,7 @@ def save_promoted_cognitive_checkpoint(
     if state_dict_sha256(model) != promotion.candidate_sha256:
         raise PermissionError("candidate state changed after promotion evaluation")
 
-    payload = _checkpoint_payload(model)
+    payload = _checkpoint_payload(model, tokenizer_fingerprint=tokenizer_fingerprint)
     stream = io.BytesIO()
     torch.save(payload, stream)
     content = stream.getvalue()
