@@ -41,6 +41,35 @@ class PostgresProvenanceMemory:
                         CREATE INDEX IF NOT EXISTS core_provenance_records_tenant_created
                         ON core_provenance_memory_records (tenant_id, created_at DESC)
                     """)
+                    cursor.execute("ALTER TABLE core_provenance_memory_records ENABLE ROW LEVEL SECURITY")
+                    cursor.execute("ALTER TABLE core_provenance_memory_records FORCE ROW LEVEL SECURITY")
+                    cursor.execute("""
+                        CREATE OR REPLACE FUNCTION core_reject_provenance_memory_mutation()
+                        RETURNS trigger LANGUAGE plpgsql AS $
+                        BEGIN
+                            RAISE EXCEPTION 'core_provenance_memory_records is append-only';
+                        END;
+                        $
+                    """)
+                    cursor.execute("""
+                        DROP TRIGGER IF EXISTS core_provenance_memory_records_immutable
+                        ON core_provenance_memory_records
+                    """)
+                    cursor.execute("""
+                        CREATE TRIGGER core_provenance_memory_records_immutable
+                        BEFORE UPDATE OR DELETE ON core_provenance_memory_records
+                        FOR EACH ROW EXECUTE FUNCTION core_reject_provenance_memory_mutation()
+                    """)
+                    cursor.execute("""
+                        DROP POLICY IF EXISTS core_provenance_memory_records_tenant
+                        ON core_provenance_memory_records
+                    """)
+                    cursor.execute("""
+                        CREATE POLICY core_provenance_memory_records_tenant
+                        ON core_provenance_memory_records
+                        USING (tenant_id = current_setting('app.tenant_id', true))
+                        WITH CHECK (tenant_id = current_setting('app.tenant_id', true))
+                    """)
 
     @staticmethod
     def _authorize(context: PrincipalContext) -> str:
