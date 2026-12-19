@@ -311,40 +311,51 @@
 - Added append-only PostgreSQL storage for verified episodes, tenant RLS, exact context scoping, payload digests and idempotent replay validation.
 - Integrated persistence and scoped restoration into the cognitive system and retrieval/consolidation paths. Added migration `0037_verified_episodic_memory.sql`.
 - Source integration only; no tests, CI, or deployment run.
-\n## 2026-12-19 — Durable character profile repository
+
+## 2026-12-19 — Durable character profile repository
 - Added PostgreSQL-backed profile CRUD with forced tenant RLS, owner checks, and trusted code-owned system templates.
 - Added migration `0038_character_profiles.sql`; deployment provider can inject the adapter through the existing profile repository contract.
 - Source integration only; no tests, CI, or deployment run.
-\n## 2026-12-19 — Queue-time canonical identity pinning
+
+## 2026-12-19 — Queue-time canonical identity pinning
 - Queued jobs with face/pose references now persist the exact canonical identity profile version resolved at submission, preventing latest-version drift while a job waits in the queue.
 - Source integration only; no tests, CI, or deployment run.
-\n## 2026-12-19 — Validated memory reranker contract
+
+## 2026-12-19 — Validated memory reranker contract
 - Added optional bounded reranking to unified retrieval with tenant/context checks, full candidate coverage, duplicate/index validation and finite normalized scores.
 - Added health/UI readiness visibility; trained provider and benchmark remain open.
 - Source integration only; no tests, CI, or deployment run.
-\n## 2026-12-19 — Associative memory readiness
+
+## 2026-12-19 — Associative memory readiness
 - Added explicit readiness reporting for the native multimodal associative-memory path backed by the PostgreSQL neural-memory repository.
 - Clarified that this is distinct from the optional trained text-embedding/vector-index provider.
 - No tests, CI, or deployment run.
-\n## 2026-12-19 — Authenticated learning-cycle operations API
+
+## 2026-12-19 — Authenticated learning-cycle operations API
 - Added tenant/model-scoped learning-cycle trigger and run-status endpoints backed by the PostgreSQL run ledger.
 - Deployment must provide a stable learning worker ID; API-triggered cycles reconcile and consolidate only, with no implicit training.
 - No tests, CI, or deployment run.
-\n## 2026-12-19 — Learning run history API
+
+## 2026-12-19 — Learning run history API
 - Added bounded tenant/model-scoped PostgreSQL run history and an authenticated list endpoint; per-run status now includes lease owner and expiry.
 - No tests, CI, or deployment run.
-\n## 2026-12-19 — Typed identity-store deployment wiring
+
+## 2026-12-19 — Typed identity-store deployment wiring
 - Added `identity_connection_factory` to the deployment dependency contract and pass it through the unified gateway composition so PostgreSQL identity reference/profile adapters can be constructed centrally.
 - Face/pose extractors, private assets and identity model readiness remain deployment-owned. No tests, CI, or deployment run.
-\n## 2026-12-19 — Learning operations UI
+
+## 2026-12-19 — Learning operations UI
 - Added a compact panel to the existing CORE cognitive console for idempotent learning-cycle triggers, run-ID renewal and recent run history.
 - The UI triggers reconciliation/consolidation only; no model training or activation control was added. No tests, CI, or deployment run.
-\n## 2026-12-19 — Candidate and promotion reporting
+
+## 2026-12-19 — Candidate and promotion reporting
 - Added tenant-scoped candidate/active-version status and promotion-history API, including baseline and candidate evaluation metrics.
 - Added candidate and promotion history display to the existing Learning operations panel. No training or activation control was exposed. No tests, CI, or deployment run.
-\n## 2026-12-19 — PostgreSQL dense memory index
+
+## 2026-12-19 — PostgreSQL dense memory index
 - Added a tenant/context/encoder-fingerprint scoped pgvector adapter with HNSW retrieval and append-only rows.
 - Source chunks are indexed after durable provenance writes; both provenance and dense indexing validate idempotent retries and rights metadata. Added migration `0039_dense_memory_vectors.sql`.
 - The trained embedding encoder remains deployment-supplied. No tests, CI, or deployment run.
-\n## 2026-12-19 — Degraded readiness diagnostics
+
+## 2026-12-19 — Degraded readiness diagnostics
 - The UI now keeps rendering component readiness on degraded-but-live health responses and preserves the degraded gateway indicator instead of hiding diagnostics. No tests, CI, or deployment run.
