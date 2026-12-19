@@ -163,6 +163,7 @@ class NativeCognitiveSystem:
         tool_executor: Any | None = None,
         provenance_store: Any | None = None,
         dense_retriever: Any | None = None,
+        episodic_store: Any | None = None,
     ) -> None:
         if not isinstance(runtime, CognitiveModelRuntime):
             raise TypeError("runtime must be a CognitiveModelRuntime")
@@ -207,13 +208,15 @@ class NativeCognitiveSystem:
             from core24k.memory.cognitive import CognitiveMemory
             self.cycle.memory = CognitiveMemory(
                 beliefs=self.cycle.beliefs, provenance=provenance_store,
-                dense_retriever=dense_retriever,
+                dense_retriever=dense_retriever, episodic_store=episodic_store,
             )
         else:
             if provenance_store is not None:
                 self.cycle.memory.provenance = provenance_store
             if dense_retriever is not None:
                 self.cycle.memory.dense_retriever = dense_retriever
+            if episodic_store is not None:
+                self.cycle.memory.episodic_store = episodic_store
         self.provenance_store = self.cycle.memory.provenance
         if self.cycle.memory.beliefs is not self.cycle.beliefs:
             raise ValueError("cycle memory and cycle must share the same belief ledger")
@@ -254,6 +257,7 @@ class NativeCognitiveSystem:
         tool_executor: Any | None = None,
         provenance_connection_factory: Any | None = None,
         dense_retriever: Any | None = None,
+        episodic_connection_factory: Any | None = None,
     ) -> "NativeCognitiveSystem":
         """Build the integrated system with durable tenant-scoped memory + calibration.
 
@@ -335,6 +339,8 @@ class NativeCognitiveSystem:
             experience_store = PostgresExperienceConsolidationStore(
                 experience_connection_factory,
             )
+        from core24k.memory.episodic_postgres import PostgresEpisodicMemoryStore
+        episodic_store = PostgresEpisodicMemoryStore(episodic_connection_factory or connection_factory)
         from core24k.memory.provenance_postgres import PostgresProvenanceMemory
         provenance_store = PostgresProvenanceMemory(
             provenance_connection_factory or connection_factory,
@@ -345,9 +351,13 @@ class NativeCognitiveSystem:
             conversation_store=conversation_store, feedback_store=feedback_store,
             experience_store=experience_store, tool_executor=tool_executor,
             provenance_store=provenance_store, dense_retriever=dense_retriever,
+            episodic_store=episodic_store,
         )
         if semantic_store is not None:
             system.restore_semantic_memory(context=context)
+        system.cycle.memory.restore_verified_episodes(
+            context=context, context_ref=system._semantic_context_ref(context),
+        )
         return system
 
     def consolidate_and_persist_verified_experience(
@@ -361,6 +371,9 @@ class NativeCognitiveSystem:
             raise RuntimeError("durable experience consolidation store is not configured")
         if not isinstance(context_ref, str) or not context_ref.strip():
             raise ValueError("context_ref must be non-empty")
+        self.cycle.memory.restore_verified_episodes(
+            context=context, context_ref=context_ref,
+        )
         consolidation = self.cycle.memory.consolidate_verified_experiences(
             context_ref=context_ref, min_support=min_support, min_sources=min_sources,
         )
@@ -759,7 +772,9 @@ class NativeCognitiveSystem:
                 context_ref=scope,
                 observed_outcome=outcome.strip(),
             )
-        self.cycle.memory.record_verified_episode(episode, context_ref=scope)
+        self.cycle.memory.record_verified_episode(
+            episode, context_ref=scope, context=context,
+        )
         self.persist_semantic_memory(context=context)
 
     def predict_from_verified_experience(
@@ -1440,7 +1455,7 @@ class NativeCognitiveSystem:
                 ),
             )
             semantic_proposals = self.cycle.learn_from_verified_episode(
-                episode, context_ref=semantic_scope,
+                episode, context_ref=semantic_scope, context=context,
             )
             if self.semantic_store is not None:
                 self.persist_semantic_memory(context=context)
