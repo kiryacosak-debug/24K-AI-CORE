@@ -1,3 +1,7 @@
+## 2026-12-19 — Cognitive memory search route registration fix
+- Corrected an indentation defect on the authenticated `/v1/cognition/memory/search` decorator that prevented the route from being registered as a top-level gateway endpoint. The memory-record ingestion route and search route are now sibling routes in the app factory.
+- Static source inspection only; no tests, CI, or deployment run. Commit: b6161cb27976dc76ddbb6fcfa0fc98195de1f491.
+
 ## 2026-12-19 — Durable tool audit ledger
 - Added PostgreSQL migration 0034 for a tenant-scoped append-only tool audit table with RLS, immutable trigger, indexed invocation history, and strict phase/risk/digest constraints.
 - Added PostgresToolAuditStore and a builder that wires it into ToolExecutor. Tool invocation now fails closed if no durable audit sink is configured; accepted calls emit started + terminal outcome events, while authorization/argument validation denials are recorded. Audit data contains digests and sanitized reason codes, not raw tool arguments or results.
