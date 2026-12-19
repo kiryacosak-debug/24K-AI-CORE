@@ -262,3 +262,11 @@ Install Bubblewrap on the Linux worker host and ensure unprivileged user namespa
 Custom cognitive providers can use `build_environment_learning_run_store(environ)` to obtain the migrated PostgreSQL run ledger plus the stable `CORE_LEARNING_WORKER_ID`. The helper checks migration 0036 and the required table privileges. Attach both to `CoreDeploymentDependencies` only when a tenant-bound cognitive system is actually configured.
 
 After a trained embedding encoder is loaded, `build_environment_dense_retriever(encoder, environ)` binds it to the PostgreSQL pgvector index. The helper requires migration 0039 and the vector extension, and the supplied encoder must report the exact configured `dimension`, `encoder_id` and SHA-256 `fingerprint` (`CORE_DENSE_EMBEDDING_DIMENSION`, `CORE_DENSE_ENCODER_ID`, `CORE_DENSE_ENCODER_SHA256`). It never creates or substitutes an encoder.
+
+### Per-tenant cognitive runtime builder
+
+Set `CORE_TENANT_COGNITIVE_BUILDER=python.module:build_for_tenant` to enable the gateway's per-tenant cognitive factory. The callable receives the verified `PrincipalContext` and must return a fully composed `NativeCognitiveSystem` whose `runtime.context.tenant.tenant_id` matches that context, with a stable `model_id` and `_authorize(context)` boundary. The factory caches a bounded number of tenant systems (default 4; tune with `CORE_COGNITIVE_MAX_CACHED_TENANTS`) and never reuses a system across tenant IDs. The builder should share immutable loaded model weights where safe while keeping every tenant's memory, conversation, provenance, feedback and retrieval stores separately scoped.
+
+Set `CORE_LEARNING_WORKER_ID` alongside the builder to attach the migrated PostgreSQL learning-run ledger. The provider then supplies both to the gateway. The builder may use `build_environment_dense_retriever` after loading a trained encoder and `build_environment_tool_executor` after constructing a tenant-aware registry/authorizer. The built-in provider does not fabricate the cognitive model, tokenizer, ontology, encoder, reranker, tool registry or approval provider.
+
+Without this builder, the provider still starts the durable checkpoint-free control plane; cognitive routes correctly return unavailable rather than sharing a single-tenant runtime across users.
