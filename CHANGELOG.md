@@ -393,3 +393,9 @@
 - Added environment-backed factories for the PostgreSQL learning-run ledger/stable worker ID, fingerprint-bound pgvector dense retriever and PostgreSQL-audited Bubblewrap tool executor.
 - Factories preflight required schema/privileges and fail closed when prerequisites are missing; they do not fabricate models, encoders, rerankers, tenant runtime or operational tools.
 - No tests, CI, or deployment run.
+
+## 2026-12-19 — Per-tenant cognitive gateway factory
+- Added bounded tenant-keyed cognitive system caching and tenant-binding validation.
+- Routed conversation, audio, learning, memory and tool APIs through the authenticated tenant's cognitive system; added health readiness snapshots for cached tenant runtimes.
+- Added deployment-provider support for a trusted tenant cognitive builder and optional durable learning-run ledger. Native worker context remains explicitly single-tenant.
+- No tests, CI, or deployment run.
