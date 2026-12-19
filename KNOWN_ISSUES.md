@@ -11,6 +11,6 @@ Updated: 2026-12-19
 7. **Audio readiness is partial.** Audio preprocessing and turn route exist; real ASR/TTS depends on approved trained checkpoints and configured services.
 8. **Verification deliberately pending.** No tests/CI were run for the latest source changes because the user has not approved testing.
 9. **Production storage prerequisites are strict.** The built-in provider requires all four S3 Block Public Access settings and a separate BYPASSRLS outbox relay role when distributed workers are enabled. S3-compatible vendors must implement the required public-access-block API or use a reviewed custom provider.
-10. **Pose-sequence conditioning is not wired by the built-in provider.** Static face/pose references and body geometry can be extracted, but frame-aligned video pose sequences still need a private tenant-bound loader.
+10. **Pose-sequence source pipeline is wired; trained native conditioning remains unproven.** Private MP4 ingestion, tenant/owner checks, bounded decoding and frame-aligned keypoint extraction are implemented. The native reference conditioner must still consume these tensors through a trained projection checkpoint and pass live temporal consistency acceptance.
 
 11. **Sandbox source is implemented but not provisioned or adversarially reviewed.** Risky tool execution now has a Linux Bubblewrap boundary and PostgreSQL-audited factory. Production requires Bubblewrap/user namespaces, a trusted registry/authorizer, and adversarial escape/resource-exhaustion evaluation before operational tools are registered.
