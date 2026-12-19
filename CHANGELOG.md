@@ -168,3 +168,10 @@
 - Queue cards now parse authenticated progress events and display the current attempt's measured percentage. Retries reset their progress baseline.
 - Commits: `fef28c0`, `cc9c68c`, `c28a2bd`, `ba536d1`, `09781ac`, `23950f1`, `42bc2a5`, `892b037`.
 - No tests, CI or deployment run.
+
+
+## 2026-12-19 — Gallery declaration repair and retry progress reset
+- Repaired an invalid duplicated `async` token in the private gallery loader declaration that would have prevented the UI script from parsing.
+- When a new `job.claimed` event arrives, the job card now resets the visible progress indicator to 0% until the new attempt emits its first measured sampler step.
+- Commit: `fb50acf2ecf2b1f98b9a909bac87cfaf5c703f6a`.
+- No tests, CI or deployment run.
