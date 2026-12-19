@@ -222,3 +222,69 @@ class PostgresLearningRunStore:
             tenant, model, scope, identity, str(row[0]), int(row[1]),
             row[2], row[3], payload, row[5], row[6], row[7],
         )
+
+
+def run_learning_cycle_once(
+    store: PostgresLearningRunStore, system: Any, *,
+    context: PrincipalContext, context_ref: str, run_id: str, worker_id: str,
+    lease_seconds: int = 300, observation_limit: int = 16,
+    min_support: int = 3, min_sources: int = 2,
+) -> LearningRunRecord | None:
+    """Claim and execute one idempotent learning cycle.
+
+    Returns the persisted record, or None when another worker owns the live
+    lease / the same run is already terminal. Training is intentionally not
+    exposed here: training needs an explicit separately reviewed corpus and
+    train split, and must not be smuggled into a periodic scheduler.
+    """
+    if not callable(getattr(system, "run_learning_cycle", None)):
+        raise TypeError("system must expose run_learning_cycle()")
+    model_id = getattr(system, "model_id", None)
+    if not isinstance(model_id, str) or not model_id.strip():
+        raise ValueError("system must expose a non-empty model_id")
+    claim = store.claim(
+        context=context, model_id=model_id, context_ref=context_ref,
+        run_id=run_id, worker_id=worker_id, lease_seconds=lease_seconds,
+    )
+    if claim is None:
+        return store.get(
+            context=context, model_id=model_id, context_ref=context_ref,
+            run_id=run_id,
+        )
+    try:
+        result = system.run_learning_cycle(
+            context=context, context_ref=context_ref, worker_id=worker_id,
+            observation_limit=observation_limit, lease_seconds=min(lease_seconds, 3600),
+            min_support=min_support, min_sources=min_sources,
+        )
+        reconciliation = dict(result.reconciliation)
+        summary = {
+            "reconciliation": {
+                key: int(reconciliation.get(key, 0))
+                for key in ("claimed", "processed", "retried", "dead")
+            },
+            "consolidation_revision": (
+                int(result.consolidation["revision"])
+                if isinstance(result.consolidation, dict)
+                and "revision" in result.consolidation else None
+            ),
+            "training_requested": result.release is not None,
+            "promoted": bool(result.release.promoted) if result.release is not None else False,
+        }
+        store.finish(claim, context=context, result=summary)
+    except Exception:
+        # Never persist exception text, prompts, or source payloads in the run ledger.
+        try:
+            store.fail(
+                claim, context=context, error_code="learning_cycle_failed",
+                retryable=True,
+            )
+        except RuntimeError:
+            # A lease expiry/fencing loss is authoritative; a stale worker must
+            # not overwrite the newer owner's state.
+            pass
+        raise
+    return store.get(
+        context=context, model_id=model_id, context_ref=context_ref,
+        run_id=run_id,
+    )
