@@ -400,3 +400,27 @@ def create_environment_app() -> Any:
         **os.environ,
         "CORE_DEPLOYMENT_PROVIDER": "core24k.providers.environment:build_environment_dependencies",
     })
+
+
+
+def build_environment_tool_executor(
+    registry: Any,
+    authorizer: Any,
+    environ: Mapping[str, str] | None = None,
+) -> Any:
+    """Build the audited Bubblewrap executor from the same app database identity."""
+    env = os.environ if environ is None else environ
+    connection_factory = _connection_factory(
+        _required(env, "CORE_DATABASE_URL"),
+        "24k-core-tool-audit",
+    )
+    from core24k.tools.audit_postgres import build_bubblewrap_postgres_tool_executor
+
+    return build_bubblewrap_postgres_tool_executor(
+        registry,
+        authorizer,
+        connection_factory=connection_factory,
+        bubblewrap_path=env.get("CORE_BUBBLEWRAP_PATH") or None,
+        python_executable=env.get("CORE_SANDBOX_PYTHON") or None,
+        source_root=env.get("CORE_SANDBOX_SOURCE_ROOT") or None,
+    )
