@@ -285,20 +285,20 @@ class NativeCognitiveSystem:
         associative_memory = PersistentAssociativeMemory(
             repository, width=active.model.width,
         )
-        if forecast_connection_factory is not None:
+        if forecast_connection_factory is not None or forecast_database_path is None:
             from core24k.learning.forecast_postgres import PostgresActionForecastStore
-            forecast_store = PostgresActionForecastStore(forecast_connection_factory)
-        elif forecast_database_path is not None:
+            forecast_store = PostgresActionForecastStore(
+                forecast_connection_factory or connection_factory,
+            )
+        else:
             forecast_store = SQLiteActionForecastStore(forecast_database_path)
-        else:
-            raise ValueError("configure forecast_connection_factory or forecast_database_path")
-        if feedback_connection_factory is not None:
+        if feedback_connection_factory is not None or forecast_database_path is None:
             from core24k.learning.persistent_feedback_postgres import PostgresLearningLedgerStore
-            feedback_store = PostgresLearningLedgerStore(feedback_connection_factory)
-        elif forecast_database_path is not None:
-            feedback_store = SQLiteLearningLedgerStore(forecast_database_path)
+            feedback_store = PostgresLearningLedgerStore(
+                feedback_connection_factory or connection_factory,
+            )
         else:
-            raise ValueError("configure feedback_connection_factory or forecast_database_path")
+            feedback_store = SQLiteLearningLedgerStore(forecast_database_path)
         options = dict(cycle_options or {})
         forbidden = {"associative_memory", "forecast_store", "forecast_context"} & set(options)
         if forbidden:
@@ -315,34 +315,36 @@ class NativeCognitiveSystem:
         )
         # Semantic graph snapshots may share PostgreSQL with neural episodic vectors.
         # SQLite remains a local-development fallback; the caller owns DB migrations.
-        if semantic_connection_factory is not None:
+        if semantic_connection_factory is not None or (
+            semantic_database_path is None and forecast_database_path is None
+        ):
             from core24k.memory.semantic_postgres import PostgresSemanticMemoryStore
-            semantic_store = PostgresSemanticMemoryStore(semantic_connection_factory)
+            semantic_store = PostgresSemanticMemoryStore(
+                semantic_connection_factory or connection_factory,
+            )
         else:
             from core24k.memory.semantic_persistence import SQLiteSemanticMemoryStore
             semantic_store = SQLiteSemanticMemoryStore(
                 semantic_database_path or forecast_database_path,
             )
-        if conversation_connection_factory is not None:
+        if conversation_connection_factory is not None or (
+            conversation_database_path is None and forecast_database_path is None
+        ):
             from core24k.memory.conversation_postgres import PostgresConversationStore
-            conversation_store = PostgresConversationStore(conversation_connection_factory)
+            conversation_store = PostgresConversationStore(
+                conversation_connection_factory or connection_factory,
+            )
         else:
-            # Conversation history must survive process restarts even when a
-            # local deployment does not provide a separate conversation path.
-            # Reuse the configured forecast database path rather than silently
-            # falling back to process-local working memory.
+            # An explicit local database path opts into the SQLite development fallback.
             from core24k.memory.conversation_persistence import SQLiteConversationStore
-            durable_conversation_path = conversation_database_path or forecast_database_path
-            if durable_conversation_path is None:
-                raise ValueError(
-                    "configure conversation_connection_factory or a durable conversation database path"
-                )
-            conversation_store = SQLiteConversationStore(durable_conversation_path)
+            conversation_store = SQLiteConversationStore(
+                conversation_database_path or forecast_database_path,
+            )
         experience_store = None
-        if experience_connection_factory is not None:
+        if experience_connection_factory is not None or forecast_database_path is None:
             from core24k.memory.experience_postgres import PostgresExperienceConsolidationStore
             experience_store = PostgresExperienceConsolidationStore(
-                experience_connection_factory,
+                experience_connection_factory or connection_factory,
             )
         from core24k.memory.episodic_postgres import PostgresEpisodicMemoryStore
         episodic_store = PostgresEpisodicMemoryStore(episodic_connection_factory or connection_factory)
