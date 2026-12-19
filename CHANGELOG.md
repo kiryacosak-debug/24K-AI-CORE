@@ -367,3 +367,4 @@
 - The integrated cognitive system now defaults forecast, feedback, semantic, conversation and experience stores to the supplied PostgreSQL connection factory.
 - Explicit SQLite paths remain an opt-in local-development fallback; provenance, verified episodic and associative memory continue using PostgreSQL.
 - No tests, CI, or deployment run.
+\n## 2026-12-19 — Ed25519 checkpoint manifest support\n- Added canonical Ed25519 manifest signing and optional trusted public-key verification for native image, video and autoencoder checkpoints.\n- Exported signing helpers and documented training-side key handling. No trained artifacts or keys were added. No tests, CI, or deployment run.\n
