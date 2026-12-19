@@ -43,10 +43,10 @@ class DenseMemoryCandidate:
     links: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        for name in ("memory_id", "content", "source"):
+        for name, maximum in (("memory_id", 256), ("content", 50000), ("source", 2048)):
             value = getattr(self, name)
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError(f"{name} must be a non-empty string")
+            if not isinstance(value, str) or not value.strip() or len(value) > maximum:
+                raise ValueError(f"{name} must be non-empty and at most {maximum} characters")
         if isinstance(self.similarity, bool) or not isinstance(self.similarity, (int, float)):
             raise ValueError("similarity must be numeric")
         import math
@@ -54,14 +54,16 @@ class DenseMemoryCandidate:
             raise ValueError("similarity must be finite and in [0, 1]")
         if self.rights_verified is not True:
             raise PermissionError("dense retrieval candidates require verified source rights")
-        if not isinstance(self.evidence_ids, tuple) or any(
-            not isinstance(item, str) or not item.strip() for item in self.evidence_ids
+        if not isinstance(self.evidence_ids, tuple) or len(self.evidence_ids) > 64 or any(
+            not isinstance(item, str) or not item.strip() or len(item) > 256
+            for item in self.evidence_ids
         ):
-            raise ValueError("evidence_ids must be a tuple of non-empty strings")
-        if not isinstance(self.links, tuple) or any(
-            not isinstance(item, str) or not item.strip() for item in self.links
+            raise ValueError("evidence_ids must contain at most 64 bounded non-empty strings")
+        if not isinstance(self.links, tuple) or len(self.links) > 64 or any(
+            not isinstance(item, str) or not item.strip() or len(item) > 256
+            for item in self.links
         ):
-            raise ValueError("links must be a tuple of non-empty strings")
+            raise ValueError("links must contain at most 64 bounded non-empty strings")
         object.__setattr__(self, "similarity", float(self.similarity))
 
 
@@ -606,6 +608,10 @@ class CognitiveMemory:
         # A learned dense channel is opt-in and must be supplied by a trained,
         # tenant-filtering deployment adapter. No synthetic embeddings are used.
         if self.dense_retriever is not None:
+            if context is None:
+                raise PermissionError("dense retrieval requires an authenticated tenant context")
+            if getattr(getattr(context, "tenant", None), "tenant_id", None) != tenant_id.strip():
+                raise PermissionError("dense retrieval context does not match tenant_id")
             dense_rows = self.dense_retriever.retrieve(
                 query, context_ref=context_ref.strip(), tenant_id=tenant_id.strip(),
                 limit=limit, context=context,
