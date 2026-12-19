@@ -68,3 +68,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 | Semantic retrieval prompt boundary | `memory/cognitive.py`, `cognition/system.py` | Evidence-supported semantic context is serialized as JSON data and explicitly framed as untrusted reference content; query tokenization is aligned with unified retrieval | Add trained dense retrieval/reranking and adversarial retrieval evaluation; framing is defense-in-depth, not a complete prompt-injection guarantee |
 
+
+| Safe tool payload limits | `tools/runtime.py` | Closed allowlist execution rejects non-JSON, non-finite, or oversized raw/validated arguments and handler results | Add deployment-owned timeout/isolation boundary and durable audit trail; verify adversarial tool inputs after approval |
+
