@@ -234,7 +234,7 @@ class NativeImageBackend:
                 def on_step(_step: int, _total: int) -> None:
                     if context.cancellation_requested():
                         raise BackendFailure("cancelled", retryable=False)
-                    context.heartbeat(__import__("time").time())
+                    context.report_progress(_step, _total, __import__("time").time())
 
                 latents = sample_flow(
                     self.model, shape=latent_shape, context=text, context_mask=mask,
@@ -326,7 +326,7 @@ class NativeVideoBackend:
                 def on_step(_step: int, _total: int) -> None:
                     if context.cancellation_requested():
                         raise BackendFailure("cancelled", retryable=False)
-                    context.heartbeat(__import__("time").time())
+                    context.report_progress(_step, _total, __import__("time").time())
 
                 latents = sample_video_flow(
                     self.model, shape=shape, steps=steps, device=self.device,
