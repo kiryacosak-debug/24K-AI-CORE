@@ -439,3 +439,64 @@ def build_environment_tool_executor(
         python_executable=env.get("CORE_SANDBOX_PYTHON") or None,
         source_root=env.get("CORE_SANDBOX_SOURCE_ROOT") or None,
     )
+
+
+
+def build_environment_learning_run_store(
+    environ: Mapping[str, str] | None = None,
+) -> tuple[Any, str]:
+    """Build the durable cognitive learning ledger and its stable worker identity."""
+    env = os.environ if environ is None else environ
+    connection_factory = _connection_factory(
+        _required(env, "CORE_DATABASE_URL"),
+        "24k-core-learning-runs",
+    )
+    with connection_factory() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT
+                     to_regclass('public.core_learning_runs') IS NOT NULL,
+                     CASE WHEN to_regclass('public.core_learning_runs') IS NOT NULL
+                          THEN has_table_privilege(current_user, 'public.core_learning_runs', 'SELECT,INSERT,UPDATE')
+                          ELSE FALSE END"""
+            )
+            ready = cursor.fetchone()
+    if ready is None or not all(bool(value) for value in ready):
+        raise RuntimeError(
+            "learning operations require migration 0036 and SELECT/INSERT/UPDATE on core_learning_runs"
+        )
+    from core24k.learning.run_scheduler_postgres import PostgresLearningRunStore
+    worker_id = _required(env, "CORE_LEARNING_WORKER_ID")
+    return PostgresLearningRunStore(connection_factory), worker_id
+
+
+def build_environment_dense_retriever(
+    encoder: Any,
+    environ: Mapping[str, str] | None = None,
+) -> Any:
+    """Bind a supplied trained encoder to the migrated tenant-scoped pgvector index."""
+    env = os.environ if environ is None else environ
+    connection_factory = _connection_factory(
+        _required(env, "CORE_DATABASE_URL"),
+        "24k-core-dense-memory",
+    )
+    with connection_factory() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT
+                     to_regclass('public.core_dense_memory_vectors') IS NOT NULL,
+                     EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector')"""
+            )
+            ready = cursor.fetchone()
+    if ready is None or not all(bool(value) for value in ready):
+        raise RuntimeError(
+            "dense retrieval requires pgvector and migration 0039"
+        )
+    from core24k.memory.dense_postgres import PostgresDenseMemoryRetriever
+    return PostgresDenseMemoryRetriever(
+        connection_factory,
+        encoder,
+        dimension=int(_required(env, "CORE_DENSE_EMBEDDING_DIMENSION")),
+        encoder_id=_required(env, "CORE_DENSE_ENCODER_ID"),
+        encoder_fingerprint=_required(env, "CORE_DENSE_ENCODER_SHA256"),
+    )
