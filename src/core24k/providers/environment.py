@@ -402,6 +402,21 @@ def build_environment_dependencies(
             normalization=env.get("CORE_POSE_NORMALIZATION", "zero_one"),
             output_name=env.get("CORE_POSE_OUTPUT_NAME") or None,
         )
+        with connection_factory() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT EXISTS (
+                         SELECT 1 FROM pg_constraint
+                         WHERE conrelid = 'public.core_profile_assets'::regclass
+                           AND conname = 'core_profile_assets_asset_kind_check'
+                           AND pg_get_constraintdef(oid) LIKE '%pose_sequence%'
+                    )"""
+                )
+                pose_sequence_schema_ready = bool(cursor.fetchone()[0])
+        if not pose_sequence_schema_ready:
+            raise RuntimeError(
+                "pose-sequence extraction requires PostgreSQL migration 0040"
+            )
         pose_runtime = OnnxWholeBodyPoseRuntime(
             pose_model_path, pose_manifest,
         )
