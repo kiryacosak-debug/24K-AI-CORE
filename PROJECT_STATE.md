@@ -1,3 +1,8 @@
+## Latest per-tenant cognitive gateway integration (2026-12-19)
+- Added `TenantCognitiveSystemFactory`: a bounded LRU cache keyed by verified tenant ID. It validates each built system's runtime tenant, stable model identity and authorization boundary; it never shares one tenant's system with another tenant.
+- The gateway's conversation, audio, learning-cycle, memory-ingest/search and tool routes now resolve the cognitive system from the authenticated `PrincipalContext`. `/health` can report factory and cached-tenant readiness without exposing tenant data. Deployment dependencies and the native composition path accept the optional factory while preserving the native worker's explicit single-tenant context.
+- The built-in provider accepts `CORE_TENANT_COGNITIVE_BUILDER` and optionally attaches the PostgreSQL learning-run ledger/stable worker ID. The trusted builder must supply actual model/checkpoint/tokenizer/ontology and per-tenant stores; no model is fabricated. No tests, CI, or deployment run.
+
 ## Latest cognitive provider helper integration (2026-12-19)
 - Added `build_environment_learning_run_store`, which preflights migration 0036 and returns the tenant-scoped PostgreSQL learning-run ledger plus a stable configured worker ID.
 - Added `build_environment_dense_retriever`, which requires pgvector/migration 0039 and rejects an encoder unless its reported ID, SHA-256 fingerprint and dimension exactly match deployment settings.
