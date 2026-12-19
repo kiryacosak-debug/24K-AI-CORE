@@ -1,3 +1,7 @@
+## 2026-12-19 — Learning pipeline readiness visibility
+- Gateway `/health` and the existing UI readiness panel now report whether leased observation reconciliation, forecast calibration, the unified learning-cycle trigger, and controlled candidate training are configured. This is configuration visibility, not proof that scheduled learning runs have executed or that any model is trained.
+- Commits: c0d47b044dda082830ae1c69631d5689d7f7430f, 571c478953bfede89d629c1c0e15329e9ac4190d. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Tool identity bounds
 - Registered tool names/versions/scopes and invocation IDs/names now have explicit length bounds compatible with the immutable audit schema. Unknown tools and authorization-provider exceptions are also recorded as denied audit events. Commits: 568f1e63f51a47023b408e3ca3a5517f05b6611f, 76f6c73f8cb97f4b6be896d31e543e3fcb0f8a7b. No tests, CI, or deployment run.
 
