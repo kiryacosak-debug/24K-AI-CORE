@@ -54,3 +54,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 
 | Measured native inference progress | `jobs/engine.py`, `jobs/sqlite.py`, `jobs/worker.py`, `jobs/native_backend.py`, `gateway/ui.html` | Sampler step callbacks persist monotonic, lease-validated progress events for image/edit/video; UI displays current-attempt progress | Verify event behavior and UI rendering after user approval; add progress to API summary if needed |
+
+
+| Gallery loader parse repair + retry progress reset | `gateway/ui.html` | Restore valid async loader declaration and reset progress indicator on each new worker claim | Validate full browser flow after approval |
