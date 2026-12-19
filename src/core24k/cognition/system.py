@@ -46,6 +46,15 @@ class CognitiveLearningRelease:
 
 
 @dataclass(frozen=True)
+class CognitiveLearningCycleResult:
+    """One explicit, durable feedback → consolidation → optional training run."""
+
+    reconciliation: Mapping[str, int]
+    consolidation: Any | None
+    release: CognitiveLearningRelease | None
+
+
+@dataclass(frozen=True)
 class VerifiedExperienceCycle:
     """One reconciled execution result carried through memory and replanning."""
     observation: PlanObservation
@@ -1442,6 +1451,74 @@ class NativeCognitiveSystem:
             actions=actions,
         )
         return VerifiedExperienceCycle(observation, memory_result, replanned, semantic_proposals)
+
+    def run_learning_cycle(
+        self, *, context: PrincipalContext, context_ref: str,
+        worker_id: str | None = None, observation_limit: int = 16,
+        lease_seconds: int = 60, min_support: int = 3, min_sources: int = 2,
+        expected_experience_revision: int | None = None,
+        corpus: Any | None = None,
+        training_example_ids: frozenset[str] | None = None,
+        version: str | None = None,
+        activate: bool = False,
+        activation_reason: str = "verified cognitive learning cycle",
+        expected_active_version: str | None | object = ...,
+        config: ControlledLearningConfig | None = None,
+        promotion_policy: PromotionPolicy | None = None,
+    ) -> CognitiveLearningCycleResult:
+        """Run durable feedback reconciliation and consolidation; train only on explicit request.
+
+        This is the single trigger entry point for a deployment scheduler or
+        authorized operator. It never trains from dialogue or inferred feedback.
+        Candidate training requires an explicit corpus, a non-empty set of
+        train-split example IDs, and a version; activation remains opt-in.
+        """
+        self._authorize(context)
+        if not isinstance(context_ref, str) or not context_ref.strip():
+            raise ValueError("context_ref must be non-empty")
+        reconciliation = {"claimed": 0, "processed": 0, "retried": 0, "dead": 0}
+        if worker_id is not None:
+            if not isinstance(worker_id, str) or not worker_id.strip():
+                raise ValueError("worker_id must be non-empty when reconciliation is requested")
+            from core24k.cognition.observation_reconciliation import CognitiveObservationReconciler
+            reconciler = CognitiveObservationReconciler(self.feedback_store)
+            reconciliation = reconciler.run_once(
+                context=context, worker_id=worker_id, limit=observation_limit,
+                lease_seconds=lease_seconds,
+                forecast_calibrator=self.cycle.forecast_calibrator,
+            )
+        consolidation = None
+        if self.experience_store is not None:
+            consolidation = self.consolidate_and_persist_verified_experience(
+                context=context, context_ref=context_ref,
+                min_support=min_support, min_sources=min_sources,
+                expected_revision=expected_experience_revision,
+            )
+        training_requested = any(
+            item is not None for item in (corpus, training_example_ids, version)
+        )
+        release = None
+        if training_requested:
+            if corpus is None or not isinstance(training_example_ids, frozenset) or not training_example_ids:
+                raise ValueError(
+                    "training requires a corpus and non-empty train-split training_example_ids"
+                )
+            if not isinstance(version, str) or not version.strip():
+                raise ValueError("training requires a non-empty candidate version")
+            release = self.train_and_release(
+                corpus, context=context, version=version,
+                training_example_ids=training_example_ids,
+                activate=activate, activation_reason=activation_reason,
+                expected_active_version=expected_active_version,
+                config=config, promotion_policy=promotion_policy,
+            )
+        elif activate:
+            raise ValueError("activate cannot be true when no candidate training was requested")
+        return CognitiveLearningCycleResult(
+            reconciliation=reconciliation,
+            consolidation=consolidation,
+            release=release,
+        )
 
     def train_and_release(
         self,
