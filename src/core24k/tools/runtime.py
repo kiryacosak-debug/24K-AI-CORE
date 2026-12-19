@@ -33,12 +33,15 @@ class ToolSpec:
     timeout_seconds: float = 5.0
 
     def __post_init__(self) -> None:
-        if not self.name or not self.name.strip() or "/" in self.name:
-            raise ValueError("tool name must be a non-empty simple identifier")
-        if not self.version or not self.version.strip():
-            raise ValueError("tool version is required")
-        if not self.required_scopes or any(not item.strip() for item in self.required_scopes):
-            raise ValueError("each tool must declare at least one permission scope")
+        if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 128 or "/" in self.name:
+            raise ValueError("tool name must be a bounded non-empty simple identifier")
+        if not isinstance(self.version, str) or not self.version.strip() or len(self.version) > 64:
+            raise ValueError("tool version must be non-empty and at most 64 characters")
+        if not self.required_scopes or any(
+            not isinstance(item, str) or not item.strip() or len(item) > 128
+            for item in self.required_scopes
+        ):
+            raise ValueError("each tool must declare bounded non-empty permission scopes")
         if len(set(self.required_scopes)) != len(self.required_scopes):
             raise ValueError("tool permission scopes must be unique")
         if not isinstance(self.risk, ToolRisk):
