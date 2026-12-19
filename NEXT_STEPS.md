@@ -48,7 +48,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add an explicit dense-retriever adapter contract, validate tenant-scoped rights-verified candidates, and fuse its channel into unified memory ranking without fabricating embeddings.
 - [ ] Supply and configure a trained/validated embedding encoder plus tenant-filtered vector index; connect associative-memory similarity retrieval through that provider.
 - [ ] Add a trained or independently validated reranker; do not simulate embeddings with lexical scores.
-- [ ] Add source-aware bounded chunking, retrieval quality evaluation and adversarial prompt-injection evaluation.
+- [x] Add source-aware bounded overlapping chunks with source hash, chunk index/count, character offsets and atomic tenant-scoped batch persistence.
+- [ ] Add retrieval quality evaluation and adversarial prompt-injection evaluation for lexical + dense channels.
 - [x] Bind the integrated cognitive runtime and newly promoted checkpoints to the exact native BPE tokenizer fingerprint; reject mismatches.
 - [ ] Re-export any legacy checkpoint without tokenizer metadata and configure the matching checkpoint/tokenizer/ontology in the deployment provider.
 
