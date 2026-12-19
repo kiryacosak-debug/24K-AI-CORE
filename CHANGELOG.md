@@ -1,3 +1,8 @@
+## 2026-12-19 — Detailed native readiness console
+- Added a dedicated System readiness panel to the existing black/gold CORE UI. It displays deployment mode, resource-outbox state, and each reported cognitive checkpoint, durable memory/provenance/feedback/experience store, safe tool executor, native model bundle, image/video/autoencoder checkpoint, identity conditioner, and worker state.
+- The panel renders missing dependencies from `/health` without treating configured routes as trained models or proof of live inference. Existing queue, cognition, Generate/Edit/Video, and gallery surfaces remain unchanged.
+- Commit: `e3651dfbf6283478543e86265e1d13b49c2054f8`. No tests, CI, or deployment run.
+
 # 24K AI CORE — Change Log
 
 ## 2026-12-18 — Native speech inference hardening
