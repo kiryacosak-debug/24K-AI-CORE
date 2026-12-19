@@ -195,7 +195,7 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                                 SET state = 'pending', available_at = %s, lease_token = NULL,
                                     lease_expires_at = NULL, last_error = NULL, result_synced = FALSE,
                                     updated_at = %s
-                                WHERE job_id = %s AND state IN ('dispatched', 'dispatching')""",
+                                WHERE job_id = %s AND state IN ('dispatched', 'dispatching', 'dead')""",
                                 (_dt(now), _dt(now), expired.job_id),
                             )
                     target_clause = " AND job_id = %s AND owner_subject = %s" if job_id is not None else ""
@@ -295,7 +295,7 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                             SET state = 'pending', available_at = %s, lease_token = NULL,
                                 lease_expires_at = NULL, last_error = NULL, result_synced = FALSE,
                                 updated_at = %s
-                            WHERE job_id = %s AND state IN ('dispatched', 'dispatching')""",
+                            WHERE job_id = %s AND state IN ('dispatched', 'dispatching', 'dead')""",
                             (_dt(updated.available_at), _dt(now), job_id),
                         )
                     return updated
