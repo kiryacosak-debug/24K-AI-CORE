@@ -163,10 +163,19 @@ class CognitiveToolCallBody(BaseModel):
 
 def _public_job(job: object) -> dict[str, object]:
     # Explicit allow-list: never serialize lease tokens, worker IDs or raw internals.
+    status = job.status.value
+    lifecycle = {
+        "queued": {"phase": "waiting", "terminal": False, "progress": None},
+        "running": {"phase": "processing", "terminal": False, "progress": None},
+        "succeeded": {"phase": "completed", "terminal": True, "progress": 100},
+        "failed": {"phase": "failed", "terminal": True, "progress": None},
+        "cancelled": {"phase": "cancelled", "terminal": True, "progress": None},
+    }.get(status, {"phase": "unknown", "terminal": False, "progress": None})
     return {
         "job_id": job.job_id,
         "operation": job.operation.value,
-        "status": job.status.value,
+        "status": status,
+        "lifecycle": lifecycle,
         "profile_id": job.profile_id,
         "attempt_count": job.attempt_count,
         "max_attempts": job.max_attempts,
@@ -175,6 +184,12 @@ def _public_job(job: object) -> dict[str, object]:
         "error_code": job.error_code,
         "result_ref": job.result_ref,
         "finished_at": job.finished_at,
+        "links": {
+            "self": f"/v1/jobs/{job.job_id}",
+            "events": f"/v1/jobs/{job.job_id}/events",
+            "cancel": f"/v1/jobs/{job.job_id}",
+            "result": f"/v1/jobs/{job.job_id}/result" if status == "succeeded" else None,
+        },
     }
 
 
