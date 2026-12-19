@@ -77,7 +77,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Expose authenticated idempotent POST trigger and tenant/model-scoped GET status/history endpoints; require a deployment-owned learning worker ID and keep periodic scheduling deployment-owned.
 - [ ] Configure the deployment provider with the migrated run ledger and schedule bounded invocations; renew leases during long-running cycles and expose candidate/evaluation/promotion status.
 - [ ] Ensure every training example has dataset rights/provenance and independent validation evidence.
-- [ ] Expose learning status, candidate state, evaluation results and promotion history in operational reporting.
+- [x] Expose tenant-scoped candidate versions, baseline/candidate evaluation metrics, active version and immutable promotion history through the API and existing CORE UI.
 
 ## C. Native model training — only after the software application and cognitive wiring are closed
 
