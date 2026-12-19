@@ -98,3 +98,10 @@ Current next coding target: step 4, cognitive runtime reconciliation. Durable co
 - [x] Expose measured current-attempt progress in `GET /v1/jobs` and `GET /v1/jobs/{job_id}`.
 - [ ] Verify list/detail API and UI behavior after approval.
 - [ ] Continue closing remaining app orchestration and native runtime integration gaps.
+
+### Latest crash-recovery integration
+- [x] On expired worker lease, atomically restore eligible queued jobs and make their resource outbox intent dispatchable again in SQLite and PostgreSQL.
+- [x] On retryable worker failure, atomically reset the resource outbox row to pending with the retry availability time.
+- [x] Clear stale dispatch lease/error metadata and revive dead outbox records only when the generation job is actually being retried.
+- [ ] After user approval, exercise process interruption, lease expiry, retry, and duplicate-dispatch idempotency against both repositories and the resource scheduler.
+- [ ] Continue connecting conversation/memory orchestration to the primary UI and closing native Generate/Edit/Video execution.
