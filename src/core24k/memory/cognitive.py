@@ -163,16 +163,23 @@ class CognitiveMemory:
         """Persist a verified episode before exposing it to scoped learning."""
         if not isinstance(context_ref, str) or not context_ref.strip():
             raise ValueError("context_ref must be non-empty")
+        scope = context_ref.strip()
+        existing = {item.event_id: item for item in self.episodic.all()}
+        prior = existing.get(episode.event_id)
+        if prior is not None and prior != episode:
+            raise ValueError("event_id already exists with a different immutable episode")
+        for other_scope, identifiers in self._verified_episode_ids.items():
+            if other_scope != scope and episode.event_id in identifiers:
+                raise ValueError("event_id is already verified in another cognitive context")
         if self.episodic_store is not None:
             if context is None:
                 raise PermissionError("durable verified episodes require an authenticated context")
             self.episodic_store.append(
-                episode, context=context, context_ref=context_ref.strip(),
+                episode, context=context, context_ref=scope,
             )
-        existing = {item.event_id for item in self.episodic.all()}
-        if episode.event_id not in existing:
+        if prior is None:
             self.episodic.add(episode)
-        self._verified_episode_ids.setdefault(context_ref.strip(), set()).add(episode.event_id)
+        self._verified_episode_ids.setdefault(scope, set()).add(episode.event_id)
 
     def restore_verified_episodes(
         self, *, context: object, context_ref: str,
