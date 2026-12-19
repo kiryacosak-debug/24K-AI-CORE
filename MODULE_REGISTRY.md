@@ -45,3 +45,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 
 | Queue UI lifecycle integration | `gateway/ui.html`, `gateway/app.py` | Fixed queue rendering and wired active job cards to incremental authenticated lifecycle-event polling | Add measured worker progress and verify browser interaction after approval |
+
+
+| Private result UX + adaptive queue refresh | `gateway/ui.html`, authenticated `/v1/jobs/{id}/result` | Job cards preview and download private media; object URLs are cleaned up; queue refresh cadence adapts to active work and page visibility | Add measured progress events from worker; perform browser validation after approval |
