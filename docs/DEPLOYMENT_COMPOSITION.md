@@ -102,6 +102,16 @@ profile version. The gateway and worker independently confirm that the selected
 IDs are the canonical references for that character/version. General image
 references remain private asset IDs and cannot be face/pose/audio assets.
 
+## Safe tool audit and execution dependencies
+
+Apply PostgreSQL migration `0034_tool_audit_ledger.sql` before enabling tool execution. Construct the allowlisted registry and server-side authorizer, then use `build_postgres_tool_executor(registry, authorizer, connection_factory=..., execution_boundary=...)` from `core24k.tools`. This factory installs the tenant-scoped append-only audit sink. Every accepted invocation writes a `started` event and a terminal `succeeded` or `failed` event; authorization and argument-validation denials are also recorded. Only payload digests and bounded metadata are stored, never raw arguments or tool results.
+
+The tool executor refuses all invocation when the durable audit sink is absent. Mutating and external tools additionally fail closed unless a deployment-owned isolated execution boundary is injected. That boundary must enforce the declared timeout, CPU/memory limits, filesystem/network policy and result-size cap. Do not register shell or arbitrary-code tools.
+
+## Dense retrieval provider
+
+The cognitive memory API accepts an optional deployment-owned `DenseMemoryRetriever`. The provider must use a trained/validated encoder and tenant-filtered vector index, and return bounded `DenseMemoryCandidate` records with rights-verified source metadata and finite similarity scores. The CORE validates the candidate contract and fuses dense results as a distinct retrieval channel while retaining their unverified-claim epistemic status. No untrained or synthetic embeddings are substituted. The readiness API and UI report whether the provider is configured.
+
 ## Cognitive persistence and readiness
 
 When using `NativeCognitiveSystem.with_postgres_memory`, supply
@@ -113,7 +123,7 @@ process-local conversation history.
 
 `GET /health` reports route capabilities separately from readiness:
 - cognitive checkpoint resolved from the active model runtime;
-- durable conversation, semantic, feedback and experience stores;
+- durable conversation, semantic, feedback, experience and tool-audit stores;\n- trained dense memory retrieval provider presence;
 - native model bundle and image/video/autoencoder checkpoint presence;
 - native reference conditioner presence;
 - native worker running state.
