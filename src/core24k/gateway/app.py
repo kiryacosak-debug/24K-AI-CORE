@@ -976,6 +976,8 @@ def create_app(
                 "context_ref": record.context_ref,
                 "status": record.status,
                 "attempt": record.attempt,
+                "worker_id": record.worker_id,
+                "lease_until": record.lease_until.isoformat() if record.lease_until else None,
                 "created_at": record.created_at.isoformat(),
                 "updated_at": record.updated_at.isoformat(),
                 "result": record.result,
@@ -990,6 +992,37 @@ def create_app(
             raise HTTPException(status_code=422, detail="invalid learning cycle request") from exc
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail="learning cycle could not be completed") from exc
+
+    @app.get("/v1/cognition/learning/runs")
+    def list_cognitive_learning_cycles(
+        limit: int = 50,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """List bounded durable learning-run history for this tenant/model only."""
+        if cognitive_system is None:
+            raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
+        store = getattr(app.state, "cognitive_learning_run_store", None)
+        model_id = getattr(cognitive_system, "model_id", None)
+        if store is None or not isinstance(model_id, str):
+            raise HTTPException(status_code=503, detail="durable learning scheduler is not configured")
+        context_ref = f"{context.tenant.tenant_id}:{model_id}"
+        try:
+            records = store.history(
+                context=context, model_id=model_id,
+                context_ref=context_ref, limit=limit,
+            )
+            return {"items": [{
+                "run_id": item.run_id, "status": item.status,
+                "attempt": item.attempt, "worker_id": item.worker_id,
+                "lease_until": item.lease_until.isoformat() if item.lease_until else None,
+                "created_at": item.created_at.isoformat(),
+                "updated_at": item.updated_at.isoformat(),
+                "result": item.result, "error_code": item.error_code,
+            } for item in records]}
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="learning run history access denied") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="invalid learning history limit") from exc
 
     @app.get("/v1/cognition/learning/runs/{run_id}")
     def get_cognitive_learning_cycle(
