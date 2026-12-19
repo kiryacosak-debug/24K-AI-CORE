@@ -1452,6 +1452,9 @@ def create_app(
             try:
                 scoped_profiles = identity_profile_registry.for_context(context)
                 canonical = scoped_profiles.get(character_id, identity_version)
+                # Pin the exact immutable profile version at enqueue time. A later
+                # profile update must not silently change a job already in the queue.
+                payload["identity_profile_version"] = canonical.version
                 scoped_references = (
                     identity_reference_bank.for_context(context)
                     if callable(getattr(identity_reference_bank, "for_context", None))
