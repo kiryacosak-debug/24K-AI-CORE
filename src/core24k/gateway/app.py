@@ -949,6 +949,13 @@ def create_app(
         """Run one tenant-scoped idempotent learning cycle; never trains implicitly."""
         if cognitive_system is None:
             raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
+        authorize = getattr(cognitive_system, "_authorize", None)
+        if not callable(authorize):
+            raise HTTPException(status_code=503, detail="cognitive tenant authorization is unavailable")
+        try:
+            authorize(context)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="learning cycle access denied") from exc
         store = getattr(app.state, "cognitive_learning_run_store", None)
         worker_id = getattr(app.state, "cognitive_learning_worker_id", None)
         if store is None or not isinstance(worker_id, str) or not worker_id.strip():
@@ -1000,6 +1007,13 @@ def create_app(
         """Expose tenant-scoped candidate metrics and immutable promotion history."""
         if cognitive_system is None:
             raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
+        authorize = getattr(cognitive_system, "_authorize", None)
+        if not callable(authorize):
+            raise HTTPException(status_code=503, detail="cognitive tenant authorization is unavailable")
+        try:
+            authorize(context)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="learning status access denied") from exc
         runtime = getattr(cognitive_system, "runtime", None)
         model_id = getattr(cognitive_system, "model_id", None)
         if runtime is None or not isinstance(model_id, str):
@@ -1045,6 +1059,13 @@ def create_app(
         """List bounded durable learning-run history for this tenant/model only."""
         if cognitive_system is None:
             raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
+        authorize = getattr(cognitive_system, "_authorize", None)
+        if not callable(authorize):
+            raise HTTPException(status_code=503, detail="cognitive tenant authorization is unavailable")
+        try:
+            authorize(context)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="learning run access denied") from exc
         store = getattr(app.state, "cognitive_learning_run_store", None)
         model_id = getattr(cognitive_system, "model_id", None)
         if store is None or not isinstance(model_id, str):
