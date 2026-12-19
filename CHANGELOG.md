@@ -326,4 +326,7 @@
 - Added explicit readiness reporting for the native multimodal associative-memory path backed by the PostgreSQL neural-memory repository.
 - Clarified that this is distinct from the optional trained text-embedding/vector-index provider.
 - No tests, CI, or deployment run.
-\n## 2026-12-19 — Authenticated learning-cycle operations API\n- Added tenant/model-scoped learning-cycle trigger and run-status endpoints backed by the PostgreSQL run ledger.\n- Deployment must provide a stable learning worker ID; API-triggered cycles reconcile and consolidate only, with no implicit training.\n- No tests, CI, or deployment run.\n
+\n## 2026-12-19 — Authenticated learning-cycle operations API
+- Added tenant/model-scoped learning-cycle trigger and run-status endpoints backed by the PostgreSQL run ledger.
+- Deployment must provide a stable learning worker ID; API-triggered cycles reconcile and consolidate only, with no implicit training.
+- No tests, CI, or deployment run.
