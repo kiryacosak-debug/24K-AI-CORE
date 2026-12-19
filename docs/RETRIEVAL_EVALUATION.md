@@ -14,3 +14,4 @@ retrieval, a trained dense provider, and any reranker against the same held-out
 cases. Record dataset provenance, split hash, model/checkpoint fingerprints,
 retrieval configuration and report output before promotion. Do not mark retrieval
 quality as validated until independent judgments have been run and reviewed.
+\n## Optional reranker adapter\n\n`CognitiveMemory` accepts an optional `MemoryReranker`. It receives a bounded candidate batch and the authenticated tenant/context, and must return exactly one `MemoryRerankScore` per supplied candidate index. Duplicate, missing, out-of-range and non-finite scores are rejected. The adapter blends the reranker with the existing hybrid score; it does not fabricate a model. A trained or independently validated provider and benchmark evidence are still required before enabling it in production.\n
