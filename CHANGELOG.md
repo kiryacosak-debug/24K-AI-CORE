@@ -1,3 +1,6 @@
+## 2026-12-19 — Tool argument audit coverage
+- Non-JSON or otherwise invalid validated arguments now generate a sanitized denied audit event before the validation error is returned; raw arguments are still never persisted. Commit: f80170d64f00c9ce1a1843f1a9158afed0f789ef. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Retrieval metric ranking correction
 - Retrieval evaluation now scores each returned memory hit as one ranked result, using its linked evidence/source IDs to determine relevance. Multiple evidence links on one hit no longer inflate Precision@K, Recall@K or nDCG@K. Commit: 4a475559dc407744eed555913ba1c81f99286714. No tests, CI, or deployment run.
 
