@@ -339,3 +339,4 @@
 \n## 2026-12-19 — Learning operations UI
 - Added a compact panel to the existing CORE cognitive console for idempotent learning-cycle triggers, run-ID renewal and recent run history.
 - The UI triggers reconciliation/consolidation only; no model training or activation control was added. No tests, CI, or deployment run.
+\n## 2026-12-19 — Candidate and promotion reporting\n- Added tenant-scoped candidate/active-version status and promotion-history API, including baseline and candidate evaluation metrics.\n- Added candidate and promotion history display to the existing Learning operations panel. No training or activation control was exposed. No tests, CI, or deployment run.\n
