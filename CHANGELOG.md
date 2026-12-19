@@ -342,4 +342,7 @@
 \n## 2026-12-19 — Candidate and promotion reporting
 - Added tenant-scoped candidate/active-version status and promotion-history API, including baseline and candidate evaluation metrics.
 - Added candidate and promotion history display to the existing Learning operations panel. No training or activation control was exposed. No tests, CI, or deployment run.
-\n## 2026-12-19 — PostgreSQL dense memory index\n- Added a tenant/context/encoder-fingerprint scoped pgvector adapter with HNSW retrieval and append-only rows.\n- Source chunks are indexed after durable provenance writes; both provenance and dense indexing validate idempotent retries and rights metadata. Added migration `0039_dense_memory_vectors.sql`.\n- The trained embedding encoder remains deployment-supplied. No tests, CI, or deployment run.\n
+\n## 2026-12-19 — PostgreSQL dense memory index
+- Added a tenant/context/encoder-fingerprint scoped pgvector adapter with HNSW retrieval and append-only rows.
+- Source chunks are indexed after durable provenance writes; both provenance and dense indexing validate idempotent retries and rights metadata. Added migration `0039_dense_memory_vectors.sql`.
+- The trained embedding encoder remains deployment-supplied. No tests, CI, or deployment run.
