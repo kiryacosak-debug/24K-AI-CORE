@@ -160,3 +160,11 @@
 - Job error cards now provide concise operation-specific guidance for known backend-unavailable, native image/video inference, reference-conditioning, profile, and cancellation codes; unknown codes retain a safe generic instruction.
 - Commit: `c5878928140f351273aa1a5f1f79fd8e32e4537c`.
 - No tests, CI or deployment run.
+
+
+## 2026-12-19 — Measured native inference progress
+- Added lease-validated `report_progress` to the job repository contract, in-memory adapter and SQLite repository. Progress is persisted as ordered `job.progress` lifecycle events, scoped to the current worker attempt and owner/tenant lease.
+- Added `WorkerExecutionContext.report_progress(step,total,now)`: it renews the lease, checks cancellation through the heartbeat path, and emits monotonic measured percentages. Native image/edit and video samplers now report each completed denoising step; completion remains 100% only after successful result storage.
+- Queue cards now parse authenticated progress events and display the current attempt's measured percentage. Retries reset their progress baseline.
+- Commits: `fef28c0`, `cc9c68c`, `c28a2bd`, `ba536d1`, `09781ac`, `23950f1`, `42bc2a5`, `892b037`.
+- No tests, CI or deployment run.
