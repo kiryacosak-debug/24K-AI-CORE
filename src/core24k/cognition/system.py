@@ -789,8 +789,8 @@ class NativeCognitiveSystem:
             identity = hashlib.sha256(
                 (
                     context.tenant.tenant_id + "\0" + source + "\0" + license_id
-                    + "\0" + provenance + "\0" + str(chunk.index)
-                    + "\0" + chunk.content_sha256
+                    + "\0" + provenance + "\0" + source_digest
+                    + "\0" + str(chunk.index) + "\0" + chunk.content_sha256
                 ).encode("utf-8")
             ).hexdigest()
             records.append(MemoryRecord(
