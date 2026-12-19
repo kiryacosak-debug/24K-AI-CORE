@@ -136,7 +136,8 @@ class CognitiveMemory:
                  semantic: SemanticMemory | None = None, beliefs: BeliefLedger | None = None,
                  provenance: ProvenanceMemory | None = None,
                  error_tracker: RepeatedErrorTracker | None = None,
-                 dense_retriever: DenseMemoryRetriever | None = None) -> None:
+                 dense_retriever: DenseMemoryRetriever | None = None,
+                 episodic_store: object | None = None) -> None:
         self.episodic = episodic if episodic is not None else EpisodicMemory()
         self.semantic = semantic if semantic is not None else SemanticMemory()
         self.beliefs = beliefs if beliefs is not None else BeliefLedger()
@@ -145,18 +146,56 @@ class CognitiveMemory:
         if dense_retriever is not None and not callable(getattr(dense_retriever, "retrieve", None)):
             raise TypeError("dense_retriever must implement retrieve()")
         self.dense_retriever = dense_retriever
+        if episodic_store is not None and any(
+            not callable(getattr(episodic_store, name, None)) for name in ("append", "load")
+        ):
+            raise TypeError("episodic_store must implement append() and load()")
+        self.episodic_store = episodic_store
         self._verified_episode_ids: dict[str, set[str]] = {}
         self._decision_forecasts: dict[str, DecisionForecastRecord] = {}
 
     def record_episode(self, episode: Episode) -> None:
         self.episodic.add(episode)
 
-    def record_verified_episode(self, episode: Episode, *, context_ref: str) -> None:
-        """Store a verified episode and track its evidence scope for later induction."""
+    def record_verified_episode(
+        self, episode: Episode, *, context_ref: str, context: object | None = None,
+    ) -> None:
+        """Persist a verified episode before exposing it to scoped learning."""
         if not isinstance(context_ref, str) or not context_ref.strip():
             raise ValueError("context_ref must be non-empty")
-        self.episodic.add(episode)
+        if self.episodic_store is not None:
+            if context is None:
+                raise PermissionError("durable verified episodes require an authenticated context")
+            self.episodic_store.append(
+                episode, context=context, context_ref=context_ref.strip(),
+            )
+        existing = {item.event_id for item in self.episodic.all()}
+        if episode.event_id not in existing:
+            self.episodic.add(episode)
         self._verified_episode_ids.setdefault(context_ref.strip(), set()).add(episode.event_id)
+
+    def restore_verified_episodes(
+        self, *, context: object, context_ref: str,
+    ) -> int:
+        """Restore one tenant/context's immutable verified episode history."""
+        if self.episodic_store is None:
+            return 0
+        if not isinstance(context_ref, str) or not context_ref.strip():
+            raise ValueError("context_ref must be non-empty")
+        tenant_id = getattr(getattr(context, "tenant", None), "tenant_id", None)
+        if not isinstance(tenant_id, str) or not tenant_id.strip():
+            raise PermissionError("authenticated tenant context is required")
+        episodes = self.episodic_store.load(context=context, context_ref=context_ref.strip())
+        existing = {item.event_id for item in self.episodic.all()}
+        restored = 0
+        verified = self._verified_episode_ids.setdefault(context_ref.strip(), set())
+        for episode in episodes:
+            if episode.event_id not in existing:
+                self.episodic.add(episode)
+                existing.add(episode.event_id)
+                restored += 1
+            verified.add(episode.event_id)
+        return restored
 
     def verified_episode_ids(self, *, context_ref: str) -> tuple[str, ...]:
         if not isinstance(context_ref, str) or not context_ref.strip():
@@ -540,6 +579,8 @@ class CognitiveMemory:
         terms = {part.casefold() for part in re.findall(r"[\w'-]+", query) if len(part) > 2}
         if not terms:
             return ()
+        if self.episodic_store is not None and context is not None:
+            self.restore_verified_episodes(context=context, context_ref=context_ref)
         concepts = {item.concept_id: item for item in self.semantic.concepts()}
         hits: list[UnifiedMemoryHit] = []
 
