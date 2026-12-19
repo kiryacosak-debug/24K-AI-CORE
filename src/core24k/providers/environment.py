@@ -353,6 +353,7 @@ def build_environment_dependencies(
     identity_feature_extractor = None
     pose_feature_extractor = None
     body_landmark_extractor = None
+    pose_sequence_loader = None
     if any(face_model_paths) or pose_model_path:
         if not all(face_model_paths) or not pose_model_path:
             raise RuntimeError(
@@ -380,6 +381,7 @@ def build_environment_dependencies(
             AuraFaceIdentityFeatureExtractor,
             WholeBodyPoseFeatureExtractor,
             WholeBodyPoseLandmarkExtractor,
+            PrivateVideoPoseSequenceLoader,
         )
         face_pipeline = YuNetAuraFacePipeline(
             face_model_paths[0], face_model_paths[1],
@@ -409,10 +411,21 @@ def build_environment_dependencies(
         )
         pose_feature_extractor = WholeBodyPoseFeatureExtractor(pose_runtime)
         body_landmark_extractor = WholeBodyPoseLandmarkExtractor(pose_runtime)
+        pose_sequence_loader = PrivateVideoPoseSequenceLoader(
+            assets=assets,
+            pose_runtime=pose_runtime,
+            ffmpeg_path=env.get("CORE_POSE_SEQUENCE_FFMPEG") or None,
+            person_index=(
+                int(env["CORE_POSE_SEQUENCE_PERSON_INDEX"])
+                if env.get("CORE_POSE_SEQUENCE_PERSON_INDEX", "").strip()
+                else None
+            ),
+        )
         gateway_options.update({
             "identity_feature_extractor": identity_feature_extractor,
             "pose_feature_extractor": pose_feature_extractor,
             "body_landmark_extractor": body_landmark_extractor,
+            "pose_sequence_loader": pose_sequence_loader,
         })
     scheduler_dsn = env.get("CORE_SCHEDULER_DATABASE_URL", "").strip()
     if scheduler_dsn:
