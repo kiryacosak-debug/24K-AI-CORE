@@ -313,10 +313,11 @@ class ToolExecutor:
 
     @staticmethod
     def _validate_json_tree(
-        value: Any, *, label: str, max_depth: int = 16,
-        max_nodes: int = 10000, max_string_length: int = 8192,
+        value: Any, *, label: str, require_object: bool = True,
+        max_depth: int = 16, max_nodes: int = 10000,
+        max_string_length: int = 8192,
     ) -> None:
-        if not isinstance(value, dict):
+        if require_object and not isinstance(value, dict):
             raise TypeError(f"{label} must be a JSON object")
         stack: list[tuple[Any, int]] = [(value, 0)]
         seen: set[int] = set()
@@ -489,7 +490,7 @@ class ToolExecutor:
                 )
             if spec.validate_result is not None:
                 result = spec.validate_result(result)
-            self._validate_json_tree(result, label="tool result")
+            self._validate_json_tree(result, label="tool result", require_object=False)
             if self._json_size(result, label="tool result") > self.max_result_bytes:
                 raise ValueError("tool result exceeds the configured size limit")
             result_digest = hashlib.sha256(
