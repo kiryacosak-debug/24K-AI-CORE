@@ -270,3 +270,13 @@ Set `CORE_TENANT_COGNITIVE_BUILDER=python.module:build_for_tenant` to enable the
 Set `CORE_LEARNING_WORKER_ID` alongside the builder to attach the migrated PostgreSQL learning-run ledger. The provider then supplies both to the gateway. The builder may use `build_environment_dense_retriever` after loading a trained encoder and `build_environment_tool_executor` after constructing a tenant-aware registry/authorizer. The built-in provider does not fabricate the cognitive model, tokenizer, ontology, encoder, reranker, tool registry or approval provider.
 
 Without this builder, the provider still starts the durable checkpoint-free control plane; cognitive routes correctly return unavailable rather than sharing a single-tenant runtime across users.
+
+### Optional native Generate/Edit/Video worker composition
+
+The built-in provider can load a real native image/video/VAE bundle when all of these are supplied: `CORE_NATIVE_BUNDLE_CONFIG_JSON`, `CORE_NATIVE_IMAGE_CHECKPOINT`, `CORE_NATIVE_IMAGE_MANIFEST`, `CORE_NATIVE_VIDEO_CHECKPOINT`, `CORE_NATIVE_VIDEO_MANIFEST`, `CORE_NATIVE_AUTOENCODER_CHECKPOINT`, `CORE_NATIVE_AUTOENCODER_MANIFEST`, `CORE_NATIVE_WORKER_CONTEXT_PROVIDER` and `CORE_NATIVE_WORKER_ID`. The config JSON must contain exact `image`, `video` and `autoencoder` constructor objects matching each signed manifest. `CORE_NATIVE_DEVICE` selects the explicit PyTorch device (default `cpu`).
+
+`CORE_NATIVE_WORKER_CONTEXT_PROVIDER` is a trusted deployment module callable with no arguments that returns a currently valid `PrincipalContext` for the worker's service tenant and the configured OIDC issuer/audience. It must not derive tenant identity from client input. The worker remains single-tenant; use isolated workers or the authenticated remote-worker scheduler for multi-tenant generation.
+
+For production, set `CORE_REQUIRE_SIGNED_CHECKPOINTS=true` and provide `CORE_CHECKPOINT_MANIFEST_PUBLIC_KEY_B64` as the base64 encoding of the trusted 32-byte Ed25519 public key. The private signing key remains in the training pipeline only. The provider verifies all three manifests before composing the worker.
+
+An optional `CORE_NATIVE_REFERENCE_CONDITIONER_PROVIDER=python.module:factory` supplies the trained native reference projection conditioner. Its callable receives keyword arguments `model_bundle`, `worker_context`, `assets`, `identity_feature_extractor` and `pose_feature_extractor`, and must return a compatible `NativeReferenceConditioner`. Without this trained conditioner, native text-only generation may be configured but canonical face/pose/image reference conditioning is not ready. Install the native PyTorch/vision/image extras on the worker host; no checkpoint or model weight is downloaded implicitly.
