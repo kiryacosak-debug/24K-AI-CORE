@@ -327,3 +327,10 @@ At the start of every work session:
 - Closed a recovery gap shared by SQLite and PostgreSQL repositories: when an expired worker lease or retryable execution failure returns a job to `queued`, its resource outbox row is atomically made dispatchable again.
 - Recovery clears stale outbox leases/errors and resets result-sync state; terminal jobs are not requeued. Previously dispatched, in-flight, or dead outbox rows are revived only when the generation job itself is eligible for retry.
 - This is source-level integration only. No tests, CI, deployment, or live worker recovery were run.
+
+## Latest trusted tenant cognitive builder (2026-12-20)
+- Added `TrustedTenantCognitiveBuilder` and `TenantCognitiveBuilderConfig` in `cognition/tenant_builder.py`. It composes a tenant-bound `CognitiveModelRuntime`, exact native BPE tokenizer and action ontology, resolves the approved active checkpoint at system construction, and closes PostgreSQL cognitive-store factories over the authenticated principal.
+- Optional dense retrieval requires an explicitly supplied encoder, dimension, encoder ID and fingerprint. Optional reranking and tool execution require deployment-supplied adapters; tool execution additionally requires a durable audit sink. The builder wraps the existing bounded `TenantCognitiveSystemFactory`.
+- This is a reusable source-level deployment contract, not an installed provider. Actual checkpoint/tokenizer/ontology artifacts, trained retrieval models, tool registry/scope/approval services and learning schedule remain deployment inputs.
+- Commits: `96b642c32e5b2ea7c7d6e8b7198a5356ccfe1a61`, `e8942042e30029acf8b5531a9951a22130692358`, `196803bfdbed6ce4c84187d56b8332fe1b57df98`, `eef68c3a3046e02f520dd9fdc96ed3da36195aa7`, `b03eff984d09b0921dcecd1282617e598d3a10da`.
+- No tests, CI, merge or deployment run.
