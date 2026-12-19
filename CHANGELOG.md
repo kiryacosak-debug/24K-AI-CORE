@@ -333,3 +333,4 @@
 \n## 2026-12-19 — Learning run history API
 - Added bounded tenant/model-scoped PostgreSQL run history and an authenticated list endpoint; per-run status now includes lease owner and expiry.
 - No tests, CI, or deployment run.
+\n## 2026-12-19 — Typed identity-store deployment wiring\n- Added `identity_connection_factory` to the deployment dependency contract and pass it through the unified gateway composition so PostgreSQL identity reference/profile adapters can be constructed centrally.\n- Face/pose extractors, private assets and identity model readiness remain deployment-owned. No tests, CI, or deployment run.\n
