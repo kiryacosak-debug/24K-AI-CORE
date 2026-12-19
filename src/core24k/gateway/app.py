@@ -1464,7 +1464,14 @@ def create_app(
                     cognitive_checkpoint_ready = True
                 except Exception:
                     cognitive_checkpoint_ready = False
+        deployment_components = getattr(app.state, "deployment_components", {})
         readiness = {
+            "job_repository_persistent": bool(deployment_components.get("job_repository_persistent", False)),
+            "profile_repository_persistent": bool(deployment_components.get("profile_repository_persistent", False)),
+            "private_asset_service_configured": bool(deployment_components.get("private_asset_service_configured", assets is not None)),
+            "private_object_storage_persistent": bool(deployment_components.get("private_object_storage_persistent", False)),
+            "identity_database_configured": bool(deployment_components.get("identity_database_configured", identity_connection_factory is not None)),
+            "outbox_database_configured": bool(deployment_components.get("outbox_database_configured", False)),
             "cognitive_checkpoint_loaded": cognitive_checkpoint_ready,
             "conversation_memory_persistent": getattr(cognitive_system, "conversation_store", None) is not None,
             "associative_memory_persistent": getattr(getattr(cognitive_system, "cycle", None), "associative_memory", None) is not None,
