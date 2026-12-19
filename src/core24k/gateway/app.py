@@ -1269,6 +1269,7 @@ def create_app(
         readiness = {
             "cognitive_checkpoint_loaded": cognitive_checkpoint_ready,
             "conversation_memory_persistent": getattr(cognitive_system, "conversation_store", None) is not None,
+            "associative_memory_persistent": getattr(getattr(cognitive_system, "cycle", None), "associative_memory", None) is not None,
             "semantic_memory_persistent": getattr(cognitive_system, "semantic_store", None) is not None,
             "dense_memory_retrieval_configured": (
                 getattr(getattr(getattr(cognitive_system, "cycle", None), "memory", None),
