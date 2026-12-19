@@ -137,6 +137,15 @@ class CognitiveMemorySearchBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: str = Field(min_length=1, max_length=4000)
     limit: int = Field(default=8, ge=1, le=32)
+
+
+class CognitiveLearningCycleBody(BaseModel):
+    """Bounded, idempotent trigger for one non-training learning cycle."""
+    model_config = ConfigDict(extra="forbid")
+    observation_limit: int = Field(default=16, ge=1, le=128)
+    lease_seconds: int = Field(default=300, ge=5, le=3600)
+    min_support: int = Field(default=3, ge=1, le=100)
+    min_sources: int = Field(default=2, ge=1, le=100)
     
 
 class CognitiveMemoryRecordBody(BaseModel):
@@ -930,6 +939,90 @@ def create_app(
             raise HTTPException(
                 status_code=503, detail="native cognitive runtime is not ready",
             ) from exc
+
+    @app.post("/v1/cognition/learning/runs/{run_id}")
+    def trigger_cognitive_learning_cycle(
+        run_id: str,
+        body: CognitiveLearningCycleBody,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Run one tenant-scoped idempotent learning cycle; never trains implicitly."""
+        if cognitive_system is None:
+            raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
+        store = getattr(app.state, "cognitive_learning_run_store", None)
+        worker_id = getattr(app.state, "cognitive_learning_worker_id", None)
+        if store is None or not isinstance(worker_id, str) or not worker_id.strip():
+            raise HTTPException(status_code=503, detail="durable learning scheduler is not configured")
+        if not isinstance(run_id, str) or not run_id.strip() or len(run_id) > 128:
+            raise HTTPException(status_code=422, detail="invalid learning run ID")
+        model_id = getattr(cognitive_system, "model_id", None)
+        if not isinstance(model_id, str) or not model_id.strip():
+            raise HTTPException(status_code=503, detail="cognitive model identity is unavailable")
+        context_ref = f"{context.tenant.tenant_id}:{model_id}"
+        try:
+            from core24k.learning.run_scheduler_postgres import run_learning_cycle_once
+            record = run_learning_cycle_once(
+                store, cognitive_system, context=context, context_ref=context_ref,
+                run_id=run_id, worker_id=worker_id,
+                lease_seconds=body.lease_seconds,
+                observation_limit=body.observation_limit,
+                min_support=body.min_support, min_sources=body.min_sources,
+            )
+            if record is None:
+                raise HTTPException(status_code=409, detail="learning run is already claimed or unavailable")
+            return {
+                "run_id": record.run_id,
+                "model_id": record.model_id,
+                "context_ref": record.context_ref,
+                "status": record.status,
+                "attempt": record.attempt,
+                "created_at": record.created_at.isoformat(),
+                "updated_at": record.updated_at.isoformat(),
+                "result": record.result,
+                "error_code": record.error_code,
+                "training_requested": False,
+            }
+        except HTTPException:
+            raise
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="learning cycle access denied") from exc
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="invalid learning cycle request") from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail="learning cycle could not be completed") from exc
+
+    @app.get("/v1/cognition/learning/runs/{run_id}")
+    def get_cognitive_learning_cycle(
+        run_id: str,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Read one authenticated tenant/model-scoped learning run summary."""
+        if cognitive_system is None:
+            raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
+        store = getattr(app.state, "cognitive_learning_run_store", None)
+        model_id = getattr(cognitive_system, "model_id", None)
+        if store is None or not isinstance(model_id, str):
+            raise HTTPException(status_code=503, detail="durable learning scheduler is not configured")
+        context_ref = f"{context.tenant.tenant_id}:{model_id}"
+        try:
+            record = store.get(
+                context=context, model_id=model_id, context_ref=context_ref,
+                run_id=run_id,
+            )
+            if record is None:
+                raise HTTPException(status_code=404, detail="learning run not found")
+            return {
+                "run_id": record.run_id, "status": record.status,
+                "attempt": record.attempt, "created_at": record.created_at.isoformat(),
+                "updated_at": record.updated_at.isoformat(), "result": record.result,
+                "error_code": record.error_code,
+            }
+        except HTTPException:
+            raise
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="learning run access denied") from exc
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="invalid learning run request") from exc
 
     @app.post("/v1/cognition/memory/records")
     def add_cognitive_memory_record(
