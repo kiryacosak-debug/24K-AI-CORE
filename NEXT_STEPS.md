@@ -35,3 +35,10 @@ Current next coding target: step 4, cognitive runtime reconciliation. Durable co
 - [x] Add an explicit readiness contract to `/health`: `readiness.ready` and `readiness.missing_components`, separate from gateway liveness.
 - [ ] Use the readiness report to finish wiring the deployment provider's durable stores, trained checkpoint bundle, identity conditioner and worker process.
 - [ ] Validate full Generate/Edit/Video execution only after user approval; no tests, CI or deployment have been run.
+
+
+## Latest job lifecycle contract
+- [x] Add normalized job lifecycle metadata and only advertise existing navigation endpoints.
+- [x] Keep in-flight progress unknown rather than inventing percentages.
+- [ ] Add measured worker progress events and authenticated private result retrieval.
+- [ ] Build/connect the application client to submit, monitor, cancel and display Generate/Edit/Video jobs.
