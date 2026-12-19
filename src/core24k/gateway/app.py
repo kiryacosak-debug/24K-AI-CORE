@@ -1723,6 +1723,28 @@ def create_app(
         reference_ids = payload.get("reference_ids", [])
         face_reference_id = payload.get("face_reference_id")
         pose_reference_id = payload.get("pose_reference_id")
+        pose_sequence_reference_id = payload.get("pose_sequence_reference_id")
+        if pose_sequence_reference_id is not None:
+            if (
+                not isinstance(pose_sequence_reference_id, str)
+                or not pose_sequence_reference_id
+                or len(pose_sequence_reference_id) > 128
+                or pose_reference_id is not None
+            ):
+                raise HTTPException(status_code=422, detail="invalid or conflicting pose sequence reference")
+            if assets is None or body.profile_id is None:
+                raise HTTPException(status_code=503, detail="private pose-sequence storage is not configured")
+            try:
+                sequence_record, _sequence_content = assets.read_private_asset(
+                    pose_sequence_reference_id, context,
+                    expected_kind=AssetKind.POSE_SEQUENCE,
+                )
+                if sequence_record.profile_id != body.profile_id:
+                    raise HTTPException(status_code=404, detail="pose sequence is private or unavailable")
+            except HTTPException:
+                raise
+            except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
+                raise HTTPException(status_code=404, detail="pose sequence is private or unavailable") from exc
         if not isinstance(reference_ids, list) or len(reference_ids) > 8 or any(
             not isinstance(item, str) or not item or len(item) > 128 for item in reference_ids
         ):
@@ -1749,7 +1771,7 @@ def create_app(
                 if record.profile_id != body.profile_id:
                     raise HTTPException(status_code=404, detail="visual reference is private or unavailable")
                 actual_kind = getattr(record.asset_kind, "value", record.asset_kind)
-                if actual_kind in {"face_reference", "pose_reference", "audio_input"}:
+                if actual_kind in {"face_reference", "pose_reference", "pose_sequence", "audio_input"}:
                     raise HTTPException(
                         status_code=422,
                         detail="general visual references must be Other image assets; use canonical identity roles for face/pose",
