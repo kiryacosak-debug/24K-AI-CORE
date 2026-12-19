@@ -6,7 +6,10 @@ signed checkpoints and the matching cognitive runtime are supplied.
 """
 from __future__ import annotations
 
+import base64
+import json
 import os
+import re
 from typing import Any, Mapping
 
 from core24k.auth.session import VerifiedIdentity
@@ -113,6 +116,37 @@ def _connection_factory(dsn: str, application_name: str):
     return connect
 
 
+class EnvironmentWorkerSecretResolver:
+    """Resolve per-worker HMAC keys from a deployment secret map."""
+
+    def __init__(self, encoded_secrets: str) -> None:
+        try:
+            values = json.loads(encoded_secrets)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("CORE_WORKER_SECRETS_JSON must be a JSON object") from exc
+        if not isinstance(values, dict) or not values:
+            raise ValueError("CORE_WORKER_SECRETS_JSON must contain at least one worker secret")
+        secrets: dict[str, bytes] = {}
+        for worker_id, encoded in values.items():
+            if not isinstance(worker_id, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}', worker_id):
+                raise ValueError("worker secret map contains an invalid worker ID")
+            if not isinstance(encoded, str):
+                raise ValueError("worker secrets must be base64 strings")
+            try:
+                secret = base64.b64decode(encoded, validate=True)
+            except ValueError as exc:
+                raise ValueError("worker secret is not valid base64") from exc
+            if len(secret) < 32:
+                raise ValueError("each worker HMAC secret must contain at least 256 bits")
+            secrets[worker_id] = secret
+        self._secrets = secrets
+
+    def __call__(self, worker_id: str) -> bytes:
+        try:
+            return self._secrets[worker_id]
+        except KeyError as exc:
+            raise PermissionError("worker credential is not configured") from exc
+
 def build_environment_dependencies(
     environ: Mapping[str, str] | None = None,
 ) -> CoreDeploymentDependencies:
@@ -170,6 +204,28 @@ def build_environment_dependencies(
     repository = PostgresGenerationJobRepository(
         connection_factory, outbox_connection_factory=outbox_factory,
     )
+    gateway_options: dict[str, object] = {}
+    scheduler_dsn = env.get("CORE_SCHEDULER_DATABASE_URL", "").strip()
+    if scheduler_dsn:
+        if outbox_factory is None:
+            raise RuntimeError(
+                "CORE_OUTBOX_DATABASE_URL is required with remote workers; "
+                "use a dedicated cross-tenant outbox relay database role"
+            )
+        secret_map = _required(env, "CORE_WORKER_SECRETS_JSON")
+        from core24k.scheduling.postgres import PostgresResourceScheduler
+        scheduler = PostgresResourceScheduler(
+            scheduler_dsn,
+            lease_seconds=int(env.get("CORE_WORKER_LEASE_SECONDS", "120")),
+            max_active_per_tenant=int(env.get("CORE_MAX_ACTIVE_JOBS_PER_TENANT", "2")),
+            worker_ttl_seconds=int(env.get("CORE_WORKER_TTL_SECONDS", "90")),
+            schema=env.get("CORE_SCHEDULER_SCHEMA", "core_scheduler"),
+        )
+        gateway_options.update({
+            "resource_scheduler": scheduler,
+            "worker_secret_resolver": EnvironmentWorkerSecretResolver(secret_map),
+            "worker_nonce_store": scheduler,
+        })
     return CoreDeploymentDependencies(
         verifier=verifier, expected_issuer=issuer, expected_audience=audience,
         repository=repository, profiles=profiles, assets=assets,
@@ -177,7 +233,7 @@ def build_environment_dependencies(
         require_signed_checkpoint_manifests=_boolean(
             env, "CORE_REQUIRE_SIGNED_CHECKPOINTS", False,
         ),
-        gateway_options={},
+        gateway_options=gateway_options,
     )
 
 
