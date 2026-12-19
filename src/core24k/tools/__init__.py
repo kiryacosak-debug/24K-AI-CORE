@@ -1,4 +1,5 @@
 """Safe tool execution contracts for the 24K cognitive runtime."""
+from .bubblewrap import BubblewrapToolExecutionBoundary
 from .runtime import (
     ApprovalVerifier,
     ScopedToolAuthorizer,
@@ -16,7 +17,7 @@ from .runtime import (
 )
 
 __all__ = [
-    "ApprovalVerifier", "ScopedToolAuthorizer", "ToolAuthorization",
+    "BubblewrapToolExecutionBoundary", "ApprovalVerifier", "ScopedToolAuthorizer", "ToolAuthorization",
     "ToolAuthorizer", "ToolAuditEvent", "ToolAuditSink", "ToolExecutionResult", "ToolExecutor",
     "ToolInvocation", "ToolRegistry", "ToolRisk", "ToolScopeProvider",
     "ToolSpec", "PostgresToolAuditStore", "build_postgres_tool_executor",
