@@ -147,4 +147,5 @@ def create_deployment_app(
     app.state.deployment_mode = "control_plane"
     app.state.native_model_bundle = None
     app.state.native_reference_conditioner = None
+    app.state.cognitive_learning_run_store = dependencies.learning_run_store
     return app
