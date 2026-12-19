@@ -91,3 +91,10 @@ At the start of every work session:
 - Fixed a concrete integration mismatch: the previous UI passed the opaque `private-asset://...` result reference to `/v1/assets/{asset_id}`. It now uses the job-scoped result endpoint, which performs ownership/profile validation.
 - In-flight progress remains explicitly unknown until worker measurements exist.
 - Commit: `142a06cf2be04947af6da0b9da7ba40ecb0c7bea`. No tests, CI or deployment run.
+
+
+## Latest UI integration — queue rendering and live activity (2026-12-19)
+- Fixed the job queue renderer's undeclared `meta` reference, which could throw while rendering any job card.
+- Active queued/running cards now poll the authenticated incremental lifecycle endpoint with `after_sequence`, update the activity summary from new events, and clean up polling timers when cards are rebuilt.
+- This improves queue visibility; it does not add measured worker progress. Progress remains unknown until the worker emits measured progress.
+- Commits: `ef30e66d92a37a4c99e3b39f95e5a5eb59f294e6`, `1900b41b86319ca8f82573bd22e110a88bb3aa17`. No tests, CI or deployment run.
