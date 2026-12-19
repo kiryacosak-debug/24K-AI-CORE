@@ -1,3 +1,9 @@
+## 2026-12-19 — Cognitive tokenizer/checkpoint binding
+- Native BPE tokenizers now expose a deterministic SHA-256 fingerprint over format, special-token IDs and exact merge table.
+- The integrated cognitive system binds its lifecycle runtime to that fingerprint; promoted checkpoints record it, and both lifecycle and direct checkpoint loaders can reject a checkpoint whose tokenizer fingerprint differs. Candidate training writes the same fingerprint into the checkpoint.
+- Legacy checkpoints without tokenizer metadata are not accepted by a runtime that has bound an expected fingerprint. This is deliberate: matching vocabulary size alone cannot prove token-ID semantics. Existing legacy direct-loader callers remain compatible when no expected fingerprint is supplied.
+- Commits: `9f299a6891a56842f1bc671b81b00b31b35ecc60`, `a4645a8c94753f3ca5e1f7fff9da504ede9e1a58`, `d8965922a6f2666a0fea76d52bee2af1b5fbfaae`, `91ff959459ef879ada6109f1bef32de6e6cf6d0c`, `ddd75252bd1fa219137b6ca4fa61639b369b3de4`. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Module registry reconciliation
 - Replaced accumulated historical registry addenda with one current table covering app composition, UI, jobs/outbox, private media, identity, native engines, cognition, retrieval, tools, audio, learning and training.
 - The registry now distinguishes source integration from missing deployment dependencies and trained checkpoints; no feature is marked runtime-ready or trained without evidence.
