@@ -356,8 +356,12 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
             if job.cancel_requested:
                 raise JobConflict("cancellation has been requested")
             row = db.execute(
-                "SELECT reason_code FROM generation_job_events WHERE job_id=? AND event_type=? "
-                "ORDER BY sequence DESC LIMIT 1", (job_id, "job.progress"),
+                """SELECT reason_code FROM generation_job_events
+                WHERE job_id=? AND event_type=? AND sequence > COALESCE((
+                    SELECT MAX(sequence) FROM generation_job_events
+                    WHERE job_id=? AND event_type=?
+                ), 0) ORDER BY sequence DESC LIMIT 1""",
+                (job_id, "job.progress", job_id, "job.claimed"),
             ).fetchone()
             previous = int(row[0][9:]) if row and row[0] and row[0].startswith("progress:") else 0
             if progress <= previous:
