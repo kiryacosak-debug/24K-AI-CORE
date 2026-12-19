@@ -81,7 +81,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add an append-only PostgreSQL tenant-scoped audit ledger; persist started/denied/succeeded/failed phases with argument/result digests and sanitized reason codes.
 - [x] Add `build_bubblewrap_postgres_tool_executor` to compose the isolated runner with the durable PostgreSQL tool audit sink.
 - [ ] Inject a tenant-aware server-side scope provider, one-use approval verifier, closed tool registry and this audited executor into the configured cognitive runtime; verify audit continuity after approval.
-- [ ] Add adversarial input/output handling before registering operational tools. No shell or arbitrary-code tool is allowed.
+- [x] Add recursive finite-JSON input/output limits (depth, node count, key/string length and byte size), explicit result validators for mutating/external tools, and an `result_untrusted` marker on tool API output.
+- [ ] Add adversarial prompt-injection/authorization/output validation evaluation before registering operational tools. No shell or arbitrary-code tool is allowed.
 
 ### Learning, calibration and controlled promotion
 - [x] Keep candidate training isolated from active serving and require explicit promotion gates.
