@@ -128,14 +128,23 @@ class PostgresDenseMemoryRetriever:
                         )
                         if cursor.rowcount == 0:
                             cursor.execute(
-                                """SELECT content_sha256 FROM core_dense_memory_vectors
+                                """SELECT content_sha256, encoder_id, source, license_id,
+                                          rights_provenance, memory_type
+                                   FROM core_dense_memory_vectors
                                    WHERE tenant_id=%s AND context_ref=%s
                                      AND encoder_fingerprint=%s AND memory_id=%s""",
                                 (tenant, scope, self.encoder_fingerprint, record.memory_id),
                             )
                             existing = cursor.fetchone()
-                            if existing is None or str(existing[0]).strip() != digest:
-                                raise ValueError("dense memory ID already exists with different source content")
+                            if existing is None or (
+                                str(existing[0]).strip() != digest
+                                or existing[1] != self.encoder_id
+                                or existing[2] != record.source
+                                or existing[3] != record.license_id
+                                or existing[4] != record.provenance
+                                or existing[5] != record.memory_type
+                            ):
+                                raise ValueError("dense memory ID already exists with different immutable source metadata")
         return len(records)
 
     def retrieve(
