@@ -53,7 +53,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 ### Safe tools
 - [x] Add authenticated tool-execution route backed by closed server-side allowlist, tenant scopes and one-use explicit approval.
 - [x] Bound raw/validated tool arguments (64 KiB default) and JSON-compatible handler results (256 KiB default).
-- [ ] Add deployment-owned isolated execution boundary with hard timeout and resource limits.
+- [x] Define a deployment-owned isolated execution contract with a per-tool timeout and fail closed for mutating/external tools when no boundary is configured.
+- [ ] Implement and configure the actual sandbox/process runner that enforces timeout, CPU/memory and filesystem/network restrictions.
 - [ ] Persist append-only tenant-scoped tool audit records for authorization, approval, execution outcome and sanitized errors.
 - [ ] Add adversarial input/output handling before registering operational tools. No shell or arbitrary-code tool is allowed.
 
