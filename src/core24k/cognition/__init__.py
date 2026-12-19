@@ -5,7 +5,7 @@ from .cycle import CognitiveCycle, ReplannedExecution
 from .orchestration import CognitiveOrchestrator, CognitiveOrchestrationResult
 from .metacognition import MetacognitiveAssessment, MetacognitiveController, MetacognitiveDisposition
 from .agent import CognitiveGenerationResult
-from .system import CognitiveLearningRelease, CognitiveConversationResult, CognitiveThoughtResult, CognitiveSystemStatus, NativeCognitiveSystem, VerifiedExperienceCycle
+from .system import CognitiveLearningCycleResult, CognitiveLearningRelease, CognitiveConversationResult, CognitiveThoughtResult, CognitiveSystemStatus, NativeCognitiveSystem, VerifiedExperienceCycle
 from core24k.memory.cognitive import DecisionForecastRecord, ForecastCalibrationSummary
 from .projection import BeliefProjection, project_supported_beliefs, proposition_fact
 from .planning import EvidenceGroundedPlanner, GroundedPlan
@@ -23,7 +23,7 @@ __all__ = [
     "CognitiveOrchestrator", "CognitiveOrchestrationResult",
     "ActionOperator", "BeliefAssessment", "BeliefLedger", "BeliefProjection",
     "CandidateAudit", "ClaimAudit", "CognitiveCycle", "CognitiveGenerationResult", "CognitiveLearningRelease", "CognitiveConversationResult", "CognitiveThoughtResult", "CognitiveSystemStatus",
-    "NativeCognitiveSystem", "ReplannedExecution", "VerifiedExperienceCycle", "DecisionCandidate", "DecisionEngine",
+    "NativeCognitiveSystem", "ReplannedExecution", "VerifiedExperienceCycle", "CognitiveLearningCycleResult", "DecisionCandidate", "DecisionEngine",
     "DecisionResult", "DecisionForecastRecord", "ForecastCalibrationSummary", "ExperienceCandidateAudit", "ExperienceDecisionCandidate", "ExperienceDecisionEngine", "ExperienceDecisionResult", "BeliefStatus", "Evidence", "PlanResult", "Proposition",
     "ReasoningErrorKind", "ReasoningRevisionLedger", "PostgresReasoningRevisionStore", "RevisionDecision",
     "RevisionProposal", "RevisionStatus", "RevisionEvaluation", "RevisionProposalEvaluator",
