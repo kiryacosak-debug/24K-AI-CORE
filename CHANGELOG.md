@@ -322,3 +322,4 @@
 - Added optional bounded reranking to unified retrieval with tenant/context checks, full candidate coverage, duplicate/index validation and finite normalized scores.
 - Added health/UI readiness visibility; trained provider and benchmark remain open.
 - Source integration only; no tests, CI, or deployment run.
+\n## 2026-12-19 — Associative memory readiness\n- Added explicit readiness reporting for the native multimodal associative-memory path backed by the PostgreSQL neural-memory repository.\n- Clarified that this is distinct from the optional trained text-embedding/vector-index provider.\n- No tests, CI, or deployment run.\n
