@@ -402,7 +402,7 @@ def build_environment_dependencies(
         from core24k.cognition.tenant_factory import TenantCognitiveSystemFactory
         cognitive_system_factory = TenantCognitiveSystemFactory(
             _load_tenant_cognitive_builder(cognitive_builder_spec),
-            max_cached_tenants=int(env.get("CORE_COGNITIVE_MAX_CACHED_TENANTS", "64")),
+            max_cached_tenants=int(env.get("CORE_COGNITIVE_MAX_CACHED_TENANTS", "4")),
         )
         if env.get("CORE_LEARNING_WORKER_ID", "").strip():
             learning_run_store, learning_worker_id = build_environment_learning_run_store(env)
