@@ -1496,6 +1496,44 @@ def create_app(
         except JobNotFound as exc:
             raise HTTPException(status_code=404, detail="job not found") from exc
 
+    @app.get("/v1/jobs/{job_id}/result")
+    def read_job_result(
+        job_id: str,
+        context: PrincipalContext = Depends(principal),
+    ) -> Response:
+        """Stream a completed native result only through the owner's private asset authorization."""
+        if assets is None:
+            raise HTTPException(status_code=503, detail="private asset storage is not configured")
+        try:
+            job = jobs.repository.get(job_id, context)
+        except JobNotFound as exc:
+            raise HTTPException(status_code=404, detail="job not found") from exc
+        if job.status is not JobStatus.SUCCEEDED or not isinstance(job.result_ref, str):
+            raise HTTPException(status_code=409, detail="job result is not available")
+        prefix = "private-asset://"
+        if not job.result_ref.startswith(prefix):
+            raise HTTPException(status_code=404, detail="job result is private or unavailable")
+        asset_id = job.result_ref[len(prefix):]
+        if not asset_id or "/" in asset_id or "\\" in asset_id:
+            raise HTTPException(status_code=404, detail="job result is private or unavailable")
+        try:
+            record, content = assets.read_private_asset(asset_id, context)
+            if record.profile_id != job.profile_id or record.asset_kind not in (
+                AssetKind.NATIVE_IMAGE, AssetKind.NATIVE_VIDEO,
+            ):
+                raise PermissionError("result asset does not match the job profile")
+            return Response(
+                content=content,
+                media_type=record.media_type,
+                headers={
+                    "Cache-Control": "private, no-store",
+                    "X-Content-Type-Options": "nosniff",
+                    "Content-Disposition": "inline",
+                },
+            )
+        except (AssetStorageError, PermissionError, KeyError, ValueError) as exc:
+            raise HTTPException(status_code=404, detail="job result is private or unavailable") from exc
+
     @app.get("/v1/jobs/{job_id}/events")
     def list_job_events(
         job_id: str,
