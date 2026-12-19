@@ -71,3 +71,10 @@ Current next coding target: step 4, cognitive runtime reconciliation. Durable co
 - [x] Adaptive queue refresh: 4s active / 20s idle; pause when page hidden.
 - [ ] Implement measured worker progress and connect it to job cards.
 - [ ] Complete end-to-end UI verification after user approval.
+
+
+## Latest UI maintenance
+- [x] Revoke gallery preview object URLs on reload.
+- [x] Add actionable guidance for known job error codes.
+- [ ] Persist measured worker progress through repository and expose it to UI.
+- [ ] Complete remaining Generate/Edit/Video workflow integration and verify after approval.
