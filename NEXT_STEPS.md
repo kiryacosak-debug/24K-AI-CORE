@@ -45,7 +45,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add rights-attested source ingestion and tenant-scoped durable provenance storage.
 - [x] Add lexical BM25-style ranking and reciprocal-rank fusion across memory channels with epistemic/source metadata.
 - [x] Frame evidence-supported semantic prompt context as JSON data with explicit untrusted-data handling; align query tokenization.
-- [ ] Add native dense retrieval from a trained/validated encoder and integrate associative-memory query retrieval deliberately.
+- [x] Add an explicit dense-retriever adapter contract, validate tenant-scoped rights-verified candidates, and fuse its channel into unified memory ranking without fabricating embeddings.
+- [ ] Supply and configure a trained/validated embedding encoder plus tenant-filtered vector index; connect associative-memory similarity retrieval through that provider.
 - [ ] Add a trained or independently validated reranker; do not simulate embeddings with lexical scores.
 - [ ] Add source-aware bounded chunking, retrieval quality evaluation and adversarial prompt-injection evaluation.
 - [x] Bind the integrated cognitive runtime and newly promoted checkpoints to the exact native BPE tokenizer fingerprint; reject mismatches.
