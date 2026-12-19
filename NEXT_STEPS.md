@@ -31,7 +31,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Connect queue UI to job lifecycle, event polling, measured progress, private preview and download.
 - [x] Add adaptive queue refresh, cleanup of preview object URLs, and actionable sanitized error guidance.
 - [x] Preserve private gallery and audio/media surfaces in the existing UI.
-- [ ] Supply approved native image/video/VAE checkpoints, compatible inference dependencies and an actual worker runtime. Architecture and loaders are not trained models.
+- [x] Add environment-driven loading of the native image/video/VAE bundle with exact config matching, SHA-256/architecture/state-dict checks and optional mandatory Ed25519 signatures; compose the single-tenant worker only from a verified context and stable worker ID.
+- [ ] Supply approved trained native image/video/VAE checkpoints, compatible inference dependencies and production GPU/worker capacity. Architecture and loaders are not trained models.
 - [x] Add provider-side wiring for the checksum-verified face and rights-attested pose extractors.
 - [ ] Supply the actual approved extractor weights and train/verify the native identity/pose projection checkpoint; configure temporal pose-sequence loading.
 - [ ] Complete live Generate/Edit/Video execution and result-flow acceptance after explicit user approval.
