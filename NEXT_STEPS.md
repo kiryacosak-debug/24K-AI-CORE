@@ -42,3 +42,10 @@ Current next coding target: step 4, cognitive runtime reconciliation. Durable co
 - [x] Keep in-flight progress unknown rather than inventing percentages.
 - [ ] Add measured worker progress events and authenticated private result retrieval.
 - [ ] Build/connect the application client to submit, monitor, cancel and display Generate/Edit/Video jobs.
+
+
+## Latest result-delivery integration
+- [x] Add authenticated private result retrieval for completed jobs, restricted to native image/video assets owned by the caller and matching the job profile.
+- [x] Expose result navigation only when the job has succeeded.
+- [ ] Connect client result preview/download for Generate/Edit/Video.
+- [ ] Verify worker output references and full end-to-end execution after user approval.
