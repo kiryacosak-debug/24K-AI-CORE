@@ -962,7 +962,7 @@ def create_app(
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        @app.post("/v1/cognition/memory/search")
+    @app.post("/v1/cognition/memory/search")
     def search_cognitive_memory(
         body: CognitiveMemorySearchBody,
         context: PrincipalContext = Depends(principal),
