@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from collections import Counter
 from pathlib import Path
 from typing import Iterable
@@ -31,6 +32,24 @@ class NativeBPETokenizer:
     @property
     def vocab_size(self) -> int:
         return self.MERGE_START_ID + len(self.merges)
+
+    @property
+    def fingerprint(self) -> str:
+        """Stable SHA-256 identity for the exact token-to-byte mapping."""
+        payload = {
+            "format_version": self.FORMAT_VERSION,
+            "tokenizer_id": self.TOKENIZER_ID,
+            "special_tokens": {
+                "pad": self.PAD_ID,
+                "bos": self.BOS_ID,
+                "eos": self.EOS_ID,
+            },
+            "merges": [list(pair) for pair in self.merges],
+        }
+        encoded = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+        ).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
 
     def _validate_merges(self) -> None:
         known = set(range(self.BYTE_VOCAB_SIZE))
