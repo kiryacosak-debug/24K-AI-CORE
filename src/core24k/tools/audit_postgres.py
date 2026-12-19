@@ -4,7 +4,9 @@ from __future__ import annotations
 from typing import Any, Callable, ContextManager
 
 from core24k.auth.session import PrincipalContext, require_same_tenant
-from core24k.tools.runtime import ToolAuditEvent
+from core24k.tools.runtime import (
+    ToolAuditEvent, ToolAuthorizer, ToolExecutionBoundary, ToolExecutor, ToolRegistry,
+)
 
 
 class PostgresToolAuditStore:
@@ -68,3 +70,22 @@ class PostgresToolAuditStore:
                         (tenant,),
                     )
                     return int(cursor.fetchone()[0])
+
+
+def build_postgres_tool_executor(
+    registry: ToolRegistry,
+    authorizer: ToolAuthorizer,
+    *,
+    connection_factory: Callable[[], ContextManager[Any]],
+    execution_boundary: ToolExecutionBoundary | None = None,
+    max_argument_bytes: int = 64 * 1024,
+    max_result_bytes: int = 256 * 1024,
+) -> ToolExecutor:
+    """Construct a tool executor that cannot run without durable PostgreSQL audit."""
+    return ToolExecutor(
+        registry, authorizer,
+        max_argument_bytes=max_argument_bytes,
+        max_result_bytes=max_result_bytes,
+        execution_boundary=execution_boundary,
+        audit_sink=PostgresToolAuditStore(connection_factory),
+    )
