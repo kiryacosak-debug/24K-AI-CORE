@@ -153,7 +153,6 @@ class PostgresProvenanceMemory:
                                 or existing[3] != record.license_id
                                 or existing[4] is not True
                                 or existing[5] != record.provenance
-                                or existing[6] != record.created_at
                                 or tuple(stored_tags) != record.tags
                                 or float(existing[8]) != record.confidence
                             ):
