@@ -36,3 +36,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 
 | Client-facing job lifecycle contract | `gateway/app.py`, `jobs/engine.py` | Job API returns normalized phase, terminal state, truthful progress (`null` until measured), and implemented self/events/cancel links | Implement measured worker progress and private result retrieval; then connect UI client |
+
+
+| Private native result delivery | `gateway/app.py`, `storage/private_assets.py`, `jobs/native_backend.py` | Authenticated result endpoint streams only succeeded job outputs after owner, private-asset, profile and native-media checks | Connect Generate/Edit/Video UI to result link; verify actual worker result URI compatibility after approval |
