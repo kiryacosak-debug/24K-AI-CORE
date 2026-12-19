@@ -124,6 +124,7 @@ def load_active_cognitive_checkpoint(
     registry: CognitiveModelVersionRepository,
     context: PrincipalContext,
     max_checkpoint_bytes: int = 2 * 1024**3,
+    expected_tokenizer_fingerprint: str | None = None,
 ) -> CognitiveModelVersion:
     """Load the tenant's active model only after artifact, architecture and state checks."""
     _validate_identity(model_id, "active")
@@ -149,6 +150,16 @@ def load_active_cognitive_checkpoint(
         raise ValueError("checkpoint failed restricted weights-only decoding") from exc
     if not isinstance(payload, Mapping) or payload.get("format") != _CHECKPOINT_FORMAT:
         raise ValueError("unsupported native cognitive checkpoint format")
+    if expected_tokenizer_fingerprint is not None and (
+        not isinstance(expected_tokenizer_fingerprint, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", expected_tokenizer_fingerprint)
+    ):
+        raise ValueError("expected_tokenizer_fingerprint must be a lowercase SHA-256 digest")
+    if (
+        expected_tokenizer_fingerprint is not None
+        and payload.get("tokenizer_fingerprint") != expected_tokenizer_fingerprint
+    ):
+        raise ValueError("checkpoint tokenizer fingerprint does not match the requested tokenizer")
     if payload.get("architecture_id") != model.architecture_id:
         raise ValueError("checkpoint architecture ID mismatch")
     if payload.get("architecture_revision") != model.architecture_revision:
