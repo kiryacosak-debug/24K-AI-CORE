@@ -26,3 +26,6 @@ Status meanings:
 | Training pipeline | dataset, trainer, checkpoint and evaluation scaffolding | Training contracts and checkpoint integrity/promotion gates exist | Curated licensed datasets, compute, training runs and approved native checkpoints are not yet supplied |
 
 No row should be promoted to Runtime-ready or Trained without explicit evidence recorded in this repository. No tests, CI, or deployment have been run without user approval.
+
+| Tokenizer/checkpoint compatibility | `tokenization/bpe.py`, `registry/cognitive_checkpoints.py`, `registry/lifecycle.py`, `cognition/system.py` | Integrated cognitive runtime binds to exact BPE fingerprint; new candidate checkpoints persist and loaders validate it | Re-export legacy checkpoints with matching tokenizer metadata and verify the configured deployment checkpoint after approval |
+
