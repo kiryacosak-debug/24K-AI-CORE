@@ -30,4 +30,4 @@ always configure the trusted key.
 Signature verification supplements, rather than replaces, checkpoint digest,
 architecture, config, tokenizer and provenance checks. No checkpoint weights,
 signing keys or training artifacts are included by this source change.
-\nThe loaded checkpoint object exposes `manifest_signature_verified`. Gateway readiness is true only when the image, video and autoencoder components all carry a verified signature from the configured trusted key; the UI reports this separately from checkpoint availability.\n
+\nThe loaded checkpoint object exposes `manifest_signature_verified`. Gateway readiness is true only when the image, video and autoencoder components all carry a verified signature from the configured trusted key; the UI reports this separately from checkpoint availability.\n\n`CoreDeploymentDependencies.require_signed_checkpoint_manifests=True` is the production startup gate. It refuses to compose the native worker unless all three loaded components report a verified manifest signature. The deployment provider must load the bundle with the trusted public key first, then enable this gate.\n
