@@ -10,7 +10,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add ASGI entrypoint and strict deployment-provider contract.
 - [x] Support checkpoint-free control-plane startup without pretending native inference is ready.
 - [x] Add a PostgreSQL tenant-RLS profile repository for persistent user character profiles; trusted system templates remain code-owned and immutable through CRUD.
-- [x] Add typed deployment-provider wiring for the PostgreSQL identity connection factory; the gateway constructs tenant-scoped reference/profile stores through its existing composition path.\n- [ ] Supply a concrete deployment provider with verified authentication, durable job/profile/private-asset stores and deployment configuration. Configure the profile adapter with migration 0038 and supply verified identity/pose extractors; no credentials or external paid provider may be fabricated.
+- [x] Add typed deployment-provider wiring for the PostgreSQL identity connection factory; the gateway constructs tenant-scoped reference/profile stores through its existing composition path.
+- [ ] Supply a concrete deployment provider with verified authentication, durable job/profile/private-asset stores and deployment configuration. Configure the profile adapter with migration 0038 and supply verified identity/pose extractors; no credentials or external paid provider may be fabricated.
 - [ ] Configure durable associative-memory, semantic, conversation, provenance, feedback and experience stores in the deployment provider.
 
 ### Generate / Edit / Video and media lifecycle
@@ -72,7 +73,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Keep candidate training isolated from active serving and require explicit promotion gates.
 - [x] Connect verified outcomes, feedback records, forecast calibration and experience consolidation modules in the cognitive system.
 - [x] Add one explicit cognitive learning-cycle entry point that reconciles leased verified observations, persists scoped experience consolidation, and optionally trains/evaluates/stages a candidate only with explicit corpus, train-split IDs and version; activation is opt-in.
-- [x] Add a PostgreSQL tenant-scoped learning-run ledger with stable run IDs, atomic claims, expiring fenced leases, heartbeat renewal, retry/failure/success states and bounded operational history; expose the adapter through deployment composition and a run-once scheduler entry point.\n- [x] Expose authenticated idempotent POST trigger and tenant/model-scoped GET status/history endpoints; require a deployment-owned learning worker ID and keep periodic scheduling deployment-owned.
+- [x] Add a PostgreSQL tenant-scoped learning-run ledger with stable run IDs, atomic claims, expiring fenced leases, heartbeat renewal, retry/failure/success states and bounded operational history; expose the adapter through deployment composition and a run-once scheduler entry point.
+- [x] Expose authenticated idempotent POST trigger and tenant/model-scoped GET status/history endpoints; require a deployment-owned learning worker ID and keep periodic scheduling deployment-owned.
 - [ ] Configure the deployment provider with the migrated run ledger and schedule bounded invocations; renew leases during long-running cycles and expose candidate/evaluation/promotion status.
 - [ ] Ensure every training example has dataset rights/provenance and independent validation evidence.
 - [ ] Expose learning status, candidate state, evaluation results and promotion history in operational reporting.
