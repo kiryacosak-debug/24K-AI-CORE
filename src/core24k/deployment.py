@@ -37,6 +37,7 @@ class CoreDeploymentDependencies:
     reference_conditioner: NativeReferenceConditioner | None = None
     learning_run_store: Any | None = None
     learning_worker_id: str | None = None
+    identity_connection_factory: Any | None = None
     gateway_options: Mapping[str, object] = field(default_factory=dict)
     idle_poll_seconds: float = 1.0
     lease_seconds: int = 120
@@ -77,6 +78,16 @@ def load_deployment_dependencies(
     return dependencies
 
 
+def _gateway_options(dependencies: CoreDeploymentDependencies) -> dict[str, object]:
+    """Merge typed deployment dependencies into the gateway's optional adapters."""
+    options = dict(dependencies.gateway_options)
+    if dependencies.identity_connection_factory is not None:
+        if "identity_connection_factory" in options:
+            raise ValueError("identity_connection_factory must be supplied through CoreDeploymentDependencies")
+        options["identity_connection_factory"] = dependencies.identity_connection_factory
+    return options
+
+
 def create_deployment_app(
     environ: Mapping[str, str] | None = None,
 ) -> Any:
@@ -107,6 +118,7 @@ def create_deployment_app(
         )
     if dependencies.reference_conditioner is not None and not all(native_parts):
         raise ValueError("a native reference conditioner cannot be configured without the native model bundle")
+    options = _gateway_options(dependencies)
     if all(native_parts):
         app = create_native_core_app(
             verifier=dependencies.verifier,
@@ -120,7 +132,7 @@ def create_deployment_app(
             worker_context=dependencies.worker_context,
             worker_id=dependencies.worker_id,
             reference_conditioner=dependencies.reference_conditioner,
-            gateway_options=dependencies.gateway_options,
+            gateway_options=options,
             idle_poll_seconds=dependencies.idle_poll_seconds,
             lease_seconds=dependencies.lease_seconds,
         )
@@ -132,7 +144,6 @@ def create_deployment_app(
     # No worker or inference backend is fabricated; unavailable tasks fail closed.
     from core24k.gateway.app import create_app
 
-    options = dict(dependencies.gateway_options)
     reserved = {
         "verifier", "expected_issuer", "expected_audience", "job_repository",
         "profiles", "assets", "cognitive_system", "native_worker",
