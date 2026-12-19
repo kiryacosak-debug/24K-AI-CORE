@@ -31,6 +31,10 @@ class ToolSpec:
     handler: Callable[[PrincipalContext, Mapping[str, Any]], Any]
     approval_required: bool = False
     timeout_seconds: float = 5.0
+    max_memory_mb: int = 256
+    max_cpu_seconds: int = 5
+    allow_network: bool = False
+    allow_filesystem: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 128 or "/" in self.name:
@@ -52,6 +56,12 @@ class ToolSpec:
             raise ValueError("timeout_seconds must be a finite number in (0, 300]")
         if not math.isfinite(float(self.timeout_seconds)) or not 0 < float(self.timeout_seconds) <= 300:
             raise ValueError("timeout_seconds must be a finite number in (0, 300]")
+        if type(self.max_memory_mb) is not int or not 16 <= self.max_memory_mb <= 4096:
+            raise ValueError("max_memory_mb must be an integer in [16, 4096]")
+        if type(self.max_cpu_seconds) is not int or not 1 <= self.max_cpu_seconds <= 300:
+            raise ValueError("max_cpu_seconds must be an integer in [1, 300]")
+        if type(self.allow_network) is not bool or type(self.allow_filesystem) is not bool:
+            raise ValueError("network and filesystem permissions must be booleans")
         if self.risk is not ToolRisk.READ_ONLY and not self.approval_required:
             raise ValueError("mutating and external tools require explicit approval")
 
@@ -252,6 +262,10 @@ class ToolExecutionBoundary(Protocol):
         context: PrincipalContext,
         arguments: Mapping[str, Any],
         timeout_seconds: float,
+        max_cpu_seconds: int,
+        max_memory_mb: int,
+        allow_network: bool,
+        allow_filesystem: bool,
         max_result_bytes: int,
     ) -> Any:
         ...
@@ -406,6 +420,10 @@ class ToolExecutor:
                 result = self.execution_boundary.execute(
                     handler=spec.handler, context=context, arguments=validated,
                     timeout_seconds=float(spec.timeout_seconds),
+                    max_cpu_seconds=spec.max_cpu_seconds,
+                    max_memory_mb=spec.max_memory_mb,
+                    allow_network=spec.allow_network,
+                    allow_filesystem=spec.allow_filesystem,
                     max_result_bytes=self.max_result_bytes,
                 )
             if self._json_size(result, label="tool result") > self.max_result_bytes:
