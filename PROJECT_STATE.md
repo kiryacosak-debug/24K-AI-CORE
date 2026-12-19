@@ -1,3 +1,6 @@
+## Latest PostgreSQL migration manifest (2026-12-19)
+- Added `migrations/postgres/README.md` documenting strict numeric migration order, optional module prerequisites through 0039, pgvector requirement and separation of schema/runtime roles. Deployment docs now point to the manifest. No tests, CI, or deployment run.
+
 ## Latest degraded-readiness UI correction (2026-12-19)
 - The UI no longer exits its health handler on a degraded-but-live gateway response. It now renders every readiness component and keeps the gateway badge in the degraded state, so worker/outbox and model/storage blockers remain visible during partial outages. No tests, CI, or deployment run.
 
