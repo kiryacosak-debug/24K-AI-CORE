@@ -48,6 +48,7 @@ class WorkerExecutionContext:
         self._principal_context = context
         self._lease_seconds = lease_seconds
         self.last_seen_at = job.updated_at
+        self.last_progress = 0
 
     @property
     def principal_context(self) -> PrincipalContext:
@@ -63,6 +64,18 @@ class WorkerExecutionContext:
         )
         self.last_seen_at = max(self.last_seen_at, now)
         return updated
+
+    def report_progress(self, step: int, total: int, now: float) -> None:
+        if type(step) is not int or type(total) is not int or total < 1 or not 0 <= step <= total:
+            raise ValueError("progress step must be within a positive total")
+        progress = min(99, (step * 100) // total)
+        self.heartbeat(now)
+        if progress > self.last_progress:
+            self._repository.report_progress(
+                self._job.job_id, self._job.lease_token or "", self._principal_context,
+                now, progress,
+            )
+            self.last_progress = progress
 
     def cancellation_requested(self) -> bool:
         return self._repository.get(self._job.job_id, self._principal_context).cancel_requested
