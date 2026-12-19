@@ -1,3 +1,7 @@
+## 2026-12-19 — Strict tokenizer fingerprint override
+- Candidate staging now distinguishes an omitted tokenizer fingerprint from an explicitly empty one; invalid supplied values cannot silently fall back to the runtime's expected fingerprint.
+- Commit: `00bf7737b6b3a0c3d6824b643c8ee24700512edc`. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Cognitive compatibility registry reconciliation
 - Integrated tokenizer/checkpoint fingerprint binding into the single module registry and updated project blockers to reflect that source-level work as complete, while retaining legacy checkpoint migration and deployment verification as open items.
 - Removed stale statements that still described tokenizer reconciliation and generic model routing as unfinished after those contracts had been addressed.
