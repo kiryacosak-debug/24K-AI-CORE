@@ -48,7 +48,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [ ] Add native dense retrieval from a trained/validated encoder and integrate associative-memory query retrieval deliberately.
 - [ ] Add a trained or independently validated reranker; do not simulate embeddings with lexical scores.
 - [ ] Add source-aware bounded chunking, retrieval quality evaluation and adversarial prompt-injection evaluation.
-- [ ] Reconcile tokenizer/checkpoint compatibility metadata and deployment runtime contract.
+- [x] Bind the integrated cognitive runtime and newly promoted checkpoints to the exact native BPE tokenizer fingerprint; reject mismatches.
+- [ ] Re-export any legacy checkpoint without tokenizer metadata and configure the matching checkpoint/tokenizer/ontology in the deployment provider.
 
 ### Safe tools
 - [x] Add authenticated tool-execution route backed by closed server-side allowlist, tenant scopes and one-use explicit approval.
