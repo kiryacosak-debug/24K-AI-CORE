@@ -56,3 +56,10 @@ Current next coding target: step 4, cognitive runtime reconciliation. Durable co
 - [x] Correct private result preview to use `/v1/jobs/{job_id}/result` instead of treating a URI as an asset ID.
 - [ ] Add measured worker progress and verify result playback in the browser after approval.
 - [ ] Continue closing Generate/Edit/Video execution and deployment wiring.
+
+
+## Latest UI construction
+- [x] Repair queue-card rendering so job metadata is created before append.
+- [x] Poll incremental lifecycle events for active jobs and clean up timers on queue refresh.
+- [ ] Add measured worker progress; current UI correctly shows unknown rather than fabricated percentages.
+- [ ] Complete UI interaction verification after user approval.
