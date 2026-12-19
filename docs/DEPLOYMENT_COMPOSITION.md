@@ -240,3 +240,13 @@ To enable distributed workers, additionally configure `CORE_SCHEDULER_DATABASE_U
 Database application roles must not own tenant tables or bypass RLS. Apply all required migrations in numeric order using `migrations/postgres/README.md` before starting the provider. The scheduler creates its own isolated schema/tables on startup and therefore needs schema/table creation privileges in its configured database/schema.
 
 The built-in provider intentionally starts the durable control plane only. It does not fabricate a cognitive runtime, identity/pose extractors, trained encoders, image/video/VAE checkpoints or a GPU worker. Until those are supplied, health/readiness reports the missing components and native generation remains unavailable.
+
+### Optional face and pose model wiring
+
+The built-in provider can load the existing checksum-pinned YuNet + AuraFace face pipeline and the rights-attested standardized ONNX whole-body pose runtime. Install the vision/training/image extras when enabling these extractors. Set both `CORE_YUNET_MODEL_PATH` and `CORE_AURAFACE_MODEL_PATH`, plus `CORE_POSE_MODEL_PATH`; partial configuration is rejected.
+
+Face model settings: `CORE_FACE_MODELS_RIGHTS_VERIFIED=true`, `CORE_FACE_MODELS_COMMERCIAL_USE_ALLOWED=true`, `CORE_FACE_MODELS_LICENSES` (document both model licenses), and `CORE_FACE_MODELS_PROVENANCE_URL` (HTTPS). The optional `CORE_EDIFFIQA_MODEL_PATH` enables the checksum-pinned face-quality estimator.
+
+Pose model settings: `CORE_POSE_MODEL_ID`, `CORE_POSE_MODEL_SHA256`, `CORE_POSE_INPUT_WIDTH`, `CORE_POSE_INPUT_HEIGHT`, `CORE_POSE_KEYPOINT_COUNT` (17 or 133), `CORE_POSE_CODE_LICENSE`, `CORE_POSE_WEIGHTS_LICENSE`, `CORE_POSE_TRAINING_DATA_RIGHTS`, `CORE_POSE_RIGHTS_VERIFIED=true`, `CORE_POSE_COMMERCIAL_USE_ALLOWED=true`, and `CORE_POSE_PROVENANCE_URL` (HTTPS). Optional settings are `CORE_POSE_NORMALIZATION` and `CORE_POSE_OUTPUT_NAME`.
+
+The provider wires the face identity extractor, pose-reference extractor and body-landmark evaluator into the existing canonical identity pipeline. Ambiguous multiple-face/person inputs fail closed unless a dedicated selection policy is added. A temporal pose-sequence loader and trained native identity projection checkpoint remain separate blockers; static pose anchors do not constitute motion-sequence conditioning.
