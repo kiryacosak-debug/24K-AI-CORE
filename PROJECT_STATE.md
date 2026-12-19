@@ -1,3 +1,6 @@
+## Source chunk identity hardening (2026-12-19)
+- Deterministic chunk IDs include the full source-document digest, preventing a repeated local fragment from colliding across different revisions of the same source/license/provenance. Commit: fa9882f43e31aa54873e76db6287172ca6258293.
+
 ## Latest provenance storage hardening (2026-12-19)
 - PostgreSQL source memory now has forced tenant RLS and an immutable trigger; migration 0035 creates the table and applies both protections. The adapter initializes the same policy/trigger and atomically persists chunk batches under the authenticated tenant setting.
 - Production deployment must apply migrations 0034 and 0035 and use a least-privilege database role. No tests, CI, or deployment run.
