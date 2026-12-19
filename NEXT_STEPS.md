@@ -16,7 +16,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [ ] Supply actual deployment secrets, apply migrations 0001–0039, provision the private bucket and relay/scheduler roles, and supply legally approved face/pose model files. Do not invent credentials or rights attestations.
 - [x] Make `with_postgres_memory` default every cognitive store (associative, forecast, feedback, semantic, conversation, experience, provenance and verified episodes) to the supplied PostgreSQL connection factory; explicit SQLite paths remain an opt-in local-development fallback.
 - [x] Add the built-in provider's PostgreSQL connection factory and bind it to the persistent application stores.
-- [ ] Inject a trained/validated dense encoder and reranker, a configured cognitive runtime, and a durable-audited tool executor into the production provider.
+- [x] Add provider factories for the PostgreSQL learning-run ledger/stable worker ID, pgvector retriever bound to the encoder's exact reported fingerprint/dimension, and the audited Bubblewrap tool executor.
+- [ ] Inject an actually trained/validated dense encoder and reranker, a tenant-compatible cognitive runtime, and a registered tool set with a server-side scope/approval provider; configure bounded scheduling.
 
 ### Generate / Edit / Video and media lifecycle
 - [x] Connect Generate/Edit/Video job contracts to the native worker operation map.
@@ -58,7 +59,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add an explicit dense-retriever adapter contract, validate tenant-scoped rights-verified candidates, and fuse its channel into unified memory ranking without fabricating embeddings.
 - [x] Connect native associative-memory similarity retrieval through the model's own multimodal memory encoder and the tenant-filtered PostgreSQL neural-memory repository; expose persistence readiness in the UI.
 - [x] Add an append-only tenant/context/encoder-scoped PostgreSQL pgvector index with HNSW retrieval and rights-verified source chunk indexing; keep indexing idempotent across retries.
-- [ ] Supply and configure a trained/validated text embedding encoder and apply migration 0039 to enable semantic dense retrieval.
+- [x] Add a provider helper that requires pgvector/migration 0039 and binds a supplied encoder only when its reported ID, fingerprint and dimension exactly match configuration.
+- [ ] Supply and configure the actually trained/validated text embedding encoder to enable semantic dense retrieval.
 - [x] Add an optional reranker adapter with authenticated tenant/context binding, bounded candidate batches, complete-permutation validation and finite score checks; expose readiness in the UI.
 - [ ] Supply and configure a trained or independently validated reranker; do not simulate embeddings with lexical scores.
 - [x] Add source-aware bounded overlapping chunks with source hash, chunk index/count, character offsets and atomic tenant-scoped batch persistence.
@@ -84,7 +86,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add one explicit cognitive learning-cycle entry point that reconciles leased verified observations, persists scoped experience consolidation, and optionally trains/evaluates/stages a candidate only with explicit corpus, train-split IDs and version; activation is opt-in.
 - [x] Add a PostgreSQL tenant-scoped learning-run ledger with stable run IDs, atomic claims, expiring fenced leases, heartbeat renewal, retry/failure/success states and bounded operational history; expose the adapter through deployment composition and a run-once scheduler entry point.
 - [x] Expose authenticated idempotent POST trigger and tenant/model-scoped GET status/history endpoints; require a deployment-owned learning worker ID and keep periodic scheduling deployment-owned.
-- [ ] Configure the deployment provider with the migrated run ledger, stable worker ID and bounded periodic schedule; the run-once adapter already renews fenced leases during long cycles.
+- [x] Add a built-in provider helper that preflights migration 0036 and returns the PostgreSQL learning-run ledger plus stable `CORE_LEARNING_WORKER_ID`.
+- [ ] Attach the run ledger to the tenant-compatible cognitive runtime and configure a bounded periodic schedule; the run-once adapter already renews fenced leases during long cycles.
 - [ ] Ensure every training example has dataset rights/provenance and independent validation evidence.
 - [x] Expose tenant-scoped candidate versions, baseline/candidate evaluation metrics, active version and immutable promotion history through the API and existing CORE UI.
 
