@@ -766,31 +766,73 @@ class NativeCognitiveSystem:
             min_support=min_support,
         )
 
+    def remember_source_record_chunks(
+        self, *, content: str, memory_type: str, source: str,
+        license_id: str, rights_verified: bool, provenance: str,
+        tags: tuple[str, ...], confidence: float,
+        context: PrincipalContext, max_chunk_chars: int = 1800,
+        overlap_chars: int = 180,
+    ) -> tuple[str, ...]:
+        """Split and atomically persist one rights-attested source as bounded chunks."""
+        self._authorize(context)
+        if rights_verified is not True:
+            raise PermissionError("source ingestion requires verified usage rights")
+        from core24k.memory.chunking import chunk_source_text
+        from core24k.memory.retrieval import MemoryRecord
+        chunks = chunk_source_text(
+            content, max_chars=max_chunk_chars, overlap_chars=overlap_chars,
+        )
+        source_digest = hashlib.sha256(content.strip().encode("utf-8")).hexdigest()
+        created_at = datetime.now(timezone.utc)
+        records = []
+        for chunk in chunks:
+            identity = hashlib.sha256(
+                (
+                    context.tenant.tenant_id + "\0" + source + "\0" + license_id
+                    + "\0" + provenance + "\0" + str(chunk.index)
+                    + "\0" + chunk.content_sha256
+                ).encode("utf-8")
+            ).hexdigest()
+            records.append(MemoryRecord(
+                memory_id="src_" + identity,
+                tenant_id=context.tenant.tenant_id,
+                content=chunk.content,
+                memory_type=memory_type,
+                source=source,
+                license_id=license_id,
+                rights_verified=True,
+                provenance=(
+                    provenance + " | chunk=" + str(chunk.index)
+                    + "/" + str(len(chunks))
+                    + "; chars=" + str(chunk.start_char) + ":" + str(chunk.end_char)
+                    + "; source_sha256=" + source_digest
+                ),
+                created_at=created_at,
+                tags=tuple(tags) + (
+                    "source_chunk",
+                    "chunk_index:" + str(chunk.index),
+                    "chunk_count:" + str(len(chunks)),
+                    "source_sha256:" + source_digest,
+                ),
+                confidence=confidence,
+            ))
+        self.cycle.memory.remember_many(tuple(records), context=context)
+        return tuple(record.memory_id for record in records)
+
     def remember_source_record(
         self, *, content: str, memory_type: str, source: str,
         license_id: str, rights_verified: bool, provenance: str,
         tags: tuple[str, ...], confidence: float,
         context: PrincipalContext,
     ) -> str:
-        """Persist a rights-attested source record under the authenticated tenant."""
-        self._authorize(context)
-        from uuid import uuid4
-        from core24k.memory.retrieval import MemoryRecord
-        record = MemoryRecord(
-            memory_id=uuid4().hex,
-            tenant_id=context.tenant.tenant_id,
-            content=content,
-            memory_type=memory_type,
-            source=source,
-            license_id=license_id,
-            rights_verified=rights_verified,
-            provenance=provenance,
-            created_at=datetime.now(timezone.utc),
-            tags=tags,
-            confidence=confidence,
+        """Compatibility wrapper returning the first ID of a chunked source."""
+        identifiers = self.remember_source_record_chunks(
+            content=content, memory_type=memory_type, source=source,
+            license_id=license_id, rights_verified=rights_verified,
+            provenance=provenance, tags=tags, confidence=confidence,
+            context=context,
         )
-        self.cycle.memory.remember(record, context=context)
-        return record.memory_id
+        return identifiers[0]
 
     def retrieve_unified_memory(
         self, query: str, *, context: PrincipalContext, limit: int = 8,
