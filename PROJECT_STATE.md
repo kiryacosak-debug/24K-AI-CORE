@@ -1,3 +1,7 @@
+## Latest dense retrieval integration (2026-12-19)
+- Unified memory now has an explicit trained-dense-retriever injection contract. Candidate records are bounded by requested result count, validated for rights and finite similarity, tenant/context scoped by the adapter contract, and fused as a distinct channel with lexical/evidence/episode channels. Their content remains an unverified source claim, not established fact.
+- Cognitive composition exposes the optional adapter; gateway readiness and the existing UI display whether it is configured. A trained embedding model/vector index is still absent and is not simulated by lexical retrieval. No tests, CI, or deployment run.
+
 ## Tokenizer fingerprint input validation (2026-12-19)
 - Candidate staging uses the runtime-bound tokenizer fingerprint only when the caller omits the argument; an explicitly empty/invalid value is no longer treated as omission. Commit: `00bf7737b6b3a0c3d6824b643c8ee24700512edc`.
 
