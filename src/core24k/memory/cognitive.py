@@ -852,7 +852,7 @@ class CognitiveMemory:
                 raise PermissionError("memory reranking requires an authenticated tenant context")
             if getattr(getattr(context, "tenant", None), "tenant_id", None) != tenant_id.strip():
                 raise PermissionError("memory reranker context does not match tenant_id")
-            candidate_count = min(len(ranked_hits), max(limit * 8, limit))
+            candidate_count = min(len(ranked_hits), 512, max(limit * 8, limit))
             candidates = tuple(ranked_hits[:candidate_count])
             scores = self.reranker.rerank(
                 query, candidates, context_ref=context_ref.strip(),
