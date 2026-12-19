@@ -152,3 +152,29 @@ To enable in-process native execution, supply all four together:
 `worker_context`, and stable `worker_id`. Partial native configuration is a
 startup error. This permits the software application shell to be deployed and
 prepared before training, while inference remains explicitly not ready.
+
+
+## Durable learning-cycle scheduling
+
+For PostgreSQL deployments, apply migration `0036_learning_run_scheduler.sql`
+and construct `PostgresLearningRunStore(connection_factory)` in the trusted
+deployment provider. Pass it as `learning_run_store` in
+`CoreDeploymentDependencies`; the composition root exposes it at
+`app.state.cognitive_learning_run_store` for the deployment's scheduler or
+operator service.
+
+Use `core24k.learning.run_learning_cycle_once` with a stable caller-generated
+`run_id`, the authenticated `PrincipalContext`, exact model/context scope,
+and a stable worker ID. The runner atomically claims the run, renews its
+fencing-token lease while the cycle executes, and persists only a bounded
+summary. Repeating the same run ID returns the existing state rather than
+re-running a completed cycle. Expired leases can be reclaimed; stale workers
+cannot commit after a newer claim. Inspect history/state with
+`PostgresLearningRunStore.get(...)`.
+
+This scheduled path deliberately does not accept a training corpus, train-split
+IDs, or activation request. Candidate training and promotion remain a separate
+explicitly reviewed operation. The deployment still owns schedule cadence,
+authenticated tenant selection, database credentials, retention, alerting and
+operator-facing status. Migration 0036 and a configured store are required;
+the source does not start an autonomous scheduler.
