@@ -1,3 +1,8 @@
+## 2026-12-19 — Fail-closed risky tool execution
+- Added a deployment-owned ToolExecutionBoundary contract carrying a hard timeout and result-size budget. Mutating/external tools now fail closed unless this isolated boundary is configured; they cannot silently execute inline after approval.
+- Tool specs now declare a bounded timeout (default 5 seconds, maximum 300 seconds). Read-only allowlisted tools retain the direct handler path; argument/result JSON size limits remain enforced.
+- This adds the contract and fail-closed gate, not a sandbox implementation. A real deployment-owned isolated runner and durable audit ledger are still required. Commit: `f5893c992d6fef23d8b544c9c178fbdbe0126663`. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Master checklist reconciliation
 - Replaced repeated historical follow-up lists in NEXT_STEPS with one master checklist split into software application, cognitive integration, native training, and user-approved final acceptance.
 - Previously completed job progress/result/UI/recovery work is checked once; outstanding deployment, checkpoint, retrieval, safe-tool isolation/audit and learning-loop blockers remain open.
