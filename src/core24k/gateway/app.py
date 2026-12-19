@@ -939,13 +939,13 @@ def create_app(
         """Store source material only with explicit rights and provenance claims."""
         if cognitive_system is None:
             raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
-        remember = getattr(cognitive_system, "remember_source_record", None)
+        remember = getattr(cognitive_system, "remember_source_record_chunks", None)
         if not callable(remember):
             raise HTTPException(status_code=503, detail="source memory ingestion is unavailable")
         if body.rights_verified is not True:
             raise HTTPException(status_code=403, detail="source usage rights must be attested")
         try:
-            memory_id = remember(
+            memory_ids = remember(
                 content=body.content,
                 memory_type=body.memory_type,
                 source=body.source,
@@ -956,7 +956,12 @@ def create_app(
                 confidence=body.confidence,
                 context=context,
             )
-            return {"memory_id": memory_id, "status": "stored"}
+            return {
+                "memory_id": memory_ids[0],
+                "memory_ids": list(memory_ids),
+                "chunk_count": len(memory_ids),
+                "status": "stored",
+            }
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail="source memory write denied") from exc
         except (TypeError, ValueError) as exc:
