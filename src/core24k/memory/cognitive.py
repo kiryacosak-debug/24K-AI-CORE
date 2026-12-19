@@ -659,7 +659,7 @@ class CognitiveMemory:
 
         terms = {
             part.casefold()
-            for part in re.findall(r"[\\w'-]+", query)
+            for part in re.findall(r"[\w'-]+", query)
             if len(part) > 2
         }
         if not terms:
@@ -684,7 +684,7 @@ class CognitiveMemory:
             searchable = {
                 part.casefold()
                 for part in re.findall(
-                    r"[\\w'-]+",
+                    r"[\w'-]+",
                     f"{subject.label} {relation.predicate} {object_.label}",
                 )
                 if len(part) > 2
