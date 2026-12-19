@@ -27,8 +27,8 @@ class VideoConditioning:
 class TenantPoseSequenceLoader(Protocol):
     """Load rights-cleared, tenant-owned frame-aligned pose keypoints."""
     def load_pose_sequence(
-        self, reference_id: str, *, tenant_id: str, frames: int,
-        principal_context: PrincipalContext,
+        self, reference_id: str, *, tenant_id: str, profile_id: str,
+        frames: int, principal_context: PrincipalContext,
     ) -> torch.Tensor: ...
 
 
@@ -113,6 +113,7 @@ class CharacterVideoConditioning:
                 raise PermissionError("pose sequence loading requires an authenticated principal context")
             pose = self.pose_sequence_loader.load_pose_sequence(
                 request.pose_sequence_reference_id, tenant_id=tenant_id,
+                profile_id=str(request.parameters.get("profile_id", "")),
                 frames=frames, principal_context=principal_context,
             )
             if pose.ndim != 4 or pose.shape[0] != 1 or pose.shape[1] != frames or pose.shape[-1] != 3:
