@@ -90,7 +90,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [ ] Train and evaluate native image generation/editing model plus VAE.
 - [ ] Train and evaluate native video generation, temporal and motion-conditioning models.
 - [ ] Train and evaluate native audio perception/ASR and speech synthesis models.
-- [x] Add Ed25519 checkpoint-manifest signing and optional trusted-public-key verification across image/video/autoencoder loading; document the training-side signing process and expose verified-signature readiness in `/health` and the UI.
+- [x] Add Ed25519 checkpoint-manifest signing and trusted-public-key verification across image/video/autoencoder loading; expose verified-signature readiness and a deployment gate that can require all three signatures.
 - [ ] Produce signed manifests for actual trained checkpoints and verify their tokenizer, dataset provenance and quality gates.
 - [ ] Integrate only approved checkpoints into the native inference bundle; never silently fall back to paid or remote APIs.
 
