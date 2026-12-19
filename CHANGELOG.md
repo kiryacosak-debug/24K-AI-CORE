@@ -370,4 +370,6 @@
 \n## 2026-12-19 — Ed25519 checkpoint manifest support
 - Added canonical Ed25519 manifest signing and optional trusted public-key verification for native image, video and autoencoder checkpoints.
 - Exported signing helpers and documented training-side key handling. No trained artifacts or keys were added. No tests, CI, or deployment run.
-\n## 2026-12-19 — Checkpoint signature readiness\n- Added per-checkpoint manifest-signature verification state and `/health` + UI reporting for the complete native image/video/autoencoder bundle.\n- No tests, CI, or deployment run.\n
+\n## 2026-12-19 — Checkpoint signature readiness
+- Added per-checkpoint manifest-signature verification state and `/health` + UI reporting for the complete native image/video/autoencoder bundle.
+- No tests, CI, or deployment run.
