@@ -419,7 +419,9 @@ def build_environment_tool_executor(
             cursor.execute(
                 """SELECT
                      to_regclass('public.core_tool_audit_events') IS NOT NULL,
-                     has_table_privilege(current_user, 'public.core_tool_audit_events', 'INSERT')
+                     CASE WHEN to_regclass('public.core_tool_audit_events') IS NOT NULL
+                          THEN has_table_privilege(current_user, 'public.core_tool_audit_events', 'INSERT')
+                          ELSE FALSE END
                 """
             )
             audit_ready = cursor.fetchone()
