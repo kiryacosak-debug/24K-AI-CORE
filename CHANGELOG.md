@@ -1,3 +1,8 @@
+## 2026-12-19 — Tenant-scoped conversation manager
+- Added bounded PostgreSQL conversation summaries scoped to the verified tenant, plus a bounded in-memory fallback when no durable store is configured.
+- Added authenticated `GET /v1/cognition/conversations` and an existing-UI history panel with refresh and resume actions. The list exposes only conversation ID, last-update time, turn count and a short last-message preview.
+- No tests, CI, merge or deployment run.
+
 ## 2026-12-19 — Tenant-scoped conversation deletion
 - Added authenticated `DELETE /v1/cognition/conversations/{conversation_id}`, delegating to the selected tenant cognitive system's existing bounded conversation clear operation. Durable deletion remains scoped by the authenticated principal and conversation ID.
 - Added a clear-current-history control to the existing conversation UI; it clears only the active conversation and keeps the current conversation ID available for continued use.
