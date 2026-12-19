@@ -4,6 +4,8 @@ from .runtime import (
     ScopedToolAuthorizer,
     ToolAuthorization,
     ToolAuthorizer,
+    ToolAuditEvent,
+    ToolAuditSink,
     ToolExecutionResult,
     ToolExecutor,
     ToolInvocation,
@@ -15,7 +17,9 @@ from .runtime import (
 
 __all__ = [
     "ApprovalVerifier", "ScopedToolAuthorizer", "ToolAuthorization",
-    "ToolAuthorizer", "ToolExecutionResult", "ToolExecutor",
+    "ToolAuthorizer", "ToolAuditEvent", "ToolAuditSink", "ToolExecutionResult", "ToolExecutor",
     "ToolInvocation", "ToolRegistry", "ToolRisk", "ToolScopeProvider",
-    "ToolSpec",
+    "ToolSpec", "PostgresToolAuditStore",
 ]
+
+from .audit_postgres import PostgresToolAuditStore
