@@ -120,4 +120,4 @@ This file is the single active checklist. Completed work is checked once; obsole
 
 ## Current construction focus
 
-Continue with the remaining source-level integrations in sections A and B. The built-in production control-plane provider is now implemented; actual environment secrets, migrations, approved model files and hardware remain deployment inputs. Do not run tests, CI or deployment until explicit approval. No tests, CI, merge or deployment have been run without explicit approval.
+Continue exclusively with section A until its remaining eight items are closed or explicitly identified as blocked by deployment-owned inputs. Do not start section B. The trusted tenant cognitive builder source contract is now present; actual environment secrets, migrations, approved model files, trained retrieval artifacts, tool policy, learning schedule and hardware remain deployment inputs. Do not run tests, CI or deployment until explicit approval. No tests, CI, merge or deployment have been run without explicit approval.
