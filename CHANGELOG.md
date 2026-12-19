@@ -315,3 +315,4 @@
 - Added PostgreSQL-backed profile CRUD with forced tenant RLS, owner checks, and trusted code-owned system templates.
 - Added migration `0038_character_profiles.sql`; deployment provider can inject the adapter through the existing profile repository contract.
 - Source integration only; no tests, CI, or deployment run.
+\n## 2026-12-19 — Queue-time canonical identity pinning\n- Queued jobs with face/pose references now persist the exact canonical identity profile version resolved at submission, preventing latest-version drift while a job waits in the queue.\n- Source integration only; no tests, CI, or deployment run.\n
