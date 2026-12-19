@@ -35,6 +35,7 @@ class CoreDeploymentDependencies:
     worker_context: PrincipalContext | None = None
     worker_id: str | None = None
     reference_conditioner: NativeReferenceConditioner | None = None
+    learning_run_store: Any | None = None
     gateway_options: Mapping[str, object] = field(default_factory=dict)
     idle_poll_seconds: float = 1.0
     lease_seconds: int = 120
