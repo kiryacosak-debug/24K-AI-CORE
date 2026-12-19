@@ -111,3 +111,10 @@ At the start of every work session:
 - Gallery preview object URLs are revoked when the gallery reloads, preventing resource accumulation across repeated refreshes.
 - Job error cards now map common sanitized error codes to practical next-step guidance without exposing raw backend/provider exceptions.
 - Commit: `c5878928140f351273aa1a5f1f79fd8e32e4537c`. No tests, CI or deployment run.
+
+
+## Latest integration — measured worker progress (2026-12-19)
+- Native image/edit and video inference now emit progress from actual sampler steps through `WorkerExecutionContext.report_progress`.
+- Progress is recorded in SQLite lifecycle events after validating the active job lease; the same contract is present in the in-memory adapter. Heartbeats renew leases and cancellation remains checked on each sampler step.
+- The UI displays measured progress events for the current attempt. Retry attempts restart progress rather than inheriting an earlier attempt's percentage. The public job lifecycle still reports unknown progress until a progress event is received; successful jobs report 100%.
+- Commits: `fef28c0`, `cc9c68c`, `c28a2bd`, `ba536d1`, `09781ac`, `23950f1`, `42bc2a5`, `892b037`. No tests, CI or deployment run.
