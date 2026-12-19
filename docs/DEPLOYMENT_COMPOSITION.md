@@ -213,3 +213,4 @@ Use `migrations/postgres/README.md` as the migration manifest. Apply migrations 
 \n## Signed native checkpoint manifests
 
 `load_native_model_bundle(..., manifest_public_key=raw_ed25519_public_key)` enforces valid Ed25519 signatures for image, video and autoencoder manifests when a trusted key is configured. The training pipeline can use `sign_checkpoint_manifest` after computing each checkpoint digest. Production deployment should configure the trusted public key; the private signing key must remain outside the repository and runtime containers. See `docs/CHECKPOINT_MANIFESTS.md`.
+\nFor production, set `CoreDeploymentDependencies.require_signed_checkpoint_manifests=True`. Startup fails if any image, video or autoencoder checkpoint was loaded without successful Ed25519 manifest verification. Local-development defaults remain unsigned-compatible until this gate is explicitly enabled.\n
