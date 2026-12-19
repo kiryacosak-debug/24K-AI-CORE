@@ -363,4 +363,7 @@
 ## 2026-12-19 — PostgreSQL migration manifest
 - Added the ordered migration manifest through 0039, including module prerequisites, pgvector requirements and deployment role guidance.
 - No tests, CI, or deployment run.
-\n## 2026-12-19 — Unified PostgreSQL cognitive-store defaults\n- The integrated cognitive system now defaults forecast, feedback, semantic, conversation and experience stores to the supplied PostgreSQL connection factory.\n- Explicit SQLite paths remain an opt-in local-development fallback; provenance, verified episodic and associative memory continue using PostgreSQL.\n- No tests, CI, or deployment run.\n
+\n## 2026-12-19 — Unified PostgreSQL cognitive-store defaults
+- The integrated cognitive system now defaults forecast, feedback, semantic, conversation and experience stores to the supplied PostgreSQL connection factory.
+- Explicit SQLite paths remain an opt-in local-development fallback; provenance, verified episodic and associative memory continue using PostgreSQL.
+- No tests, CI, or deployment run.
