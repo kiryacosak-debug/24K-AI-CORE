@@ -112,7 +112,7 @@ class BubblewrapToolExecutionBoundary:
             "--setenv", "PYTHONNOUSERSITE", "1",
             "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
             "--setenv", "HOME", "/nonexistent",
-            "--setenv", "PATH", "/usr/bin:/bin",
+            "--setenv", "PATH", "/usr/bin",
             self._python, "-m", "core24k.tools.sandbox_worker",
         ])
         return command
