@@ -99,6 +99,15 @@ class GenerationRequest:
             raise ValueError("character ID cannot be empty")
         if self.pose_reference_id and self.pose_sequence_reference_id:
             raise ValueError("use a pose anchor or a pose sequence, not both")
+        if self.pose_sequence_reference_id is not None:
+            if (
+                not isinstance(self.pose_sequence_reference_id, str)
+                or not self.pose_sequence_reference_id.strip()
+                or len(self.pose_sequence_reference_id) > 128
+            ):
+                raise ValueError("pose_sequence_reference_id must be a bounded non-empty string")
+            if self.task not in (TaskType.TEXT_TO_VIDEO, TaskType.IMAGE_TO_VIDEO):
+                raise ValueError("pose sequences are only valid for video generation")
         if self.pose_sequence_reference_id and self.task not in (
             TaskType.IMAGE_TO_VIDEO, TaskType.TEXT_TO_VIDEO,
         ):
