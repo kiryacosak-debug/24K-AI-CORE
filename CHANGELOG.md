@@ -1,3 +1,7 @@
+## 2026-12-19 — Held-out retrieval evaluation harness
+- Added authenticated offline evaluation for unified retrieval with per-query and aggregate Precision@K, Recall@K, MRR and nDCG@K. The harness requires independent relevant-ID judgments and exact tenant/model context; it does not fabricate labels or embeddings.
+- Added evaluation methodology documentation. An independently judged benchmark, actual lexical/dense/reranker comparisons and adversarial prompt-injection evaluation remain open. Commits: 16b780a2e00c0accc0cd600f57b379a5ee37764a, 335c3ffa225623e02ad3ce4ca469b54c6416621a, 61f92c071f26c6b0c81bb2c94f91e8105f5104e8, bc37bcab71678ed52bdc4a048da8fe43c62b95a4, 8c75c21fe68f625d1e7be5066545e8f15d02da70. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Explicit isolated-tool resource budgets
 - Each registered tool now declares bounded timeout, CPU seconds and memory MiB plus explicit network/filesystem permissions (both denied by default). The isolated execution boundary receives these values and the result-size cap; it remains responsible for enforcing them in a real sandbox.
 - Commits: 134c67bf9de46895edc729c69965bef72df190d2, fb45071a8e7e362f356ddf035ce6082dc10a1c95, df9940d455e4b131b484ecafec089390f0216c3a, c8e6f7df36123d9d50a223177c1839cf5fee92bf. No tests, CI, or deployment run.
