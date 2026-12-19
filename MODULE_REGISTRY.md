@@ -42,3 +42,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 
 | Job console result/activity integration | `gateway/ui.html`, `gateway/app.py` | UI consumes lifecycle metadata, displays recent events, and previews completed image/video via the authenticated job-result route | Add measured worker progress and verify browser playback/download after approval |
+
+
+| Queue UI lifecycle integration | `gateway/ui.html`, `gateway/app.py` | Fixed queue rendering and wired active job cards to incremental authenticated lifecycle-event polling | Add measured worker progress and verify browser interaction after approval |
