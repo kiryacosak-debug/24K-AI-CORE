@@ -414,6 +414,19 @@ def build_environment_tool_executor(
         _required(env, "CORE_DATABASE_URL"),
         "24k-core-tool-audit",
     )
+    with connection_factory() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT
+                     to_regclass('public.core_tool_audit_events') IS NOT NULL,
+                     has_table_privilege(current_user, 'public.core_tool_audit_events', 'INSERT')
+                """
+            )
+            audit_ready = cursor.fetchone()
+    if audit_ready is None or not all(bool(value) for value in audit_ready):
+        raise RuntimeError(
+            "tool execution requires migration 0034 and INSERT permission on core_tool_audit_events"
+        )
     from core24k.tools.audit_postgres import build_bubblewrap_postgres_tool_executor
 
     return build_bubblewrap_postgres_tool_executor(
