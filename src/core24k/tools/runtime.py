@@ -60,8 +60,13 @@ class ToolInvocation:
     arguments: Mapping[str, Any]
 
     def __post_init__(self) -> None:
-        if not self.invocation_id.strip() or not self.tool_name.strip():
-            raise ValueError("invocation_id and tool_name are required")
+        if (
+            not isinstance(self.invocation_id, str) or not self.invocation_id.strip()
+            or len(self.invocation_id) > 128
+            or not isinstance(self.tool_name, str) or not self.tool_name.strip()
+            or len(self.tool_name) > 128
+        ):
+            raise ValueError("invocation_id and tool_name must be non-empty and at most 128 characters")
         if not isinstance(self.arguments, Mapping):
             raise TypeError("tool arguments must be a mapping")
 
@@ -332,11 +337,25 @@ class ToolExecutor:
             json.dumps(invocation.arguments, ensure_ascii=False, allow_nan=False,
                        sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
-        spec = self.registry.get(invocation.tool_name)
-        authorization = self.authorizer.authorize(
-            context=context, invocation=invocation, spec=spec,
-            approval_token=approval_token,
-        )
+        try:
+            spec = self.registry.get(invocation.tool_name)
+        except LookupError:
+            self._audit(
+                invocation=invocation, spec=None, context=context, phase="denied",
+                arguments_sha256=arguments_sha256, reason_code="tool_not_allowlisted",
+            )
+            raise
+        try:
+            authorization = self.authorizer.authorize(
+                context=context, invocation=invocation, spec=spec,
+                approval_token=approval_token,
+            )
+        except Exception:
+            self._audit(
+                invocation=invocation, spec=spec, context=context, phase="denied",
+                arguments_sha256=arguments_sha256, reason_code="authorization_error",
+            )
+            raise
         if not isinstance(authorization, ToolAuthorization):
             raise TypeError("authorizer must return ToolAuthorization")
         if not authorization.allowed or (spec.approval_required and not authorization.approved):
