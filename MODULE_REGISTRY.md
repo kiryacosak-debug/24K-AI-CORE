@@ -74,3 +74,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 | Live readiness refresh | `gateway/ui.html` | System readiness panel refreshes on the existing adaptive queue polling loop | Confirm browser behavior after user approval |
 
+
+| Risky tool execution boundary | `tools/runtime.py` | Mutating/external tools fail closed unless an injected deployment-owned isolated runner is present; per-tool timeout contract is bounded to 300 seconds | Implement and configure actual sandbox/process isolation and durable audit logging |
+
