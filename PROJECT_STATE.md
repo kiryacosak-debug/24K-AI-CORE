@@ -1,3 +1,7 @@
+## Latest safe-tool adversarial payload controls (2026-12-19)
+- `ToolExecutor` now rejects non-JSON/cyclic/aliased payloads, limits nesting depth, node count, key/string length and total bytes, and requires explicit output validators for mutating/external tools. `ToolExecutionResult` and the API response mark tool output as untrusted evidence. This does not replace prompt-injection review or a tenant-aware registry/approval provider.
+- No tests, CI, or deployment run.
+
 ## Latest private temporal pose-sequence pipeline (2026-12-19)
 - Added `AssetKind.POSE_SEQUENCE`, rights-attested private MP4 upload, audit provenance and PostgreSQL migration 0040. The gateway exposes a profile-scoped upload endpoint and validates tenant, owner, profile and asset kind at queued job submission.
 - Added `PrivateVideoPoseSequenceLoader`: reads only through the private asset service, restricts ffmpeg to local file/pipe protocols, bounds input size/duration/frame count/output size/time, runs the configured ONNX pose runtime on sampled frames, rejects ambiguous people and returns finite frame-aligned `[1,T,K,3]` keypoints. The existing Video UI now supports upload and selecting the pose-sequence asset ID.
