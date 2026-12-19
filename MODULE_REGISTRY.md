@@ -77,3 +77,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 | Risky tool execution boundary | `tools/runtime.py` | Mutating/external tools fail closed unless an injected deployment-owned isolated runner is present; per-tool timeout contract is bounded to 300 seconds | Implement and configure actual sandbox/process isolation and durable audit logging |
 
+
+| Cognitive tool route deduplication | `gateway/app.py` | One canonical authenticated POST route remains and delegates through the central orchestrator | Confirm route registration and tool behavior after user approval |
+
