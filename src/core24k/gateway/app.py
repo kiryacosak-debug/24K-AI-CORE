@@ -244,6 +244,7 @@ def create_app(
     worker_nonce_store: NonceStore | None = None,
     resource_outbox_worker: object | None = None,
     cognitive_system: object | None = None,
+    cognitive_system_factory: Callable[[PrincipalContext], object] | None = None,
     speech_synthesis_service: object | None = None,
     image_model_registry: ModelRegistry | None = None,
     image_runtime_manager: RuntimeManager | None = None,
@@ -484,8 +485,20 @@ def create_app(
     app.state.native_worker_enabled = native_worker is not None
     app.state.resource_outbox_enabled = resource_outbox_worker is not None
     app.state.remote_worker_enabled = resource_scheduler is not None
-    app.state.cognitive_enabled = cognitive_system is not None
+    if cognitive_system_factory is not None and not callable(cognitive_system_factory):
+        raise TypeError("cognitive_system_factory must be callable")
+    app.state.cognitive_enabled = cognitive_system is not None or cognitive_system_factory is not None
     app.state.native_image_generation_enabled = image_model_registry is not None
+
+    def resolve_cognitive_system(context: PrincipalContext) -> object | None:
+        if cognitive_system_factory is None:
+            return cognitive_system
+        try:
+            return cognitive_system_factory(context)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="tenant cognitive runtime access denied") from exc
+        except (TypeError, ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=503, detail="tenant cognitive runtime is unavailable") from exc
     app.state.native_video_generation_enabled = video_model_registry is not None
     if resource_scheduler is not None and worker_secret_resolver is not None and worker_nonce_store is not None:
         app.include_router(create_worker_router(
@@ -631,7 +644,8 @@ def create_app(
         if assets is None:
             await file.close()
             raise HTTPException(status_code=503, detail="private audio storage is not configured")
-        if cognitive_system is None:
+        system = resolve_cognitive_system(context)
+        if system is None:
             await file.close()
             raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
         if not rights_verified or not rights_provenance.strip():
@@ -649,7 +663,7 @@ def create_app(
                 rights_provenance=rights_provenance,
                 context=context,
             )
-            active = cognitive_system.runtime.resolve_active(cognitive_system.model_id)
+            active = system.runtime.resolve_active(system.model_id)
             model = active.model
             device = next(model.parameters()).device
             waveform = torch.from_numpy(normalized.waveform).unsqueeze(0).to(device=device)
@@ -661,14 +675,14 @@ def create_app(
                 with torch.inference_mode():
                     logits = model.speech_logits(waveform)
                     transcription = ctc_greedy_decode(
-                        logits, cognitive_system.tokenizer, blank_id=model.vocab_size,
+                        logits, system.tokenizer, blank_id=model.vocab_size,
                     )[0]
                 transcription_status = "checkpoint_marked_trained"
             prompt = message.strip() or (
                 "Analyze the attached audio input as acoustic evidence. Describe only what "
                 "the active native audio representation supports; do not invent a transcript."
             )
-            routed = cognitive_system.orchestrator.execute(
+            routed = system.orchestrator.execute(
                 "cycle", context=context, message=prompt,
                 conversation_id=conversation_id, memory_limit=8,
                 max_new_tokens=256, audio_waveforms=waveform,
@@ -676,14 +690,14 @@ def create_app(
             thought = routed.result
             conversation = thought.conversation
             audio_experience_status = "not_configured"
-            associative_memory = getattr(getattr(cognitive_system, "cycle", None), "associative_memory", None)
+            associative_memory = getattr(getattr(system, "cycle", None), "associative_memory", None)
             if associative_memory is not None:
                 from uuid import uuid4
                 experience_content = (
                     transcription.strip() if isinstance(transcription, str) and transcription.strip()
                     else prompt
                 )
-                cognitive_system.ingest_experience(
+                system.ingest_experience(
                     context=context,
                     entry_id=uuid4().hex,
                     content=experience_content,
@@ -902,12 +916,13 @@ def create_app(
         context: PrincipalContext = Depends(principal),
     ) -> dict[str, object]:
         """Run an authenticated conversation + memory-retrieval cycle in CORE."""
-        if cognitive_system is None:
+        system = resolve_cognitive_system(context)
+        if system is None:
             raise HTTPException(
                 status_code=503, detail="native cognitive runtime is not configured",
             )
         try:
-            orchestrator = getattr(cognitive_system, "orchestrator", None)
+            orchestrator = getattr(system, "orchestrator", None)
             execute = getattr(orchestrator, "execute", None)
             if not callable(execute):
                 raise HTTPException(
@@ -960,9 +975,10 @@ def create_app(
         context: PrincipalContext = Depends(principal),
     ) -> dict[str, object]:
         """Run one tenant-scoped idempotent learning cycle; never trains implicitly."""
-        if cognitive_system is None:
+        system = resolve_cognitive_system(context)
+        if system is None:
             raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
-        authorize = getattr(cognitive_system, "_authorize", None)
+        authorize = getattr(system, "_authorize", None)
         if not callable(authorize):
             raise HTTPException(status_code=503, detail="cognitive tenant authorization is unavailable")
         try:
@@ -975,14 +991,14 @@ def create_app(
             raise HTTPException(status_code=503, detail="durable learning scheduler is not configured")
         if not isinstance(run_id, str) or not run_id.strip() or len(run_id) > 128:
             raise HTTPException(status_code=422, detail="invalid learning run ID")
-        model_id = getattr(cognitive_system, "model_id", None)
+        model_id = getattr(system, "model_id", None)
         if not isinstance(model_id, str) or not model_id.strip():
             raise HTTPException(status_code=503, detail="cognitive model identity is unavailable")
         context_ref = f"{context.tenant.tenant_id}:{model_id}"
         try:
             from core24k.learning.run_scheduler_postgres import run_learning_cycle_once
             record = run_learning_cycle_once(
-                store, cognitive_system, context=context, context_ref=context_ref,
+                store, system, context=context, context_ref=context_ref,
                 run_id=run_id, worker_id=worker_id,
                 lease_seconds=body.lease_seconds,
                 observation_limit=body.observation_limit,
@@ -1018,17 +1034,18 @@ def create_app(
         context: PrincipalContext = Depends(principal),
     ) -> dict[str, object]:
         """Expose tenant-scoped candidate metrics and immutable promotion history."""
-        if cognitive_system is None:
+        system = resolve_cognitive_system(context)
+        if system is None:
             raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
-        authorize = getattr(cognitive_system, "_authorize", None)
+        authorize = getattr(system, "_authorize", None)
         if not callable(authorize):
             raise HTTPException(status_code=503, detail="cognitive tenant authorization is unavailable")
         try:
             authorize(context)
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail="learning status access denied") from exc
-        runtime = getattr(cognitive_system, "runtime", None)
-        model_id = getattr(cognitive_system, "model_id", None)
+        runtime = getattr(system, "runtime", None)
+        model_id = getattr(system, "model_id", None)
         if runtime is None or not isinstance(model_id, str):
             raise HTTPException(status_code=503, detail="cognitive model registry is unavailable")
         try:
@@ -1070,9 +1087,10 @@ def create_app(
         context: PrincipalContext = Depends(principal),
     ) -> dict[str, object]:
         """List bounded durable learning-run history for this tenant/model only."""
-        if cognitive_system is None:
+        system = resolve_cognitive_system(context)
+        if system is None:
             raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
-        authorize = getattr(cognitive_system, "_authorize", None)
+        authorize = getattr(system, "_authorize", None)
         if not callable(authorize):
             raise HTTPException(status_code=503, detail="cognitive tenant authorization is unavailable")
         try:
@@ -1080,7 +1098,7 @@ def create_app(
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail="learning run access denied") from exc
         store = getattr(app.state, "cognitive_learning_run_store", None)
-        model_id = getattr(cognitive_system, "model_id", None)
+        model_id = getattr(system, "model_id", None)
         if store is None or not isinstance(model_id, str):
             raise HTTPException(status_code=503, detail="durable learning scheduler is not configured")
         context_ref = f"{context.tenant.tenant_id}:{model_id}"
@@ -1108,9 +1126,10 @@ def create_app(
         context: PrincipalContext = Depends(principal),
     ) -> dict[str, object]:
         """Read one authenticated tenant/model-scoped learning run summary."""
-        if cognitive_system is None:
+        system = resolve_cognitive_system(context)
+        if system is None:
             raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
-        authorize = getattr(cognitive_system, "_authorize", None)
+        authorize = getattr(system, "_authorize", None)
         if not callable(authorize):
             raise HTTPException(status_code=503, detail="cognitive tenant authorization is unavailable")
         try:
@@ -1118,7 +1137,7 @@ def create_app(
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail="learning run access denied") from exc
         store = getattr(app.state, "cognitive_learning_run_store", None)
-        model_id = getattr(cognitive_system, "model_id", None)
+        model_id = getattr(system, "model_id", None)
         if store is None or not isinstance(model_id, str):
             raise HTTPException(status_code=503, detail="durable learning scheduler is not configured")
         context_ref = f"{context.tenant.tenant_id}:{model_id}"
@@ -1148,9 +1167,10 @@ def create_app(
         context: PrincipalContext = Depends(principal),
     ) -> dict[str, object]:
         """Store source material only with explicit rights and provenance claims."""
-        if cognitive_system is None:
+        system = resolve_cognitive_system(context)
+        if system is None:
             raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
-        remember = getattr(cognitive_system, "remember_source_record_chunks", None)
+        remember = getattr(system, "remember_source_record_chunks", None)
         if not callable(remember):
             raise HTTPException(status_code=503, detail="source memory ingestion is unavailable")
         if body.rights_verified is not True:
@@ -1184,11 +1204,12 @@ def create_app(
         context: PrincipalContext = Depends(principal),
     ) -> dict[str, object]:
         """Retrieve unified semantic, evidence and episodic memory for this tenant."""
-        if cognitive_system is None:
+        system = resolve_cognitive_system(context)
+        if system is None:
             raise HTTPException(
                 status_code=503, detail="native cognitive runtime is not configured",
             )
-        retrieve = getattr(cognitive_system, "retrieve_unified_memory", None)
+        retrieve = getattr(system, "retrieve_unified_memory", None)
         if not callable(retrieve):
             raise HTTPException(
                 status_code=503, detail="unified memory retrieval is unavailable",
@@ -1226,12 +1247,13 @@ def create_app(
         context: PrincipalContext = Depends(principal),
     ) -> dict[str, object]:
         """Run one explicitly registered tool after scope and approval checks."""
-        if cognitive_system is None:
+        system = resolve_cognitive_system(context)
+        if system is None:
             raise HTTPException(
                 status_code=503, detail="native cognitive runtime is not configured",
             )
         try:
-            orchestrator = getattr(cognitive_system, "orchestrator", None)
+            orchestrator = getattr(system, "orchestrator", None)
             execute = getattr(orchestrator, "execute", None)
             if not callable(execute):
                 raise HTTPException(
