@@ -1,3 +1,8 @@
+## 2026-12-19 — Source-aware chunked memory ingestion
+- Added bounded overlapping source chunking (default 1,800 characters with 180-character overlap), preferring paragraph/sentence boundaries. Each chunk retains source SHA-256, chunk index/count, original character offsets and a deterministic tenant-bound ID.
+- Added atomic batch writes to PostgreSQL provenance memory and the unified cognitive memory layer. The authenticated memory-record API now returns the first chunk ID, all chunk IDs and the chunk count; existing single-ID system callers retain a compatibility wrapper.
+- Commits: c8eebce1572d10e2444ea4c7b832af5f79223071, d460152eebaa6f60b0ac450e1395426f1ffd81dd, c39392c56f913e172320a8cecd618052c1bd8699, 325f61632d46578dd485d7fa94a88a2af8876d33, 4ae8f31ec73fca541a890dd7f45815ee3f23a73c, 67fcae07265e35dd5fcc192a41dc13a76955937c, 42866c4d3cc95d666137d2ac1adc44abb1ebfadc, 079bfab26801195a6e9300f0af463023da89b63f, 3dd2dafa51e14afc3f0f90c8c30f5bcff0951654. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Dense retrieval tenant/context binding
 - Dense candidate records now carry both tenant ID and exact memory context reference; unified memory rejects any result that does not match the authenticated tenant and current model scope. Deployment docs require the provider to echo these values. Commit: ad8f7a887164a72ec8a39babdcf6127e378e679b. No tests, CI, or deployment run.
 
