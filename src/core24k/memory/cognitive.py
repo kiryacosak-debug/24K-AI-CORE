@@ -35,6 +35,8 @@ class DenseMemoryCandidate:
     """One tenant-scoped candidate returned by a trained dense retrieval adapter."""
 
     memory_id: str
+    tenant_id: str
+    context_ref: str
     content: str
     source: str
     similarity: float
@@ -43,7 +45,10 @@ class DenseMemoryCandidate:
     links: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        for name, maximum in (("memory_id", 256), ("content", 50000), ("source", 2048)):
+        for name, maximum in (
+            ("memory_id", 256), ("tenant_id", 256), ("context_ref", 256),
+            ("content", 50000), ("source", 2048),
+        ):
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip() or len(value) > maximum:
                 raise ValueError(f"{name} must be non-empty and at most {maximum} characters")
@@ -624,6 +629,10 @@ class CognitiveMemory:
             for candidate in dense_rows:
                 if not isinstance(candidate, DenseMemoryCandidate):
                     raise TypeError("dense retriever returned an invalid candidate")
+                if candidate.tenant_id != tenant_id.strip():
+                    raise PermissionError("dense retriever returned a cross-tenant candidate")
+                if candidate.context_ref != context_ref.strip():
+                    raise PermissionError("dense retriever returned a candidate from another context")
                 if candidate.memory_id in seen_dense_ids:
                     raise ValueError("dense retriever returned duplicate memory IDs")
                 seen_dense_ids.add(candidate.memory_id)
