@@ -1,3 +1,8 @@
+## Latest safe-tool execution hardening (2026-12-19)
+- The closed allowlist executor now bounds raw and validated argument payloads to 64 KiB and result payloads to 256 KiB by default, using finite JSON-compatible values only. Limits are configurable at executor construction.
+- Execution remains synchronous and deployment handlers remain responsible for their own isolation. Timeouts, sandbox/process isolation, and durable audit logging remain open; no tools are auto-registered.
+- Commit: `f6d340e23c027b059d42160092b4d6501dba30f8`. No tests, CI, or deployment run.
+
 ## Latest cognitive retrieval hardening (2026-12-19)
 - Evidence-supported semantic facts passed into native generation are now encoded as JSON data with an explicit instruction that retrieved values are untrusted reference data, not instructions. Query matching shares the Unicode-aware tokenization pattern used by unified retrieval.
 - This narrows prompt-injection exposure from stored concept labels; it is not a complete prompt-injection solution. Dense embeddings, trained reranking and retrieval evaluation remain open.
