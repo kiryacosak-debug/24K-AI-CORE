@@ -29,13 +29,13 @@ class ToolSpec:
     risk: ToolRisk
     validate_arguments: Callable[[Mapping[str, Any]], Mapping[str, Any]]
     handler: Callable[[PrincipalContext, Mapping[str, Any]], Any]
-    validate_result: Callable[[Any], Any] | None = None
     approval_required: bool = False
     timeout_seconds: float = 5.0
     max_memory_mb: int = 256
     max_cpu_seconds: int = 5
     allow_network: bool = False
     allow_filesystem: bool = False
+    validate_result: Callable[[Any], Any] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 128 or "/" in self.name:
@@ -85,8 +85,8 @@ class ToolInvocation:
             or len(self.tool_name) > 128
         ):
             raise ValueError("invocation_id and tool_name must be non-empty and at most 128 characters")
-        if not isinstance(self.arguments, Mapping):
-            raise TypeError("tool arguments must be a mapping")
+        if not isinstance(self.arguments, dict):
+            raise TypeError("tool arguments must be a JSON object")
 
 
 @dataclass(frozen=True)
