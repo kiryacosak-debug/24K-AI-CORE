@@ -279,7 +279,7 @@ The built-in provider can load a real native image/video/VAE bundle when all of 
 
 For production, set `CORE_REQUIRE_SIGNED_CHECKPOINTS=true` and provide `CORE_CHECKPOINT_MANIFEST_PUBLIC_KEY_B64` as the base64 encoding of the trusted 32-byte Ed25519 public key. The private signing key remains in the training pipeline only. The provider verifies all three manifests before composing the worker.
 
-An optional `CORE_NATIVE_REFERENCE_CONDITIONER_PROVIDER=python.module:factory` supplies the trained native reference projection conditioner. Its callable receives keyword arguments `model_bundle`, `worker_context`, `assets`, `identity_feature_extractor` and `pose_feature_extractor`, and must return a compatible `NativeReferenceConditioner`. Without this trained conditioner, native text-only generation may be configured but canonical face/pose/image reference conditioning is not ready. Install the native PyTorch/vision/image extras on the worker host; no checkpoint or model weight is downloaded implicitly.
+An optional `CORE_NATIVE_REFERENCE_CONDITIONER_PROVIDER=python.module:factory` supplies the trained native reference projection conditioner. Its callable receives keyword arguments `model_bundle`, `worker_context`, `assets`, `identity_feature_extractor`, `pose_feature_extractor` and `pose_sequence_loader`, and must return a compatible `NativeReferenceConditioner`. Without this trained conditioner, native text-only generation may be configured but canonical face/pose/image reference conditioning is not ready. Install the native PyTorch/vision/image extras on the worker host; no checkpoint or model weight is downloaded implicitly.
 
 ### Private temporal pose-sequence inputs
 
