@@ -1,3 +1,7 @@
+## Latest source-aware memory ingestion (2026-12-19)
+- Authenticated source ingestion now creates bounded overlapping chunks with deterministic tenant-bound IDs, source digest, chunk sequence metadata and original character offsets. PostgreSQL persists a full chunk batch atomically; the API returns all generated chunk IDs.
+- This closes bounded source chunking and atomic persistence at the source-code layer. Dense model/vector indexing, retrieval evaluation and adversarial prompt-injection evaluation remain open. No tests, CI, or deployment run.
+
 ## Dense retrieval scope validation (2026-12-19)
 - The dense candidate contract now includes explicit tenant and exact context-reference fields, and unified memory rejects cross-tenant/cross-context results before ranking. This supplements the adapter's own tenant-filtered vector query. Commit: ad8f7a887164a72ec8a39babdcf6127e378e679b. No tests, CI, or deployment run.
 
