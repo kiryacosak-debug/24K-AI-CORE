@@ -948,6 +948,33 @@ def create_app(
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=422, detail="invalid identity profile request") from exc
 
+    @app.get("/v1/cognition/conversations")
+    def list_cognitive_conversations(
+        limit: int = 30,
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """List recent working conversations for the authenticated tenant."""
+        system = resolve_cognitive_system(context)
+        if system is None:
+            raise HTTPException(
+                status_code=503, detail="native cognitive runtime is not configured",
+            )
+        listing = getattr(system, "list_conversations", None)
+        if not callable(listing):
+            raise HTTPException(
+                status_code=503, detail="conversation listing is unavailable",
+            )
+        try:
+            return {"items": list(listing(context=context, limit=limit))}
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="conversation access denied") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=503, detail="conversation listing is unavailable",
+            ) from exc
+
     @app.get("/v1/cognition/conversations/{conversation_id}")
     def get_cognitive_conversation(
         conversation_id: str,
