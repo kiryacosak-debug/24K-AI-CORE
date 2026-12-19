@@ -1,3 +1,6 @@
+## Latest gateway memory-search route fix (2026-12-19)
+- Corrected the misplaced indentation of the cognitive memory-search route decorator so it registers at the gateway level rather than inside the source-ingestion handler. No tests, CI, or deployment run. Commit: b6161cb27976dc76ddbb6fcfa0fc98195de1f491.
+
 ## Latest durable tool audit integration (2026-12-19)
 - PostgreSQL migration 0034 and PostgresToolAuditStore provide tenant-scoped append-only tool audit storage with immutable events. ToolExecutor now requires an audit sink before any invocation; valid invocations write started and terminal events, and authorization/argument-validation denials are recorded. Stored audit payloads are hashes and sanitized reason codes only.
 - The deployment builder wires the PostgreSQL sink into ToolExecutor. `/health` and the UI expose audit-store configuration. The actual isolated execution boundary and production provider configuration remain open. No tests, CI, or deployment run.
