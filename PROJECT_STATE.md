@@ -1,3 +1,6 @@
+## Latest worker health reporting fix (2026-12-19)
+- `/health` preserves an HTTP liveness response while reporting a configured but stopped worker/outbox as degraded readiness. The UI now lists the resource outbox worker separately, so a worker crash no longer hides all diagnostic detail behind a generic unavailable panel. No tests, CI, or deployment run.
+
 ## Latest learning readiness visibility (2026-12-19)
 - The readiness panel now exposes observation reconciliation, forecast calibration, the unified learning trigger and controlled candidate-training availability. It reports configuration only; durable scheduling, run history and trained checkpoints remain separate blockers. No tests, CI, or deployment run.
 
