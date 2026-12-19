@@ -1,3 +1,8 @@
+## 2026-12-19 — Master checklist reconciliation
+- Replaced repeated historical follow-up lists in NEXT_STEPS with one master checklist split into software application, cognitive integration, native training, and user-approved final acceptance.
+- Previously completed job progress/result/UI/recovery work is checked once; outstanding deployment, checkpoint, retrieval, safe-tool isolation/audit and learning-loop blockers remain open.
+- Commit: `ff468f2cd867be9cb74a534523a7fa2fbd711f14`.
+
 ## 2026-12-19 — Live readiness refresh
 - The CORE UI now refreshes `/health` readiness on the same adaptive 4s-active / 20s-idle loop as the queue, so worker/checkpoint/store changes are reflected without reloading the page.
 - Commit: `4a9b8b97bd2df04747232b16221aeeb64f977a4c`. No tests, CI, or deployment run.
