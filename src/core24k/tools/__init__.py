@@ -19,7 +19,7 @@ __all__ = [
     "ApprovalVerifier", "ScopedToolAuthorizer", "ToolAuthorization",
     "ToolAuthorizer", "ToolAuditEvent", "ToolAuditSink", "ToolExecutionResult", "ToolExecutor",
     "ToolInvocation", "ToolRegistry", "ToolRisk", "ToolScopeProvider",
-    "ToolSpec", "PostgresToolAuditStore",
+    "ToolSpec", "PostgresToolAuditStore", "build_postgres_tool_executor",
 ]
 
-from .audit_postgres import PostgresToolAuditStore
+from .audit_postgres import PostgresToolAuditStore, build_postgres_tool_executor
