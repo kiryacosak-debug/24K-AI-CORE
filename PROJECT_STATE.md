@@ -1,3 +1,9 @@
+## Latest UI integration — detailed runtime readiness (2026-12-19)
+- The existing CORE UI now includes a System readiness panel driven by `/health`, with deployment mode, resource-outbox state, and each reported cognitive, persistence, tool, native checkpoint, reference-conditioner, and worker dependency.
+- Missing components are named explicitly; the panel states that configuration readiness is not proof of live inference or trained model quality.
+- Existing interface layout and Generate/Edit/Video/cognition/gallery flows remain intact. Commit: `e3651dfbf6283478543e86265e1d13b49c2054f8`.
+- No tests, CI, or deployment run.
+
 # 24K AI CORE — Project State
 
 Last updated: 2026-12-18
