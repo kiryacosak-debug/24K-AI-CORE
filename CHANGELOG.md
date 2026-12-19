@@ -1,3 +1,6 @@
+## 2026-12-19 — Retrieval metric ranking correction
+- Retrieval evaluation now scores each returned memory hit as one ranked result, using its linked evidence/source IDs to determine relevance. Multiple evidence links on one hit no longer inflate Precision@K, Recall@K or nDCG@K. Commit: 4a475559dc407744eed555913ba1c81f99286714. No tests, CI, or deployment run.
+
 ## 2026-12-19 — Held-out retrieval evaluation harness
 - Added authenticated offline evaluation for unified retrieval with per-query and aggregate Precision@K, Recall@K, MRR and nDCG@K. The harness requires independent relevant-ID judgments and exact tenant/model context; it does not fabricate labels or embeddings.
 - Added evaluation methodology documentation. An independently judged benchmark, actual lexical/dense/reranker comparisons and adversarial prompt-injection evaluation remain open. Commits: 16b780a2e00c0accc0cd600f57b379a5ee37764a, 335c3ffa225623e02ad3ce4ca469b54c6416621a, 61f92c071f26c6b0c81bb2c94f91e8105f5104e8, bc37bcab71678ed52bdc4a048da8fe43c62b95a4, 8c75c21fe68f625d1e7be5066545e8f15d02da70. No tests, CI, or deployment run.
