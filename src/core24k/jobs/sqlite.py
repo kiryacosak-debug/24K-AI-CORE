@@ -318,7 +318,7 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
                         """UPDATE generation_resource_outbox
                         SET state='pending',available_at=?,lease_token=NULL,
                             lease_expires_at=NULL,last_error=NULL,result_synced=0,updated_at=?
-                        WHERE job_id=? AND state IN ('dispatched','dispatching')""",
+                        WHERE job_id=? AND state IN ('dispatched','dispatching','dead')""",
                         (now, now, old.job_id),
                     )
             query = f"""SELECT {_COLUMNS} FROM generation_jobs
@@ -415,7 +415,7 @@ class SQLiteGenerationJobRepository(GenerationJobRepository):
                     """UPDATE generation_resource_outbox
                     SET state='pending',available_at=?,lease_token=NULL,
                         lease_expires_at=NULL,last_error=NULL,result_synced=0,updated_at=?
-                    WHERE job_id=? AND state IN ('dispatched','dispatching')""",
+                    WHERE job_id=? AND state IN ('dispatched','dispatching','dead')""",
                     (updated.available_at, now, job_id),
                 )
             return updated
