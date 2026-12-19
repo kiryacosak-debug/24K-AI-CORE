@@ -191,6 +191,47 @@ def build_environment_dependencies(
         s3_options["endpoint_url"] = endpoint_url
     s3_client = boto3.client(**s3_options)
 
+    # Refuse to advertise a production provider when schema or bucket security
+    # prerequisites are absent. These are control-plane checks, not test runs.
+    required_tables = (
+        "core_generation_jobs",
+        "core_generation_job_events",
+        "core_character_profiles",
+        "core_profile_assets",
+        "core_audit_events",
+        "core_audit_heads",
+        "core_resource_versions",
+    )
+    with connection_factory() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT " + ", ".join(
+                    "to_regclass(%s)" for _ in required_tables
+                ),
+                tuple("public." + name for name in required_tables),
+            )
+            missing_tables = [
+                name for name, value in zip(required_tables, cursor.fetchone())
+                if value is None
+            ]
+    if missing_tables:
+        raise RuntimeError(
+            "PostgreSQL schema is incomplete; apply migrations in order. Missing: "
+            + ", ".join(missing_tables)
+        )
+    s3_client.head_bucket(Bucket=bucket)
+    public_access = s3_client.get_public_access_block(Bucket=bucket).get(
+        "PublicAccessBlockConfiguration", {},
+    )
+    required_block_flags = (
+        "BlockPublicAcls", "IgnorePublicAcls",
+        "BlockPublicPolicy", "RestrictPublicBuckets",
+    )
+    if any(public_access.get(flag) is not True for flag in required_block_flags):
+        raise RuntimeError(
+            "private asset bucket must enable all four S3 Block Public Access settings"
+        )
+
     profiles = PostgresProfileRepository(connection_factory)
     assets = build_private_asset_service(
         profiles=profiles, s3_client=s3_client,
