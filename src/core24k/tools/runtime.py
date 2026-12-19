@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from enum import Enum
+import math
 from typing import Any, Callable, Mapping, Protocol
 
 from core24k.auth.session import PrincipalContext
@@ -26,6 +27,7 @@ class ToolSpec:
     validate_arguments: Callable[[Mapping[str, Any]], Mapping[str, Any]]
     handler: Callable[[PrincipalContext, Mapping[str, Any]], Any]
     approval_required: bool = False
+    timeout_seconds: float = 5.0
 
     def __post_init__(self) -> None:
         if not self.name or not self.name.strip() or "/" in self.name:
@@ -40,6 +42,10 @@ class ToolSpec:
             raise TypeError("risk must be a ToolRisk")
         if not callable(self.validate_arguments) or not callable(self.handler):
             raise TypeError("tool validator and handler must be callable")
+        if isinstance(self.timeout_seconds, bool) or not isinstance(self.timeout_seconds, (int, float)):
+            raise ValueError("timeout_seconds must be a finite number in (0, 300]")
+        if not math.isfinite(float(self.timeout_seconds)) or not 0 < float(self.timeout_seconds) <= 300:
+            raise ValueError("timeout_seconds must be a finite number in (0, 300]")
         if self.risk is not ToolRisk.READ_ONLY and not self.approval_required:
             raise ValueError("mutating and external tools require explicit approval")
 
@@ -167,6 +173,25 @@ class ToolExecutionResult:
     result: Any
 
 
+class ToolExecutionBoundary(Protocol):
+    """Deployment-owned isolated runner for risky handlers.
+
+    Implementations must enforce the supplied hard timeout and resource limits,
+    and must not expose host shell/process access unless separately allowlisted.
+    """
+
+    def execute(
+        self,
+        *,
+        handler: Callable[[PrincipalContext, Mapping[str, Any]], Any],
+        context: PrincipalContext,
+        arguments: Mapping[str, Any],
+        timeout_seconds: float,
+        max_result_bytes: int,
+    ) -> Any:
+        ...
+
+
 class ToolExecutor:
     """Execute only registered tools after server-side tenant and approval checks."""
 
@@ -177,6 +202,7 @@ class ToolExecutor:
         *,
         max_argument_bytes: int = 64 * 1024,
         max_result_bytes: int = 256 * 1024,
+        execution_boundary: ToolExecutionBoundary | None = None,
     ) -> None:
         if not isinstance(registry, ToolRegistry):
             raise TypeError("registry must be a ToolRegistry")
@@ -192,6 +218,9 @@ class ToolExecutor:
         self.authorizer = authorizer
         self.max_argument_bytes = max_argument_bytes
         self.max_result_bytes = max_result_bytes
+        if execution_boundary is not None and not callable(getattr(execution_boundary, "execute", None)):
+            raise TypeError("execution_boundary must implement execute()")
+        self.execution_boundary = execution_boundary
 
     @staticmethod
     def _json_size(value: Any, *, label: str) -> int:
@@ -236,7 +265,20 @@ class ToolExecutor:
             raise TypeError("tool argument validator must return a mapping")
         if self._json_size(validated, label="validated tool arguments") > self.max_argument_bytes:
             raise ValueError("validated tool arguments exceed the configured size limit")
-        result = spec.handler(context, validated)
+        if spec.risk is ToolRisk.READ_ONLY:
+            result = spec.handler(context, validated)
+        else:
+            if self.execution_boundary is None:
+                raise RuntimeError(
+                    "mutating and external tools require a deployment-owned isolated execution boundary"
+                )
+            result = self.execution_boundary.execute(
+                handler=spec.handler,
+                context=context,
+                arguments=validated,
+                timeout_seconds=float(spec.timeout_seconds),
+                max_result_bytes=self.max_result_bytes,
+            )
         if self._json_size(result, label="tool result") > self.max_result_bytes:
             raise ValueError("tool result exceeds the configured size limit")
         return ToolExecutionResult(
