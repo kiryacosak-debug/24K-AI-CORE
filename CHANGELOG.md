@@ -1,3 +1,8 @@
+## 2026-12-19 — Tenant-scoped conversation deletion
+- Added authenticated `DELETE /v1/cognition/conversations/{conversation_id}`, delegating to the selected tenant cognitive system's existing bounded conversation clear operation. Durable deletion remains scoped by the authenticated principal and conversation ID.
+- Added a clear-current-history control to the existing conversation UI; it clears only the active conversation and keeps the current conversation ID available for continued use.
+- No tests, CI, merge or deployment run.
+
 ## 2026-12-19 — Tenant-scoped conversation restoration
 - Added `NativeCognitiveSystem.conversation_history`, which returns bounded dialogue turns only after authorizing the supplied tenant context and loads durable history through the tenant-scoped conversation store.
 - Added authenticated `GET /v1/cognition/conversations/{conversation_id}`; it returns only role, content and timestamp fields for the authenticated tenant.
