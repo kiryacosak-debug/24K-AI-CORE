@@ -57,3 +57,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 
 | Gallery loader parse repair + retry progress reset | `gateway/ui.html` | Restore valid async loader declaration and reset progress indicator on each new worker claim | Validate full browser flow after approval |
+
+
+| Job API measured progress summary | `gateway/app.py` | Authenticated job list/detail responses expose latest lease-attempt progress in `lifecycle.progress`; retry attempts reset naturally | Validate API response and frontend display after approval |
