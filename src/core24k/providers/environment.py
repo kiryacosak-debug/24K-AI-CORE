@@ -609,7 +609,8 @@ def build_environment_tool_authorizer(
                           ) ELSE FALSE END,
                      CASE WHEN to_regclass('public.core_tool_approval_tokens') IS NOT NULL
                           THEN (
-                              has_table_privilege(current_user, 'public.core_tool_approval_tokens', 'INSERT')
+                              has_table_privilege(current_user, 'public.core_tool_approval_tokens', 'SELECT')
+                              AND has_table_privilege(current_user, 'public.core_tool_approval_tokens', 'INSERT')
                               AND has_table_privilege(current_user, 'public.core_tool_approval_tokens', 'UPDATE')
                           ) ELSE FALSE END"""
             )
