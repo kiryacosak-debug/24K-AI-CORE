@@ -112,8 +112,10 @@ def create_deployment_app(
         for name in ("claim", "heartbeat", "finish", "fail", "get", "history")
     ):
         raise TypeError("learning_run_store must implement the durable learning run contract")
-    if dependencies.learning_run_store is not None and dependencies.cognitive_system is None:
-        raise ValueError("learning_run_store requires a configured cognitive_system")
+    if dependencies.learning_run_store is not None and (
+        dependencies.cognitive_system is None and dependencies.cognitive_system_factory is None
+    ):
+        raise ValueError("learning_run_store requires a configured cognitive_system or tenant factory")
     if dependencies.learning_run_store is not None and (
         not isinstance(dependencies.learning_worker_id, str)
         or not dependencies.learning_worker_id.strip()
@@ -154,6 +156,7 @@ def create_deployment_app(
             profiles=dependencies.profiles,
             assets=dependencies.assets,
             cognitive_system=dependencies.cognitive_system,
+            cognitive_system_factory=dependencies.cognitive_system_factory,
             model_bundle=dependencies.model_bundle,
             worker_context=dependencies.worker_context,
             worker_id=dependencies.worker_id,
@@ -173,7 +176,7 @@ def create_deployment_app(
 
     reserved = {
         "verifier", "expected_issuer", "expected_audience", "job_repository",
-        "profiles", "assets", "cognitive_system", "native_worker",
+        "profiles", "assets", "cognitive_system", "cognitive_system_factory", "native_worker",
     }
     conflicts = reserved.intersection(options)
     if conflicts:
@@ -189,6 +192,7 @@ def create_deployment_app(
         profiles=dependencies.profiles,
         assets=dependencies.assets,
         cognitive_system=dependencies.cognitive_system,
+        cognitive_system_factory=dependencies.cognitive_system_factory,
         **options,
     )
     app.state.deployment_mode = "control_plane"
