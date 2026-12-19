@@ -102,6 +102,10 @@ profile version. The gateway and worker independently confirm that the selected
 IDs are the canonical references for that character/version. General image
 references remain private asset IDs and cannot be face/pose/audio assets.
 
+## Cognitive learning trigger
+
+`NativeCognitiveSystem.run_learning_cycle(...)` is the single source-level trigger for a bounded learning pass. A deployment scheduler may supply a stable worker ID to reconcile the PostgreSQL observation journal, persist verified experience consolidation for the exact tenant/model context, and optionally pass a corpus plus explicit train-split example IDs and candidate version for held-out training/promotion gating. Candidate activation is opt-in. The method does not infer training data from conversations. A production deployment must provide a durable scheduler with idempotent run IDs, lease ownership, retry policy and run history; the CORE source does not start an unconfigured background trainer.
+
 ## Safe tool audit and execution dependencies
 
 Apply PostgreSQL migrations `0034_tool_audit_ledger.sql` and `0035_provenance_memory_rls_immutability.sql` before enabling tool execution or source ingestion. Migration 0035 creates/locks down the provenance table with tenant RLS and an immutable trigger. Construct the allowlisted registry and server-side authorizer, then use `build_postgres_tool_executor(registry, authorizer, connection_factory=..., execution_boundary=...)` from `core24k.tools`. This factory installs the tenant-scoped append-only audit sink. Every accepted invocation writes a `started` event and a terminal `succeeded` or `failed` event; authorization and argument-validation denials are also recorded. Only payload digests and bounded metadata are stored, never raw arguments or tool results.
