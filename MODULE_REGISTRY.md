@@ -60,3 +60,5 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 
 | Job API measured progress summary | `gateway/app.py` | Authenticated job list/detail responses expose latest lease-attempt progress in `lifecycle.progress`; retry attempts reset naturally | Validate API response and frontend display after approval |
+
+| Crash recovery / resource redispatch | `jobs/sqlite.py`, `jobs/postgres.py`, `jobs/outbox.py` | Expired leases and retryable failures now reset eligible jobs' outbox dispatch state atomically with the job transition, allowing redispatch after interruption | Verify process-crash recovery and scheduler idempotency after approval; no runtime validation yet |
