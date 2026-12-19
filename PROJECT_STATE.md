@@ -84,3 +84,10 @@ At the start of every work session:
 - Completed jobs now expose `GET /v1/jobs/{job_id}/result`. Access is gated by authenticated job ownership, succeeded status, `private-asset://` reference scheme, asset ownership, profile match and native image/video kind.
 - Output is returned inline with `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`; no public object URL is created. The response serializer only exposes the result link for succeeded jobs.
 - Commits: `12904d071d20a7bb737e0e259b3aed29ae6198e6`, `5125e1349b1a5aa2b619f8a36a3777c7f80b8a38`. No tests, CI or deployment run.
+
+
+## Latest integration — job UI/result wiring (2026-12-19)
+- The existing control UI now reads normalized lifecycle metadata and API links from job responses, previews succeeded outputs using the authenticated `/v1/jobs/{job_id}/result` route, and displays recent events from `/v1/jobs/{job_id}/events`.
+- Fixed a concrete integration mismatch: the previous UI passed the opaque `private-asset://...` result reference to `/v1/assets/{asset_id}`. It now uses the job-scoped result endpoint, which performs ownership/profile validation.
+- In-flight progress remains explicitly unknown until worker measurements exist.
+- Commit: `142a06cf2be04947af6da0b9da7ba40ecb0c7bea`. No tests, CI or deployment run.
