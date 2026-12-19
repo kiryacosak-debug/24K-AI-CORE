@@ -188,6 +188,16 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                             (new_status.value, _dt(now), _dt(now), _dt(now) if new_status in (JobStatus.FAILED, JobStatus.CANCELLED) else None, expired.job_id),
                         )
                         self._event(cursor, expired, context.principal.user_id, "job.lease_expired", JobStatus.RUNNING, new_status, now, "lease_expired")
+                        if new_status is JobStatus.QUEUED:
+                            # Keep job recovery and resource redispatch in the same transaction.
+                            cursor.execute(
+                                """UPDATE generation_resource_outbox
+                                SET state = 'pending', available_at = %s, lease_token = NULL,
+                                    lease_expires_at = NULL, last_error = NULL, result_synced = FALSE,
+                                    updated_at = %s
+                                WHERE job_id = %s AND state IN ('dispatched', 'dispatching')""",
+                                (_dt(now), _dt(now), expired.job_id),
+                            )
                     target_clause = " AND job_id = %s AND owner_subject = %s" if job_id is not None else ""
                     target_params = (job_id, context.principal.user_id) if job_id is not None else ()
                     cursor.execute(
@@ -279,6 +289,15 @@ class PostgresGenerationJobRepository(GenerationJobRepository):
                     updated = _job(cursor.fetchone())
                     event_type = "job.retry_scheduled" if status is JobStatus.QUEUED else "job.failed"
                     self._event(cursor, updated, job.lease_owner or job.owner_subject, event_type, JobStatus.RUNNING, status, now, error_code)
+                    if status is JobStatus.QUEUED:
+                        cursor.execute(
+                            """UPDATE generation_resource_outbox
+                            SET state = 'pending', available_at = %s, lease_token = NULL,
+                                lease_expires_at = NULL, last_error = NULL, result_synced = FALSE,
+                                updated_at = %s
+                            WHERE job_id = %s AND state IN ('dispatched', 'dispatching')""",
+                            (_dt(updated.available_at), _dt(now), job_id),
+                        )
                     return updated
 
     def cancel(self, job_id: str, context: PrincipalContext, now: float) -> GenerationJob:
