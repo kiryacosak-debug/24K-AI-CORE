@@ -112,3 +112,11 @@ Current next coding target: step 4, cognitive runtime reconciliation. Durable co
 - [ ] Configure the deployment provider's actual durable stores, auth, model checkpoints, identity conditioner and worker.
 - [ ] Validate the full application only after user approval.
 
+
+### Cognitive retrieval hardening
+- [x] Frame evidence-supported semantic prompt context as JSON data with explicit untrusted-data handling.
+- [x] Align semantic context query tokenization with unified retrieval to avoid punctuation-sensitive misses.
+- [ ] Add native dense retrieval and a validated reranker; do not simulate embeddings with lexical scores.
+- [ ] Add adversarial retrieval/prompt-injection evaluation and source-aware bounded chunking.
+- [ ] Reconcile tokenizer/checkpoint compatibility metadata and deployment runtime before declaring the cognitive path complete.
+
