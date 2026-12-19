@@ -1254,13 +1254,6 @@ def create_app(
         worker_alive = worker_thread is not None and worker_thread.is_alive()
         outbox_configured = resource_outbox_worker is not None
         outbox_alive = outbox_thread is not None and outbox_thread.is_alive()
-        if (worker_configured and not worker_alive) or (outbox_configured and not outbox_alive):
-            raise HTTPException(status_code=503, detail={
-                "status": "degraded",
-                "component": "gateway",
-                "native_worker": "running" if worker_alive else "not_running" if worker_configured else "not_configured",
-                "resource_outbox": "running" if outbox_alive else "not_running" if outbox_configured else "not_configured",
-            })
         bundle = getattr(app.state, "native_model_bundle", None)
         cognitive_checkpoint_ready = False
         if cognitive_system is not None:
@@ -1308,16 +1301,19 @@ def create_app(
             "autoencoder_checkpoint_loaded": bool(bundle is not None and getattr(bundle, "autoencoder", None) is not None),
             "native_reference_conditioner_loaded": getattr(app.state, "native_reference_conditioner", None) is not None,
             "native_worker_running": worker_alive,
+            "resource_outbox_running": outbox_alive,
         }
         missing_readiness = [name for name, ready in readiness.items() if not ready]
         readiness["ready"] = not missing_readiness
         readiness["missing_components"] = missing_readiness
+        degraded = (worker_configured and not worker_alive) or (outbox_configured and not outbox_alive)
         return {
-            "status": "ok",
+            "status": "degraded" if degraded else "ok",
             "component": "gateway",
+            "liveness": "ok",
             "deployment_mode": getattr(app.state, "deployment_mode", "native" if native_worker is not None else "gateway_only"),
-            "native_worker": "running" if worker_alive else "not_configured",
-            "resource_outbox": "running" if outbox_alive else "not_configured",
+            "native_worker": "running" if worker_alive else "not_running" if worker_configured else "not_configured",
+            "resource_outbox": "running" if outbox_alive else "not_running" if outbox_configured else "not_configured",
             "readiness": readiness,
             "capabilities": {
                 "cognition": cognitive_system is not None,
