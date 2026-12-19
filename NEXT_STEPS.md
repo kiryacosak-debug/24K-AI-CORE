@@ -57,7 +57,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Bound raw/validated tool arguments (64 KiB default) and JSON-compatible handler results (256 KiB default).
 - [x] Define a deployment-owned isolated execution contract with a per-tool timeout and fail closed for mutating/external tools when no boundary is configured.
 - [ ] Implement and configure the actual sandbox/process runner that enforces timeout, CPU/memory and filesystem/network restrictions.
-- [ ] Persist append-only tenant-scoped tool audit records for authorization, approval, execution outcome and sanitized errors.
+- [x] Add an append-only PostgreSQL tenant-scoped audit ledger; persist started/denied/succeeded/failed phases with argument/result digests and sanitized reason codes.
+- [ ] Configure the deployment provider with the migrated PostgreSQL audit store and verify audit continuity after approval.
 - [ ] Add adversarial input/output handling before registering operational tools. No shell or arbitrary-code tool is allowed.
 
 ### Learning, calibration and controlled promotion
