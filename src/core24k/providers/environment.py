@@ -586,13 +586,51 @@ def create_environment_app() -> Any:
 
 
 
+def build_environment_tool_authorizer(
+    environ: Mapping[str, str] | None = None,
+) -> Any:
+    """Build the tenant-RLS scope provider and one-use approval verifier."""
+    env = os.environ if environ is None else environ
+    connection_factory = _connection_factory(
+        _required(env, "CORE_DATABASE_URL"),
+        "24k-core-tool-authorization",
+    )
+    with connection_factory() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT
+                     to_regclass('public.core_tool_scope_grants') IS NOT NULL,
+                     to_regclass('public.core_tool_approval_tokens') IS NOT NULL,
+                     CASE WHEN to_regclass('public.core_tool_scope_grants') IS NOT NULL
+                          THEN (
+                              has_table_privilege(current_user, 'public.core_tool_scope_grants', 'SELECT')
+                              AND has_table_privilege(current_user, 'public.core_tool_scope_grants', 'INSERT')
+                              AND has_table_privilege(current_user, 'public.core_tool_scope_grants', 'UPDATE')
+                          ) ELSE FALSE END,
+                     CASE WHEN to_regclass('public.core_tool_approval_tokens') IS NOT NULL
+                          THEN (
+                              has_table_privilege(current_user, 'public.core_tool_approval_tokens', 'INSERT')
+                              AND has_table_privilege(current_user, 'public.core_tool_approval_tokens', 'UPDATE')
+                          ) ELSE FALSE END"""
+            )
+            ready = cursor.fetchone()
+    if ready is None or not all(bool(value) for value in ready):
+        raise RuntimeError(
+            "tool authorization requires migration 0041 and SELECT/INSERT/UPDATE grants"
+        )
+    from core24k.tools.authorization_postgres import build_postgres_tool_authorizer
+    return build_postgres_tool_authorizer(connection_factory)
+
+
 def build_environment_tool_executor(
     registry: Any,
-    authorizer: Any,
+    authorizer: Any | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> Any:
     """Build the audited Bubblewrap executor from the same app database identity."""
     env = os.environ if environ is None else environ
+    if authorizer is None:
+        authorizer = build_environment_tool_authorizer(env)
     connection_factory = _connection_factory(
         _required(env, "CORE_DATABASE_URL"),
         "24k-core-tool-audit",
