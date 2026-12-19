@@ -409,6 +409,22 @@ class PrivateAssetService:
         require_same_tenant(context.tenant.tenant_id, context)
         return self._metadata.list_for(context, limit=limit)
 
+    def get_private_asset_metadata(
+        self,
+        asset_id: str,
+        context: PrincipalContext,
+        *,
+        expected_kind: AssetKind | None = None,
+    ) -> AssetMetadata:
+        """Return tenant/owner/kind-checked metadata without downloading object bytes."""
+        record = self._metadata.get(asset_id, context)
+        require_same_tenant(record.tenant_id, context)
+        if record.owner_subject != context.principal.user_id:
+            raise AssetStorageError("asset is private or unavailable")
+        if expected_kind is not None and record.asset_kind is not expected_kind:
+            raise AssetStorageError("reference asset kind does not match requested role")
+        return record
+
     def read_private_asset(
         self,
         asset_id: str,
@@ -417,12 +433,9 @@ class PrivateAssetService:
         expected_kind: AssetKind | None = None,
     ) -> tuple[AssetMetadata, bytes]:
         """Return verified private bytes only after tenant, owner and kind checks."""
-        record = self._metadata.get(asset_id, context)
-        require_same_tenant(record.tenant_id, context)
-        if record.owner_subject != context.principal.user_id:
-            raise AssetStorageError("asset is private or unavailable")
-        if expected_kind is not None and record.asset_kind is not expected_kind:
-            raise AssetStorageError("reference asset kind does not match requested role")
+        record = self.get_private_asset_metadata(
+            asset_id, context, expected_kind=expected_kind,
+        )
         try:
             content = self._objects.get_private(record.object_key)
         except Exception as exc:
