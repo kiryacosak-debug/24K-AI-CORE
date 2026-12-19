@@ -89,6 +89,19 @@ def _gateway_options(dependencies: CoreDeploymentDependencies) -> dict[str, obje
     return options
 
 
+def _attach_deployment_status(app: Any, dependencies: CoreDeploymentDependencies) -> None:
+    """Expose non-secret composition facts to health/readiness diagnostics."""
+    from core24k.storage.s3_objects import S3PrivateObjectStore
+    object_store = getattr(dependencies.assets, "_objects", None)
+    app.state.deployment_components = {
+        "job_repository_persistent": type(dependencies.repository).__name__.startswith("Postgres"),
+        "profile_repository_persistent": type(dependencies.profiles).__name__.startswith("Postgres"),
+        "private_asset_service_configured": dependencies.assets is not None,
+        "private_object_storage_persistent": isinstance(object_store, S3PrivateObjectStore),
+        "identity_database_configured": dependencies.identity_connection_factory is not None,
+        "outbox_database_configured": getattr(dependencies.repository, "_outbox_connection_factory", None) is not None,
+    }
+
 def create_deployment_app(
     environ: Mapping[str, str] | None = None,
 ) -> Any:
@@ -151,6 +164,7 @@ def create_deployment_app(
         )
         app.state.cognitive_learning_run_store = dependencies.learning_run_store
         app.state.cognitive_learning_worker_id = dependencies.learning_worker_id
+        _attach_deployment_status(app, dependencies)
         return app
 
     # The complete gateway/UI can run before native checkpoints are trained.
@@ -182,4 +196,5 @@ def create_deployment_app(
     app.state.native_reference_conditioner = None
     app.state.cognitive_learning_run_store = dependencies.learning_run_store
     app.state.cognitive_learning_worker_id = dependencies.learning_worker_id
+    _attach_deployment_status(app, dependencies)
     return app
