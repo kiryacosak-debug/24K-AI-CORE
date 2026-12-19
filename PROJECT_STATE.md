@@ -1,3 +1,7 @@
+## Latest cognitive tokenizer compatibility contract (2026-12-19)
+- The native BPE tokenizer has a stable SHA-256 fingerprint covering its exact token mapping. The integrated cognitive system binds the lifecycle runtime to this fingerprint, and promoted checkpoints persist it; checkpoint loaders reject mismatches when a fingerprint is expected.
+- This closes the unsafe assumption that equal vocabulary sizes imply identical token IDs. Legacy checkpoints without the fingerprint require an explicit compatibility migration/re-export before use with the bound integrated runtime. No tests, CI, or deployment run.
+
 ## Latest gateway route reconciliation (2026-12-19)
 - Removed a duplicate POST registration for the cognitive tool endpoint. The remaining handler delegates through the canonical orchestrator and fails clearly if it is unavailable.
 - Static source change only; no runtime validation, tests, CI, or deployment. Commit: `0fb6928e1d16db58422e6416890ba69e5b407740`.
