@@ -164,6 +164,7 @@ class NativeCognitiveSystem:
         provenance_store: Any | None = None,
         dense_retriever: Any | None = None,
         episodic_store: Any | None = None,
+        memory_reranker: Any | None = None,
     ) -> None:
         if not isinstance(runtime, CognitiveModelRuntime):
             raise TypeError("runtime must be a CognitiveModelRuntime")
@@ -209,6 +210,7 @@ class NativeCognitiveSystem:
             self.cycle.memory = CognitiveMemory(
                 beliefs=self.cycle.beliefs, provenance=provenance_store,
                 dense_retriever=dense_retriever, episodic_store=episodic_store,
+                reranker=memory_reranker,
             )
         else:
             if provenance_store is not None:
@@ -217,6 +219,8 @@ class NativeCognitiveSystem:
                 self.cycle.memory.dense_retriever = dense_retriever
             if episodic_store is not None:
                 self.cycle.memory.episodic_store = episodic_store
+            if memory_reranker is not None:
+                self.cycle.memory.reranker = memory_reranker
         self.provenance_store = self.cycle.memory.provenance
         if self.cycle.memory.beliefs is not self.cycle.beliefs:
             raise ValueError("cycle memory and cycle must share the same belief ledger")
@@ -258,6 +262,7 @@ class NativeCognitiveSystem:
         provenance_connection_factory: Any | None = None,
         dense_retriever: Any | None = None,
         episodic_connection_factory: Any | None = None,
+        memory_reranker: Any | None = None,
     ) -> "NativeCognitiveSystem":
         """Build the integrated system with durable tenant-scoped memory + calibration.
 
@@ -351,7 +356,7 @@ class NativeCognitiveSystem:
             conversation_store=conversation_store, feedback_store=feedback_store,
             experience_store=experience_store, tool_executor=tool_executor,
             provenance_store=provenance_store, dense_retriever=dense_retriever,
-            episodic_store=episodic_store,
+            episodic_store=episodic_store, memory_reranker=memory_reranker,
         )
         if semantic_store is not None:
             system.restore_semantic_memory(context=context)
