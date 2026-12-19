@@ -244,6 +244,23 @@ def build_environment_dependencies(
         _connection_factory(outbox_dsn, "24k-core-outbox")
         if outbox_dsn else None
     )
+    if outbox_factory is not None:
+        with outbox_factory() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT
+                         (role.rolsuper OR role.rolbypassrls),
+                         to_regclass('public.generation_resource_outbox') IS NOT NULL,
+                         has_table_privilege(current_user, 'public.generation_resource_outbox', 'SELECT'),
+                         has_table_privilege(current_user, 'public.generation_resource_outbox', 'UPDATE')
+                       FROM pg_roles AS role WHERE role.rolname = current_user"""
+                )
+                relay = cursor.fetchone()
+        if relay is None or not all(bool(value) for value in relay):
+            raise RuntimeError(
+                "CORE_OUTBOX_DATABASE_URL must use a dedicated BYPASSRLS relay role "
+                "with SELECT and UPDATE on generation_resource_outbox"
+            )
     repository = PostgresGenerationJobRepository(
         connection_factory, outbox_connection_factory=outbox_factory,
     )
