@@ -288,3 +288,39 @@ Migration `0040_pose_sequence_assets.sql` adds the dedicated `pose_sequence` ass
 When the rights-attested pose model is configured, the provider constructs `PrivateVideoPoseSequenceLoader`. It retrieves the MP4 only through `PrivateAssetService.read_private_asset`, checks the authenticated tenant/owner, decodes inside a Bubblewrap user/PID/network namespace with only the read-only input directory mounted; ffmpeg is restricted to file/pipe protocols, the first 30 seconds, 120 sampled source frames, a bounded output size and a hard timeout, then returns finite frame-aligned `[1,T,K,3]` keypoints. The loader fails closed on missing/multiple people unless an explicit `CORE_POSE_SEQUENCE_PERSON_INDEX` is configured. Optional decoder paths: `CORE_POSE_SEQUENCE_FFMPEG` and `CORE_POSE_SEQUENCE_BWRAP`. Bubblewrap and unprivileged user namespaces must be installed/enabled on the application host when pose-sequence extraction is configured.
 
 Tool arguments and results are now recursively constrained to finite JSON trees with bounded depth, node count, key/string length and total byte size. Mutating/external `ToolSpec` registrations must supply an explicit `validate_result`; tool API responses mark returned data as `result_untrusted=true`. These controls reduce malformed/oversized payload risk but do not neutralize prompt injection embedded in otherwise valid tool output; the cognitive builder must keep tool output in an untrusted evidence channel and operational tools remain disabled until adversarial evaluation.
+
+
+## Trusted tenant cognitive builder
+
+`TrustedTenantCognitiveBuilder` in
+`core24k.cognition.tenant_builder` now provides the source-level composition
+contract for `CORE_TENANT_COGNITIVE_BUILDER`. Construct it only in trusted
+deployment code and pass its `as_tenant_factory()` result as
+`cognitive_system_factory` to `CoreDeploymentDependencies`.
+
+The builder requires tenant-aware factories for:
+- the `CognitiveModelRuntime` backed by the approved PostgreSQL model registry
+  and private checkpoint store;
+- the exact `NativeBPETokenizer` and `ActionOntology` paired with the
+  active cognitive checkpoint;
+- the PostgreSQL connection factory used by durable cognitive stores.
+
+At tenant construction it binds the tokenizer fingerprint and resolves the active
+checkpoint immediately. Missing, unapproved, corrupt, or mismatched checkpoints
+therefore fail closed before a conversation request is served. Each database
+factory is closed over the authenticated `PrincipalContext`; the existing
+bounded `TenantCognitiveSystemFactory` never shares a cognitive system
+between tenant IDs.
+
+Dense retrieval is optional but cannot be enabled without an explicit trained
+encoder factory, dimension, encoder ID, and SHA-256 fingerprint. A reranker is
+accepted only through a deployment-supplied adapter. Tool execution is accepted
+only when the supplied executor exposes `execute()` and a durable audit
+sink; the deployment remains responsible for constructing its closed registry,
+tenant scope authorizer, one-use approval verifier, and Bubblewrap boundary.
+No encoder, reranker, tool, tokenizer, ontology, or checkpoint is fabricated.
+
+This closes the reusable CORE-side builder contract. It does not supply the
+deployment's actual secrets, approved checkpoint artifacts, trained retrieval
+models, tool policy, or learning scheduler; those remain explicit deployment
+inputs and are not represented as runtime-ready here.
