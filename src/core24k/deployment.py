@@ -31,6 +31,7 @@ class CoreDeploymentDependencies:
     profiles: ProfileRepository
     assets: PrivateAssetService
     cognitive_system: Any | None = None
+    cognitive_system_factory: Any | None = None
     model_bundle: NativeModelBundle | None = None
     worker_context: PrincipalContext | None = None
     worker_id: str | None = None
