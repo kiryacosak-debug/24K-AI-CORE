@@ -607,8 +607,8 @@ def create_app(
         rights_provenance: str = Form(..., min_length=1, max_length=1000),
         context: PrincipalContext = Depends(principal),
     ) -> dict[str, object]:
-        if assets is None:
-            raise HTTPException(status_code=503, detail="private pose-sequence storage is not configured")
+        if assets is None or pose_sequence_loader is None:
+            raise HTTPException(status_code=503, detail="private pose-sequence storage or pose model is not configured")
         content = await file.read(32 * 1024 * 1024 + 1)
         if len(content) > 32 * 1024 * 1024:
             await file.close()
@@ -1421,6 +1421,8 @@ def create_app(
             raise HTTPException(
                 status_code=503, detail="native video generation is not configured",
             )
+        if body.pose_sequence_reference_id is not None and pose_sequence_loader is None:
+            raise HTTPException(status_code=503, detail="temporal pose conditioning is not configured")
         try:
             engine = video_model_registry.get(body.model_id)
             if not body.profile_id:
@@ -1767,6 +1769,8 @@ def create_app(
         pose_reference_id = payload.get("pose_reference_id")
         pose_sequence_reference_id = payload.get("pose_sequence_reference_id")
         if pose_sequence_reference_id is not None:
+            if pose_sequence_loader is None:
+                raise HTTPException(status_code=503, detail="temporal pose conditioning is not configured")
             if (
                 not isinstance(pose_sequence_reference_id, str)
                 or not pose_sequence_reference_id
