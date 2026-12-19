@@ -20,6 +20,7 @@ role; runtime application roles should not own schema objects.
 | `0037_verified_episodic_memory.sql` | Verified episodic memory | Forced tenant RLS and immutable episode history |
 | `0038_character_profiles.sql` | User character profiles | Tenant-scoped profile CRUD; system templates remain code-owned |
 | `0039_dense_memory_vectors.sql` | Dense memory retrieval | Requires the PostgreSQL `vector` extension / pgvector; HNSW index dimension is bounded to 2,000 |
+| `0040_pose_sequence_assets.sql` | Temporal video pose references | Adds a private, rights-attested MP4 pose-sequence asset kind; requires the existing private asset storage schema |
 
 ## Deployment notes
 
