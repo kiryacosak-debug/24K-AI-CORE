@@ -146,3 +146,10 @@
 - Connected active queued/running job cards to the existing cursor-based `/events` endpoint, polling only new events every four seconds and clearing old pollers when the job list is re-rendered.
 - Commits: `ef30e66d92a37a4c99e3b39f95e5a5eb59f294e6`, `1900b41b86319ca8f82573bd22e110a88bb3aa17`.
 - No tests, CI or deployment run.
+
+
+## 2026-12-19 — Private result UX and adaptive queue refresh
+- Added a download action beside authenticated private image/video previews in the job queue. Blob URLs are tracked and revoked when the queue is re-rendered, preventing repeated refreshes from leaking object URLs.
+- Queue refresh now adapts: 4-second polling while queued/running jobs exist, 20-second refresh while idle, and pauses while the document is hidden.
+- Commits: `09307026b1d5803facb3c715678716bac24652c9`, `fd4be5345116564d533b845966ac3a948d17d16d`, `102cc40e916ba8b7a2cb1fdc81f37c01fc4c2c30`.
+- No tests, CI or deployment run.
