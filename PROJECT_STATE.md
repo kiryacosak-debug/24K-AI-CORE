@@ -78,3 +78,9 @@ At the start of every work session:
 - No fabricated percentages: queued/running/failed/cancelled report progress as null; succeeded reports 100%. This is honest until worker-level measured progress events are implemented.
 - Added self/events/cancel links only for implemented routes. Result retrieval remains unimplemented and is not advertised.
 - Commits: `8cfaaa9b4621a21bcc2b0af08468e8b97cbff63b`, `5da3666e3eacabf850fa4d4803d8b177640d780e`. No tests, CI or deployment run.
+
+
+## Latest integration — private job-result delivery (2026-12-19)
+- Completed jobs now expose `GET /v1/jobs/{job_id}/result`. Access is gated by authenticated job ownership, succeeded status, `private-asset://` reference scheme, asset ownership, profile match and native image/video kind.
+- Output is returned inline with `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`; no public object URL is created. The response serializer only exposes the result link for succeeded jobs.
+- Commits: `12904d071d20a7bb737e0e259b3aed29ae6198e6`, `5125e1349b1a5aa2b619f8a36a3777c7f80b8a38`. No tests, CI or deployment run.
