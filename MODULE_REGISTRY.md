@@ -48,3 +48,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 
 | Private result UX + adaptive queue refresh | `gateway/ui.html`, authenticated `/v1/jobs/{id}/result` | Job cards preview and download private media; object URLs are cleaned up; queue refresh cadence adapts to active work and page visibility | Add measured progress events from worker; perform browser validation after approval |
+
+
+| Gallery resource lifecycle + job error guidance | `gateway/ui.html` | Revoke private preview object URLs on gallery reload and show actionable guidance for known sanitized job errors | Continue worker-measured progress contract and end-to-end UI integration |
