@@ -300,3 +300,4 @@
 - Retryable worker failures now reset the same outbox row to pending at the job's retry availability time.
 - Recovery clears stale outbox lease/error metadata and revives dead dispatch rows only for jobs that remain eligible for retry.
 - No tests, CI, or deployment run.
+\n## 2026-12-19 — Durable cognitive learning scheduler\n- Added `PostgresLearningRunStore` with tenant RLS, idempotent run identity, atomic claims, fencing tokens, lease heartbeat, retry/terminal state and bounded run summaries.\n- Added `run_learning_cycle_once` and optional deployment-provider injection; periodic runs never train or activate candidates implicitly.\n- Added PostgreSQL migration `0036_learning_run_scheduler.sql`.\n- Source integration only; no tests, CI, or deployment run.\n
