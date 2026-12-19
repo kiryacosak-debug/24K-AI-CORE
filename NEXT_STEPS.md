@@ -49,7 +49,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [ ] Supply and configure a trained/validated embedding encoder plus tenant-filtered vector index; connect associative-memory similarity retrieval through that provider.
 - [ ] Add a trained or independently validated reranker; do not simulate embeddings with lexical scores.
 - [x] Add source-aware bounded overlapping chunks with source hash, chunk index/count, character offsets and atomic tenant-scoped batch persistence.
-- [ ] Add retrieval quality evaluation and adversarial prompt-injection evaluation for lexical + dense channels.
+- [x] Add an authenticated held-out retrieval evaluation harness reporting Precision@K, Recall@K, MRR and nDCG@K per query and as means.
+- [ ] Build an independently judged tenant-safe benchmark and run lexical/dense/reranker comparisons after approval; add adversarial prompt-injection evaluation.
 - [x] Bind the integrated cognitive runtime and newly promoted checkpoints to the exact native BPE tokenizer fingerprint; reject mismatches.
 - [ ] Re-export any legacy checkpoint without tokenizer metadata and configure the matching checkpoint/tokenizer/ontology in the deployment provider.
 
