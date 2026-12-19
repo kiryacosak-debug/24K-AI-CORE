@@ -244,6 +244,7 @@ class NativeCognitiveSystem:
         cycle_options: Mapping[str, Any] | None = None,
         tool_executor: Any | None = None,
         provenance_connection_factory: Any | None = None,
+        dense_retriever: Any | None = None,
     ) -> "NativeCognitiveSystem":
         """Build the integrated system with durable tenant-scoped memory + calibration.
 
@@ -334,7 +335,7 @@ class NativeCognitiveSystem:
             ontology=ontology, cycle=cycle, semantic_store=semantic_store,
             conversation_store=conversation_store, feedback_store=feedback_store,
             experience_store=experience_store, tool_executor=tool_executor,
-            provenance_store=provenance_store,
+            provenance_store=provenance_store, dense_retriever=dense_retriever,
         )
         if semantic_store is not None:
             system.restore_semantic_memory(context=context)
