@@ -78,7 +78,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add one explicit cognitive learning-cycle entry point that reconciles leased verified observations, persists scoped experience consolidation, and optionally trains/evaluates/stages a candidate only with explicit corpus, train-split IDs and version; activation is opt-in.
 - [x] Add a PostgreSQL tenant-scoped learning-run ledger with stable run IDs, atomic claims, expiring fenced leases, heartbeat renewal, retry/failure/success states and bounded operational history; expose the adapter through deployment composition and a run-once scheduler entry point.
 - [x] Expose authenticated idempotent POST trigger and tenant/model-scoped GET status/history endpoints; require a deployment-owned learning worker ID and keep periodic scheduling deployment-owned.
-- [ ] Configure the deployment provider with the migrated run ledger and schedule bounded invocations; renew leases during long-running cycles 
+- [ ] Configure the deployment provider with the migrated run ledger, stable worker ID and bounded periodic schedule; the run-once adapter already renews fenced leases during long cycles.
 - [ ] Ensure every training example has dataset rights/provenance and independent validation evidence.
 - [x] Expose tenant-scoped candidate versions, baseline/candidate evaluation metrics, active version and immutable promotion history through the API and existing CORE UI.
 
