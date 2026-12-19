@@ -105,3 +105,10 @@ Current next coding target: step 4, cognitive runtime reconciliation. Durable co
 - [x] Clear stale dispatch lease/error metadata and revive dead outbox records only when the generation job is actually being retried.
 - [ ] After user approval, exercise process interruption, lease expiry, retry, and duplicate-dispatch idempotency against both repositories and the resource scheduler.
 - [ ] Continue connecting conversation/memory orchestration to the primary UI and closing native Generate/Edit/Video execution.
+
+## Latest readiness console
+- [x] Display the `/health` deployment mode, outbox state, and each reported native/cognitive/persistence/tool dependency in the existing UI.
+- [x] Show exact missing component names without implying trained/live inference readiness.
+- [ ] Configure the deployment provider's actual durable stores, auth, model checkpoints, identity conditioner and worker.
+- [ ] Validate the full application only after user approval.
+
