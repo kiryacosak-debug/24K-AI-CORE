@@ -160,6 +160,11 @@ class PrivateAssetService:
         content: bytes,
         context: PrincipalContext,
     ) -> AssetMetadata:
+        if asset_kind not in {
+            AssetKind.FACE_REFERENCE, AssetKind.POSE_REFERENCE,
+            AssetKind.BODY_REFERENCE, AssetKind.OTHER,
+        }:
+            raise AssetStorageError("use the dedicated upload route for non-image media")
         try:
             sanitized = self._image_sanitizer.sanitize(content)
         except ImageValidationError as exc:
