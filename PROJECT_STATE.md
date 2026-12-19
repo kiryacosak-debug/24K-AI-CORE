@@ -1,3 +1,10 @@
+## Latest conversation lifecycle completion (2026-12-19)
+- Added authenticated `DELETE /v1/cognition/conversations/{conversation_id}`; it delegates to the existing cognitive system clear method under the verified tenant context, which removes only that tenant's bounded working conversation from local and configured durable stores.
+- Added a clear-current-history control to the existing UI. It preserves the active conversation ID so the user can continue with a fresh context.
+- This is working-context deletion only; it does not delete verified semantic knowledge, episodic evidence, source assets or other conversations.
+- Commits: `d704fd818ba02b530038ce74c7c748e0b9ec5388`, `1b2bbf9a2ca0c1a775a67c87fd6be25cc4bd3506`.
+- No tests, CI, merge or deployment run.
+
 ## Latest conversation restoration integration (2026-12-19)
 - Added bounded `NativeCognitiveSystem.conversation_history` retrieval under authenticated tenant authorization; durable reads use the existing tenant-scoped conversation store.
 - Added authenticated `GET /v1/cognition/conversations/{conversation_id}` with an explicit response allow-list (role, content, timestamp).
