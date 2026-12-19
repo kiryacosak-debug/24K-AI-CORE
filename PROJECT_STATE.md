@@ -38,7 +38,7 @@
 
 Last updated: 2026-12-19
 Branch: `build/multimodal-media-ingestion`
-Latest source integration: detailed live readiness UI, semantic prompt-context hardening, bounded/fail-closed safe tool execution, and duplicate cognitive tool-route removal. See the latest dated entries below and the consolidated `NEXT_STEPS.md` checklist.
+Latest source integration: exact tokenizer/checkpoint fingerprint binding, detailed live readiness UI, semantic prompt-context hardening, bounded/fail-closed safe tool execution, and duplicate cognitive tool-route removal. See the latest dated entries below and the consolidated NEXT_STEPS.md checklist.
 
 ## Mission and hard boundaries
 - Build the complete independent 24K AI CORE application, not only the cognitive kernel.
@@ -74,9 +74,9 @@ Do not assign a new percentage unless the corresponding module registry has been
 - The native reference conditioner in `conditioning/native_reference.py` now resolves face/pose IDs through the tenant-scoped canonical profile registry and `PrivateAssetIdentityReferenceLoader`; it requires the selected character and profile version to match the canonical face/pose references before encoding. The gateway now validates these IDs as identity-reference IDs, not raw private asset IDs, and separately validates general image references. UI passes the canonical profile version through queued and direct media requests. No trained projection checkpoint or configured face/pose extractor is supplied by default.
 - `NativeCognitiveSystem.with_postgres_memory` now always creates a durable conversation store: PostgreSQL when configured, otherwise SQLite at the explicit conversation path or shared forecast DB path. It no longer silently leaves conversation history process-local when the caller uses this composition helper.
 - `/health` now distinguishes cognitive checkpoint loaded, durable conversation/semantic/feedback/experience stores, native image/video/VAE checkpoints, reference conditioner loaded, and worker running. The UI displays those states instead of equating a configured route with a ready model.
-- Cognitive runtime assembly still needs an end-to-end source-level reconciliation of tokenizer/model dimensions, semantic retrieval/indexing, and verified learning feedback before the second bar can be closed.
+- The integrated cognitive runtime now binds the active and newly promoted checkpoint to the exact native BPE fingerprint; legacy checkpoints without that metadata must be re-exported. Remaining cognitive work is dense retrieval/reranking, source-aware adversarial evaluation, and one durable feedback/consolidation/calibration/promotion lifecycle.
 - Queue contract now rejects non-default model IDs when the in-process native worker is active, and rejects job submission when neither native nor distributed workers are configured. UI no longer auto-selects an unrelated registered engine ID for queued work. Direct registry engine execution remains separate.
-- Remaining queue work: add model-specific routing only when multiple verified native bundles are actually supported.
+- Model-specific queue routing remains intentionally deferred until multiple verified native bundles are supported; the current worker correctly accepts only its loaded bundle.
 - Confirm speech/audio inference and private asset ingestion paths are correctly registered in one deployment.
 
 ## Session protocol
