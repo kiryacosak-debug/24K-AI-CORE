@@ -1,6 +1,6 @@
 """Composable cognitive memory primitives."""
 
-from .cognitive import (CognitiveContext, CognitiveMemory, DenseMemoryCandidate, DenseMemoryRetriever, UnifiedMemoryHit)
+from .cognitive import (CognitiveContext, CognitiveMemory, DenseMemoryCandidate, DenseMemoryRetriever, MemoryRerankScore, MemoryReranker, UnifiedMemoryHit)
 from .chunking import SourceChunk, chunk_source_text
 from .retrieval_evaluation import (RetrievalEvaluationCase, RetrievalEvaluationReport, RetrievalQueryMetrics, evaluate_unified_retrieval)
 from .episodic import Episode, EpisodicMemory
@@ -19,7 +19,7 @@ from .conversation_persistence import SQLiteConversationStore
 from .conversation_postgres import PostgresConversationStore
 
 __all__ = [
-    "Concept", "CognitiveContext", "CognitiveMemory", "DenseMemoryCandidate", "DenseMemoryRetriever", "Episode", "EpisodicMemory",
+    "Concept", "CognitiveContext", "CognitiveMemory", "DenseMemoryCandidate", "DenseMemoryRetriever", "MemoryRerankScore", "MemoryReranker", "Episode", "EpisodicMemory",
     "ConsolidatedExperience", "ConsolidatedOutcome", "ExperienceConsolidation", "ExperienceConsolidator",
     "PostgresExperienceConsolidationStore", "PersistedExperienceConsolidation", "PostgresEpisodicMemoryStore",
     "ErrorObservation", "ErrorPattern", "MemoryRecord", "NeuralMemoryBatch",
