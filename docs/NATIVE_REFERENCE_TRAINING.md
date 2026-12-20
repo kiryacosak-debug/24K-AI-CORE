@@ -1,0 +1,42 @@
+# Native reference projection training contract
+
+The runtime adapter is checkpoint-gated. Its current architecture identity is
+`24k-native-reference-projection`, revision `2`. A usable deployment must
+load a strict, SHA-256 verified checkpoint and must also configure rights-cleared
+YuNet/AuraFace and whole-body pose extractor weights. Source code alone is not
+a trained identity model.
+
+## Training implementation
+
+`core24k.training.native_reference` now provides a supervised training path:
+
+- Each record carries a face embedding, pose keypoints, paired native-context
+  targets, source/license identifiers, a consent record, and an explicit
+  rights-verification attestation.
+- Batch preparation enforces fixed face width (512), model context width,
+  bounded pose keypoints, normalized coordinates/confidence, finite tensors,
+  unique record IDs, and per-record provenance.
+- The objective aligns face and confidence-weighted pose projections to
+  corresponding native-context targets, with a pose-spread regularizer.
+- `train_native_reference_step` performs finite-loss/gradient checks and
+  gradient clipping. The caller owns the approved dataset, optimizer, training
+  schedule, held-out evaluation, and checkpoint signing.
+
+## Promotion gate
+
+Do not publish or load a checkpoint merely because training completed. Before
+runtime use, the deployment owner must provide:
+
+1. A documented, legally approved dataset and consent/provenance records.
+2. A held-out evaluation report covering identity consistency, pose fidelity,
+   temporal ordering, and cross-profile isolation.
+3. A checkpoint manifest with the exact architecture ID/revision, model config,
+   training step count, SHA-256 digest, and trusted signature when signed
+   manifests are required.
+4. Matching extractor model files, licenses, provenance URLs, and commercial
+   rights attestations.
+5. The migration and private-asset infrastructure required by the configured
+   pose-sequence loader.
+
+No weights, data rights, evaluation results, or production readiness are
+fabricated by this implementation.
