@@ -559,7 +559,10 @@ def build_environment_dependencies(
             reference_conditioner = build_environment_native_reference_conditioner(env)
     elif require_signed_checkpoints:
         raise RuntimeError("CORE_REQUIRE_SIGNED_CHECKPOINTS cannot be enabled without a native model bundle")
-    elif env.get("CORE_NATIVE_REFERENCE_CONDITIONER_PROVIDER", "").strip():
+    elif (
+        env.get("CORE_NATIVE_REFERENCE_CONDITIONER_PROVIDER", "").strip()
+        or env.get("CORE_NATIVE_REFERENCE_DEPENDENCIES_FACTORY", "").strip()
+    ):
         raise RuntimeError("native reference conditioner requires a complete native model bundle")
     return CoreDeploymentDependencies(
         verifier=verifier, expected_issuer=issuer, expected_audience=audience,
