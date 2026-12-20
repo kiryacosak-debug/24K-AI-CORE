@@ -1,3 +1,8 @@
+## 2026-12-20 — A-track composition audit
+- Verified that the tenant cognitive builder and environment module:callable loader already exist; corrected NEXT_STEPS and MODULE_REGISTRY to distinguish source completion from deployment-owned trained artifacts and operational configuration.
+- The environment can construct the durable PostgreSQL learning-run store when a learning worker identity is supplied. This does not itself start a scheduler or prove that a worker is running.
+- No tests, CI, merge or deployment run.
+
 ## 2026-12-20
 - Native video now accepts private frame-aligned pose-sequence conditioning through the verified reference conditioner. The revision-2 projection creates bounded ordered temporal tokens from confidence-weighted per-frame pose features; the video backend validates and appends them to text/reference context before sampling.
 - The conditioner requires the already-authenticated principal, matching profile scope, configured private pose-sequence loader and a verified trained projection checkpoint. No weights or runtime readiness are fabricated.
