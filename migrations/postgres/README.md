@@ -21,6 +21,8 @@ role; runtime application roles should not own schema objects.
 | `0038_character_profiles.sql` | User character profiles | Tenant-scoped profile CRUD; system templates remain code-owned |
 | `0039_dense_memory_vectors.sql` | Dense memory retrieval | Requires the PostgreSQL `vector` extension / pgvector; HNSW index dimension is bounded to 2,000 |
 | `0040_pose_sequence_assets.sql` | Temporal video pose references | Adds a private, rights-attested MP4 pose-sequence asset kind; requires the existing private asset storage schema |
+| `0041_tool_scopes_and_approvals.sql` | Safe tool authorization | Tenant-scoped permission grants and one-use approval tokens |
+| `0042_tool_approval_argument_binding.sql` | Exact tool approval | Binds each approval to the canonical JSON argument digest and revokes legacy unbound tokens |
 
 ## Deployment notes
 
