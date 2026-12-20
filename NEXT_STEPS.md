@@ -35,7 +35,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [ ] Supply approved trained native image/video/VAE checkpoints, compatible inference dependencies and production GPU/worker capacity. Architecture and loaders are not trained models.
 - [x] Add provider-side wiring for the checksum-verified face and rights-attested pose extractors.
 - [x] Add private rights-attested MP4 pose-sequence ingestion, migration 0040, tenant/owner/profile validation at queue submission, Bubblewrap-isolated ffmpeg decoding and frame-aligned whole-body keypoint extraction; expose upload and selection in the existing Video UI.
-- [ ] Supply the actual approved extractor weights and train/verify the native identity/pose projection checkpoint; configure the native conditioner to consume the face/pose/temporal sequence tensors.
+- [ ] Supply the actual approved extractor weights and train/verify the native identity/pose projection checkpoint (architecture revision 2); deployment must load it with the private temporal pose loader. Face/pose image conditioning and frame-aligned pose-sequence token injection are now wired in source, but remain unavailable until the verified trained projection checkpoint is supplied.
 - [ ] Complete live Generate/Edit/Video execution and result-flow acceptance after explicit user approval.
 
 ### Conversation, audio and operational status
