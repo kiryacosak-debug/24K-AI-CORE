@@ -1,3 +1,8 @@
+## Native identity/pose evaluation source work (2026-12-20)
+- Added held-out face/pose projection evaluation: cosine alignment for face and pose targets, pose-confidence coverage, distinct training/evaluation dataset IDs, deterministic report digest and explicit human-review gate.
+- Exported and documented the evaluator. It does not replace temporal, cross-profile, demographic or adversarial acceptance and cannot promote a checkpoint.
+- No trained checkpoint, extractor weights, rights-cleared dataset or production readiness is claimed. No tests, CI, merge or deployment run.
+
 ## Native speech evaluation source work (2026-12-20)
 - ASR: added held-out CTC evaluation with corpus WER/CER, rights-attested records, distinct train/evaluation dataset IDs, deterministic SHA-256 report identity and operator-defined thresholds. Numeric thresholds do not replace human linguistic, privacy, bias or domain-coverage review.
 - TTS: added held-out teacher-forced acoustic evaluation for mel, duration, pitch and energy errors. A quality pass requires both objective thresholds and explicit human review; this does not certify naturalness, intelligibility or speaker likeness.
