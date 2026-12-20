@@ -22,3 +22,30 @@ quality as validated until independent judgments have been run and reviewed.
 ## PostgreSQL dense index adapter
 
 `PostgresDenseMemoryRetriever` implements the dense retrieval contract and an optional `index_records` writer. It binds every query and write to the authenticated tenant, exact model context and encoder SHA-256 fingerprint; source records require verified rights and provenance. Source chunks are indexed after the provenance batch is committed, and the provenance adapter supports idempotent replay if dense indexing must be retried. The vector table is append-only and uses pgvector/HNSW. Apply migration `0039_dense_memory_vectors.sql`; the PostgreSQL deployment must provide the `vector` extension and a trained/validated `TextEmbeddingEncoder`.
+
+
+## Native training and inference adapters
+
+`core24k.memory.native_retrieval_models` adds two native paths:
+
+- `NativeDenseTextEncoder` adapts a trained `NativeTextEncoder` plus the exact
+  versioned tokenizer to the PostgreSQL `TextEmbeddingEncoder` protocol.
+  Query/document vectors are mean-pooled, L2-normalized and fingerprinted by
+  the operator-supplied checkpoint identity.
+- `NativeMemoryReranker` scores query/candidate pairs using the same native
+  text backbone and a learned relevance head. Its inference adapter validates
+  authenticated tenant/context scope and returns one bounded score per
+  candidate, as required by `MemoryReranker`.
+- Training batches require rights-verified source records, source/license and
+  consent IDs. Dense training uses symmetric in-batch contrastive loss;
+  reranker training uses supervised relevance labels and guarded optimizer
+  steps with finite-gradient checks and clipping.
+
+These are trainable architectures and adapters, not trained weights. Adapter
+construction requires checkpoint and promotion-report SHA-256 identities, but
+the caller must still load genuinely approved weights and provide a real
+independent evaluation report. Apply migration 0039 and configure the trained
+encoder through `TrustedTenantCognitiveBuilder`; configure the reranker factory
+separately. Do not mark retrieval as production-ready until held-out
+Precision@K, Recall@K, MRR and nDCG@K plus adversarial tenant/prompt-injection
+evaluation have been reviewed.
