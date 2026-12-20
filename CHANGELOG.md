@@ -1,3 +1,8 @@
+## 2026-12-20 — Held-out native ASR evaluation
+- Added `training/speech_evaluation.py`: evaluates a verified native CTC recognizer on rights-attested held-out records, calculates corpus WER/CER and denominators, enforces distinct training/evaluation dataset IDs, and produces a deterministic SHA-256 report ID.
+- The explicit threshold result is only a numeric gate. It does not promote or ready a checkpoint and does not replace human linguistic, privacy, bias, domain-coverage or registry approval.
+- Exported the report/evaluator and documented the workflow; added the completed source task to the A checklist. No tests, CI, merge or deployment run.
+
 ## 2026-12-20 — Operator-owned safe tool registry composition
 - Added `build_environment_tool_registry` and the trusted `CORE_TOOL_REGISTRY_FACTORY=module:callable` deployment contract. The factory must return a non-empty closed `ToolRegistry` of reviewed `ToolSpec` entries; risky handlers must be importable module-level server functions. The executor helper can now load this registry when one is not passed explicitly.
 - Environment authorization preflight now requires migration 0042's exact-argument digest column in addition to the 0041 grants/approval tables. No tools are auto-created or selected by the model.
