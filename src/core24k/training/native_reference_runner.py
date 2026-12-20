@@ -7,7 +7,6 @@ approval, and it does not mark the runtime conditioner ready.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-import copy
 import math
 from typing import Sequence
 
