@@ -353,3 +353,10 @@ At the start of every work session:
 - Exported the training contract through `core24k.training` and documented the dataset, evaluation, manifest and promotion requirements in `docs/NATIVE_REFERENCE_TRAINING.md`.
 - This advances the source training path only. No approved face/pose dataset, extractor weights, trained revision-2 projection checkpoint, signed manifest, or live inference acceptance is present or claimed. Those remain external prerequisites.
 - No tests, CI, merge, or deployment were run.
+
+
+## Native dense retrieval and reranker source — 2026-12-20
+- Added `memory/native_retrieval_models.py`: native text encoder adapter for pgvector indexing/query, native pairwise memory reranker adapter, contrastive dense training batches/loss/optimizer step, and supervised reranker batches/loss/optimizer step.
+- Both training paths require explicit rights/provenance metadata. Runtime adapters enforce exact tokenizer/model vocabulary and bounded tenant/context constraints; adapters require checkpoint and promotion-report SHA-256 identities.
+- This is source-level training/inference integration only. No trained weights, approved corpus, independent relevance judgments, evaluation report, or production readiness are claimed. Builder factories must load approved checkpoints and provide the adapters.
+- No tests, CI, merge, or deployment were run.
