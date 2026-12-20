@@ -40,3 +40,19 @@ runtime use, the deployment owner must provide:
 
 No weights, data rights, evaluation results, or production readiness are
 fabricated by this implementation.
+
+
+## Held-out projection evaluation
+
+`core24k.training.native_reference_evaluation` evaluates face and pose
+projection alignment on a validated batch whose dataset ID must differ from
+the training dataset ID. It reports mean face/pose cosine similarity and
+pose-confidence coverage, hashes the report payload, and requires explicit
+human review for a quality-gate pass.
+
+This objective report does not establish identity consistency across sessions,
+pose fidelity under motion, temporal ordering, demographic robustness or
+cross-profile isolation. Those require a separate adversarial and human
+acceptance suite. The evaluator never promotes a checkpoint. Production use
+still requires legally approved training data, matching extractor weights,
+a signed architecture-revision-2 checkpoint and registry approval.
