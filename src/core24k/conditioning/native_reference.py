@@ -50,7 +50,7 @@ class NativeReferenceProjection(nn.Module):
     """Trainable visual token adapter shared by image and video generators."""
 
     architecture_id = "24k-native-reference-projection"
-    architecture_revision = "1"
+    architecture_revision = "2"
 
     def __init__(self, config: NativeReferenceConfig) -> None:
         super().__init__()
@@ -99,6 +99,45 @@ class NativeReferenceProjection(nn.Module):
             raise ValueError("pose keypoint count must be between 1 and 256")
         return self.pose_projection(keypoints) + self.pose_role
 
+    def pose_sequence_tokens(self, keypoints: Tensor) -> Tensor:
+        """Encode a bounded frame-aligned pose sequence as ordered motion tokens.
+
+        Each frame yields a confidence-aware mean and spread token. The fixed
+        sinusoidal time code preserves temporal order without inventing trained
+        weights; the projection itself remains checkpoint-trained.
+        """
+        if keypoints.ndim != 4 or keypoints.shape[0] != 1 or keypoints.shape[-1] != 3:
+            raise ValueError("pose sequence must have shape [1,T,K,3]")
+        _, frame_count, keypoint_count, _ = keypoints.shape
+        if not 2 <= frame_count <= 128 or not 1 <= keypoint_count <= 256:
+            raise ValueError("pose sequence frame/keypoint count is outside bounds")
+        if not bool(torch.isfinite(keypoints).all()):
+            raise ValueError("pose sequence must contain finite values")
+        if bool(torch.any((keypoints[..., :2] < 0) | (keypoints[..., :2] > 1))):
+            raise ValueError("pose sequence coordinates must be normalized to [0,1]")
+        if bool(torch.any((keypoints[..., 2] < 0) | (keypoints[..., 2] > 1))):
+            raise ValueError("pose sequence confidence must be in [0,1]")
+        encoded = self.pose_projection(keypoints)
+        confidence = keypoints[..., 2:3].clamp(0, 1)
+        weights = confidence / confidence.sum(dim=2, keepdim=True).clamp_min(1e-6)
+        mean = (encoded * weights).sum(dim=2)
+        variance = ((encoded - mean.unsqueeze(2)).square() * weights).sum(dim=2)
+        spread = variance.clamp_min(0).sqrt()
+        dimension = self.config.context_dim
+        position = torch.arange(frame_count, device=keypoints.device, dtype=keypoints.dtype)
+        frequencies = torch.exp(
+            torch.arange(0, dimension, 2, device=keypoints.device, dtype=keypoints.dtype)
+            * (-torch.log(torch.tensor(10000.0, device=keypoints.device, dtype=keypoints.dtype)) / dimension)
+        )
+        angles = position[:, None] * frequencies[None, :]
+        temporal = torch.zeros((frame_count, dimension), device=keypoints.device, dtype=keypoints.dtype)
+        temporal[:, 0::2] = torch.sin(angles)
+        if dimension > 1:
+            temporal[:, 1::2] = torch.cos(angles[:, :temporal[:, 1::2].shape[1]])
+        role = self.pose_role.to(device=keypoints.device, dtype=keypoints.dtype)
+        tokens = torch.stack((mean + role[:, 0] + temporal[None], spread + temporal[None]), dim=2)
+        return tokens.reshape(1, frame_count * 2, dimension)
+
     def forward(self, image: Tensor) -> Tensor:
         """Trainable general-image path; role-specific paths are explicit methods."""
         return self.image_tokens(image)
@@ -117,6 +156,7 @@ class LoadedNativeReferenceConditioner(NativeReferenceConditioner):
         identity_reference_loader: PrivateAssetIdentityReferenceLoader,
         identity_profile_registry: Any,
         device: torch.device,
+        pose_sequence_loader: Any | None = None,
     ) -> None:
         proof.validate(
             architecture_id=model.architecture_id,
@@ -136,6 +176,11 @@ class LoadedNativeReferenceConditioner(NativeReferenceConditioner):
         self.pose_extractor = pose_extractor
         self.identity_reference_loader = identity_reference_loader
         self.identity_profile_registry = identity_profile_registry
+        if pose_sequence_loader is not None and not callable(
+            getattr(pose_sequence_loader, "load_pose_sequence", None)
+        ):
+            raise TypeError("pose sequence loader must implement load_pose_sequence()")
+        self.pose_sequence_loader = pose_sequence_loader
         self.device = device
         self.context_dim = model.config.context_dim
 
@@ -195,6 +240,44 @@ class LoadedNativeReferenceConditioner(NativeReferenceConditioner):
         if not loaded.rights_verified or not loaded.provenance.strip():
             raise PermissionError("canonical reference rights attestation is missing")
         return loaded.content
+
+    def encode_pose_sequence(
+        self,
+        asset_ref: str,
+        *,
+        profile_id: str,
+        frames: int,
+        context: PrincipalContext,
+        device: torch.device,
+    ) -> tuple[Tensor, Tensor]:
+        """Resolve a private, profile-bound motion asset into native video tokens."""
+        if self.pose_sequence_loader is None:
+            raise RuntimeError("native pose-sequence conditioning is not configured")
+        if not isinstance(context, PrincipalContext):
+            raise PermissionError("verified principal context is required")
+        target_device = torch.device(device)
+        if target_device != self.device:
+            raise ValueError("reference conditioner and native generator must share a device")
+        keypoints = self.pose_sequence_loader.load_pose_sequence(
+            asset_ref,
+            tenant_id=context.tenant.tenant_id,
+            profile_id=profile_id,
+            frames=frames,
+            principal_context=context,
+        )
+        if not isinstance(keypoints, Tensor):
+            raise TypeError("pose sequence loader must return a torch tensor")
+        keypoints = keypoints.to(
+            device=self.device, dtype=next(self.model.parameters()).dtype,
+        )
+        with torch.inference_mode():
+            tokens = self.model.pose_sequence_tokens(keypoints)
+        if tokens.ndim != 3 or tokens.shape[0] != 1 or tokens.shape[1] > 256:
+            raise ValueError("native pose-sequence tokens exceed the bounded context contract")
+        if tokens.shape[2] != self.context_dim or not bool(torch.isfinite(tokens).all()):
+            raise ValueError("native pose-sequence tokens are invalid")
+        mask = torch.ones(tokens.shape[:2], device=target_device, dtype=torch.bool)
+        return tokens.to(device=target_device), mask
 
     def encode(
         self,
@@ -268,6 +351,7 @@ def load_native_reference_conditioner(
     identity_reference_loader: PrivateAssetIdentityReferenceLoader,
     identity_profile_registry: Any,
     device: torch.device | str = "cpu",
+    pose_sequence_loader: Any | None = None,
 ) -> LoadedNativeReferenceConditioner:
     """Load only a SHA-256 verified, architecture-matched trained reference model."""
     selected_device = torch.device(device)
@@ -290,4 +374,5 @@ def load_native_reference_conditioner(
         identity_reference_loader=identity_reference_loader,
         identity_profile_registry=identity_profile_registry,
         device=selected_device,
+        pose_sequence_loader=pose_sequence_loader,
     )
