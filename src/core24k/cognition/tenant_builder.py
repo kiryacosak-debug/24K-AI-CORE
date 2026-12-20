@@ -152,6 +152,10 @@ class TrustedTenantCognitiveBuilder:
             encoder = self._resource(
                 self._dense_encoder_factory(context), context, "trained dense text encoder"
             )
+            if getattr(encoder, "dimension", None) != self.config.dense_dimension:
+                raise ValueError("trained dense encoder output width does not match configured pgvector dimension")
+            if getattr(encoder, "checkpoint_fingerprint", None) != self.config.dense_encoder_fingerprint:
+                raise ValueError("dense encoder checkpoint fingerprint does not match configured index identity")
             dense_retriever = PostgresDenseMemoryRetriever(
                 db, encoder, dimension=self.config.dense_dimension,
                 encoder_id=self.config.dense_encoder_id,
@@ -162,6 +166,10 @@ class TrustedTenantCognitiveBuilder:
             reranker = self._resource(self._reranker_factory(context), context, "memory reranker")
             if not callable(getattr(reranker, "rerank", None)):
                 raise TypeError("reranker factory must return a rerank() adapter")
+            for field in ("checkpoint_fingerprint", "promotion_report_sha256"):
+                digest = getattr(reranker, field, None)
+                if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                    raise PermissionError(f"reranker must expose a promoted {field} SHA-256 identity")
         tool_executor = None
         if self._tool_executor_factory is not None:
             tool_executor = self._resource(
