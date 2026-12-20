@@ -601,6 +601,12 @@ def build_environment_tool_authorizer(
                 """SELECT
                      to_regclass('public.core_tool_scope_grants') IS NOT NULL,
                      to_regclass('public.core_tool_approval_tokens') IS NOT NULL,
+                     EXISTS (
+                         SELECT 1 FROM information_schema.columns
+                          WHERE table_schema='public'
+                            AND table_name='core_tool_approval_tokens'
+                            AND column_name='arguments_sha256'
+                     ),
                      CASE WHEN to_regclass('public.core_tool_scope_grants') IS NOT NULL
                           THEN (
                               has_table_privilege(current_user, 'public.core_tool_scope_grants', 'SELECT')
@@ -617,7 +623,7 @@ def build_environment_tool_authorizer(
             ready = cursor.fetchone()
     if ready is None or not all(bool(value) for value in ready):
         raise RuntimeError(
-            "tool authorization requires migration 0041 and SELECT/INSERT/UPDATE grants"
+            "tool authorization requires migrations 0041 and 0042 plus SELECT/INSERT/UPDATE grants"
         )
     from core24k.tools.authorization_postgres import build_postgres_tool_authorizer
     return build_postgres_tool_authorizer(connection_factory)
