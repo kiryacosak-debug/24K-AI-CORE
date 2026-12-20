@@ -30,8 +30,8 @@ quality as validated until independent judgments have been run and reviewed.
 
 - `NativeDenseTextEncoder` adapts a trained `NativeTextEncoder` plus the exact
   versioned tokenizer to the PostgreSQL `TextEmbeddingEncoder` protocol.
-  Query/document vectors are mean-pooled, L2-normalized and fingerprinted by
-  the operator-supplied checkpoint identity.
+  Query/document vectors are mean-pooled from the native text backbone's hidden width, L2-normalized and fingerprinted by
+  the operator-supplied checkpoint identity. Configure pgvector dimension to exactly match that hidden width.
 - `NativeMemoryReranker` scores query/candidate pairs using the same native
   text backbone and a learned relevance head. Its inference adapter validates
   authenticated tenant/context scope and returns one bounded score per
