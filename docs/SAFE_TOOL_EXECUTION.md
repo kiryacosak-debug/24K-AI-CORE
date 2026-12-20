@@ -53,6 +53,27 @@ executor with trusted scope resolution and approval verification. Mutating
 and external tools still require explicit approval. The gateway does not expose
 shell commands, eval, dynamic imports, or arbitrary code execution.
 
-This integration does not yet provide a separate process/container sandbox,
-per-tool timeout/resource budget, or durable invocation audit store; do not
-register untrusted or long-running handlers until those controls are added.
+Risky handlers execute through the deployment-owned Bubblewrap boundary with
+per-tool timeout, CPU, memory, network and filesystem budgets. Invocation
+metadata and payload digests are written to the append-only tenant-scoped
+PostgreSQL audit ledger; raw arguments and results are not stored there.
+These controls still depend on a correctly provisioned Linux host, migration
+0034, migration 0041 and migration 0042, and database grants. No tool is
+registered by default, and production readiness is not implied until the
+operator supplies and reviews each server-owned handler and verifies sandbox
+provisioning.
+
+
+## Exact-argument approval contract
+
+Approval issuance requires the exact JSON argument object that the user is
+approving. The provider canonicalizes the object (sorted keys, compact UTF-8
+JSON, finite numbers only) and stores only its SHA-256 digest beside the
+one-use token hash. Verification recomputes the digest from the invocation
+received by the executor and atomically consumes the token only when tenant,
+principal, invocation ID, tool name, argument digest and expiry all match.
+
+Migration 0042 adds this binding. Existing unbound tokens are marked consumed
+during migration; they are not upgraded into approvals for unspecified
+arguments. Approval tokens must be issued by a trusted server-side approval
+flow, never by the model or by an untrusted client.
