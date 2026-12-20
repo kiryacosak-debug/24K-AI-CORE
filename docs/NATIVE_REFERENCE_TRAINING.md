@@ -73,3 +73,24 @@ The deployment owner must still supply a real rights-cleared dataset,
 validated extractor/target generation, independent temporal and
 cross-profile acceptance, signed checkpoint packaging and explicit registry
 promotion. A low training loss or numeric held-out gate alone is not approval.
+
+
+## Deployment composition
+
+The environment provider can now construct the signed reference conditioner
+directly when a complete native image/video bundle is configured and
+`CORE_NATIVE_REFERENCE_DEPENDENCIES_FACTORY=module:callable` is supplied.
+The trusted factory returns a mapping containing `face_extractor`,
+`pose_extractor`, `identity_reference_loader`, and
+`identity_profile_registry`; an optional `config` must be a
+`NativeReferenceConfig`, and `pose_sequence_loader` may be supplied.
+
+The deployment must also set `CORE_NATIVE_REFERENCE_CHECKPOINT`,
+`CORE_NATIVE_REFERENCE_MANIFEST`, and
+`CORE_NATIVE_REFERENCE_MANIFEST_PUBLIC_KEY` (base64-encoded 32-byte
+Ed25519 public key). `CORE_NATIVE_REFERENCE_DEVICE` defaults to CPU.
+The loader verifies the manifest signature, checkpoint digest, architecture,
+revision and exact model config before returning the conditioner. The
+conditioner remains unavailable if any trusted component or checkpoint is
+missing. An existing `CORE_NATIVE_REFERENCE_CONDITIONER_PROVIDER` remains
+supported and takes precedence.
