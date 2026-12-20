@@ -623,13 +623,63 @@ def build_environment_tool_authorizer(
     return build_postgres_tool_authorizer(connection_factory)
 
 
+def build_environment_tool_registry(
+    environ: Mapping[str, str] | None = None,
+) -> Any:
+    """Load an operator-owned, closed tool registry from a trusted deployment factory.
+
+    The factory path is deployment configuration, never request/model input.
+    Tool handlers remain server-owned Python callables and no generic tool is
+    created by this loader.
+    """
+    env = os.environ if environ is None else environ
+    target = _required(env, "CORE_TOOL_REGISTRY_FACTORY")
+    if target.count(":") != 1:
+        raise ValueError("CORE_TOOL_REGISTRY_FACTORY must be module:callable")
+    module_name, attribute = target.split(":", 1)
+    if (
+        not module_name or not attribute
+        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", module_name)
+        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", attribute)
+    ):
+        raise ValueError("CORE_TOOL_REGISTRY_FACTORY contains an invalid import target")
+    module = importlib.import_module(module_name)
+    factory = getattr(module, attribute, None)
+    if not callable(factory):
+        raise TypeError("configured tool registry factory is not callable")
+    from core24k.tools.runtime import ToolRegistry, ToolSpec
+    registry = factory()
+    if not isinstance(registry, ToolRegistry):
+        raise TypeError("tool registry factory must return ToolRegistry")
+    names = registry.names()
+    if not names:
+        raise RuntimeError("configured tool registry contains no reviewed tools")
+    for name in names:
+        spec = registry.get(name)
+        if not isinstance(spec, ToolSpec) or spec.name != name:
+            raise TypeError("tool registry contains an invalid or mismatched ToolSpec")
+        if spec.risk.value != "read_only":
+            handler = spec.handler
+            if (
+                not callable(handler)
+                or getattr(handler, "__module__", None) in (None, "__main__")
+                or "<locals>" in getattr(handler, "__qualname__", "")
+            ):
+                raise ValueError(
+                    f"risky tool {name} must use an importable module-level server handler"
+                )
+    return registry
+
+
 def build_environment_tool_executor(
-    registry: Any,
+    registry: Any | None = None,
     authorizer: Any | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> Any:
     """Build the audited Bubblewrap executor from the same app database identity."""
     env = os.environ if environ is None else environ
+    if registry is None:
+        registry = build_environment_tool_registry(env)
     if authorizer is None:
         authorizer = build_environment_tool_authorizer(env)
     connection_factory = _connection_factory(
