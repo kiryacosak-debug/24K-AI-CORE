@@ -320,6 +320,34 @@ class NativeVideoBackend:
                 reference_conditioner=self.reference_conditioner, payload=payload,
                 assets=self.assets, principal_context=context.principal_context,
             )
+            pose_sequence_id = payload.get("pose_sequence_reference_id")
+            if pose_sequence_id is not None:
+                encode_motion = getattr(self.reference_conditioner, "encode_pose_sequence", None)
+                principal = context.principal_context
+                profile_id = payload.get("profile_id") or job.profile_id
+                if (
+                    not isinstance(pose_sequence_id, str) or not pose_sequence_id
+                    or not callable(encode_motion) or principal is None
+                    or not isinstance(profile_id, str) or not profile_id
+                ):
+                    raise BackendFailure("pose_sequence_conditioner_unavailable", retryable=False)
+                motion_tokens, motion_mask = encode_motion(
+                    pose_sequence_id, profile_id=profile_id, frames=frames,
+                    context=principal, device=self.device,
+                )
+                if (
+                    motion_tokens.ndim != 3 or motion_tokens.shape[0] != 1
+                    or motion_tokens.shape[2] != text.shape[2]
+                    or motion_tokens.shape[1] < 1 or motion_tokens.shape[1] > 256
+                    or motion_mask.shape != motion_tokens.shape[:2]
+                    or not bool(torch.isfinite(motion_tokens).all())
+                    or not bool(motion_mask.to(dtype=torch.bool).any(dim=1).all())
+                ):
+                    raise BackendFailure("invalid_pose_sequence_conditioning", retryable=False)
+                if text.shape[1] + motion_tokens.shape[1] > 512:
+                    raise BackendFailure("reference_context_limit_exceeded", retryable=False)
+                text = torch.cat((text, motion_tokens.to(device=self.device, dtype=text.dtype)), dim=1)
+                mask = torch.cat((mask, motion_mask.to(device=self.device, dtype=torch.bool)), dim=1)
             shape = (1, self.model.latent_channels, frames,
                      height // scale, width // scale)
             with torch.inference_mode():
