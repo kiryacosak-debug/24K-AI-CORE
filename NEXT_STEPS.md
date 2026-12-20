@@ -66,9 +66,9 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Connect native associative-memory similarity retrieval through the model's own multimodal memory encoder and the tenant-filtered PostgreSQL neural-memory repository; expose persistence readiness in the UI.
 - [x] Add an append-only tenant/context/encoder-scoped PostgreSQL pgvector index with HNSW retrieval and rights-verified source chunk indexing; keep indexing idempotent across retries.
 - [x] Add a provider helper that requires pgvector/migration 0039 and binds a supplied encoder only when its reported ID, fingerprint and dimension exactly match configuration.
-- [ ] Supply and configure the actually trained/validated text embedding encoder to enable semantic dense retrieval.
+- [ ] Train and promote the actual native dense text encoder. Source now includes rights/provenance-aware contrastive training, a `NativeDenseTextEncoder` inference adapter, tokenizer/vocabulary checks and SHA-256 checkpoint/promotion identities; actual trained weights, approved query/document pairs and independent held-out retrieval evidence remain external.
 - [x] Add an optional reranker adapter with authenticated tenant/context binding, bounded candidate batches, complete-permutation validation and finite score checks; expose readiness in the UI.
-- [ ] Supply and configure a trained or independently validated reranker; do not simulate embeddings with lexical scores.
+- [ ] Train and promote the actual native memory reranker. Source now includes a native pair scorer, rights/provenance-aware relevance batches, supervised loss, guarded optimizer step and tenant/context-checked inference adapter; actual trained weights, independently judged relevance labels and evaluation evidence remain external.
 - [x] Add source-aware bounded overlapping chunks with source hash, chunk index/count, character offsets and atomic tenant-scoped batch persistence.
 - [x] Add an authenticated held-out retrieval evaluation harness reporting Precision@K, Recall@K, MRR and nDCG@K per query and as means.
 - [ ] Build an independently judged tenant-safe benchmark and run lexical/dense/reranker comparisons after approval; add adversarial prompt-injection evaluation.
