@@ -6,7 +6,6 @@ checkpoint promotion. No remote API or downloaded weights are used.
 """
 from __future__ import annotations
 
-import hashlib
 import math
 from dataclasses import dataclass
 from typing import Any, Sequence
