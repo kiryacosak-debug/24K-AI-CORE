@@ -12,6 +12,7 @@ from .tts_data import TTSTrainingBatch, TTSTrainingRecord, prepare_tts_training_
 from .tts_training import TTSTrainingStep, VocoderTrainingStep, train_tts_step, train_vocoder_step
 from .speech_data import SpeechTrainingBatch, SpeechTrainingRecord, prepare_speech_training_batch
 from .speech_training import SpeechRecognitionTrainingStep, train_speech_recognition_step
+from .speech_evaluation import SpeechEvaluationReport, evaluate_speech_recognition
 from .image_data import NativeImageTrainingBatch, NativeImageTrainingRecord, prepare_native_image_training_batch
 from .image_batch_training import NativeImageBatchStep, train_native_image_batch
 from .native_reference import (NativeReferenceTrainingRecord, NativeReferenceTrainingBatch, NativeReferenceTrainingLoss, prepare_native_reference_training_batch, native_reference_training_loss, train_native_reference_step)
@@ -30,6 +31,7 @@ __all__ = [
     "TTSTrainingStep", "VocoderTrainingStep", "train_tts_step", "train_vocoder_step",
     "SpeechTrainingBatch", "SpeechTrainingRecord", "prepare_speech_training_batch",
     "SpeechRecognitionTrainingStep", "train_speech_recognition_step",
+    "SpeechEvaluationReport", "evaluate_speech_recognition",
     "NativeImageTrainingBatch", "NativeImageTrainingRecord", "prepare_native_image_training_batch",
     "NativeImageBatchStep", "train_native_image_batch",
     "NativeReferenceTrainingRecord", "NativeReferenceTrainingBatch", "NativeReferenceTrainingLoss",
