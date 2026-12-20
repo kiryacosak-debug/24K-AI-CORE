@@ -1,3 +1,9 @@
+## Latest native temporal pose conditioning integration (2026-12-20)
+- Added revision-2 temporal pose-sequence projection to the native reference model. Each frame produces confidence-weighted motion summary tokens with deterministic temporal position encoding; output is bounded to 256 tokens and validated for finite normalized keypoints.
+- LoadedNativeReferenceConditioner can now call the existing private, tenant/profile-bound PrivateVideoPoseSequenceLoader and return native context tokens. NativeVideoBackend appends those tokens to the prompt context before video sampling and fails closed if the provider, profile scope, or token contract is missing.
+- This is source integration only. The revision-2 identity/pose projection checkpoint must be trained, approved and loaded; approved extractor weights, worker hardware and live acceptance remain external. No tests, CI, merge or deployment run.
+- Commits: 73a5049de1b191e36fe50edda7879a6a29ddfaa4, 156bf1c97d82a36b2f24432dc99f9aa1bf689d5b.
+
 ## Latest conversation manager integration (2026-12-19)
 - Added tenant-authorized conversation listing in the cognitive system. PostgreSQL summaries are grouped and filtered by the authenticated tenant; no-store mode lists only that tenant's bounded in-memory conversations.
 - Added authenticated `GET /v1/cognition/conversations` and a Conversation History panel in the existing UI. Users can refresh the list and resume a prior conversation; the existing history endpoint reloads its turns.
