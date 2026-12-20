@@ -796,3 +796,66 @@ def build_environment_dense_retriever(
         connection_factory, encoder, dimension=dimension,
         encoder_id=encoder_id, encoder_fingerprint=fingerprint,
     )
+
+
+def build_environment_native_reference_conditioner(
+    environ: Mapping[str, str] | None = None,
+) -> Any:
+    """Load the signed native reference adapter from trusted deployment components.
+
+    Extractors, tenant-bound identity loading, and the canonical profile registry
+    are supplied by an operator-owned module factory. No request or model output
+    can select Python imports, checkpoint paths, keys, or extractor implementations.
+    """
+    env = os.environ if environ is None else environ
+    target = _required(env, "CORE_NATIVE_REFERENCE_DEPENDENCIES_FACTORY")
+    if target.count(":") != 1:
+        raise ValueError("CORE_NATIVE_REFERENCE_DEPENDENCIES_FACTORY must be module:callable")
+    module_name, attribute = target.split(":", 1)
+    if (
+        not module_name or not attribute
+        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", module_name)
+        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", attribute)
+    ):
+        raise ValueError("native reference dependency factory has an invalid import target")
+    factory = getattr(importlib.import_module(module_name), attribute, None)
+    if not callable(factory):
+        raise TypeError("native reference dependency factory is not callable")
+    dependencies = factory()
+    if not isinstance(dependencies, Mapping):
+        raise TypeError("native reference dependency factory must return a mapping")
+    required = {
+        "face_extractor", "pose_extractor",
+        "identity_reference_loader", "identity_profile_registry",
+    }
+    if not required.issubset(dependencies):
+        raise ValueError("native reference dependency factory omitted required components")
+    encoded_key = _required(env, "CORE_NATIVE_REFERENCE_MANIFEST_PUBLIC_KEY")
+    try:
+        public_key = base64.b64decode(encoded_key, validate=True)
+    except Exception as exc:
+        raise ValueError("native reference manifest public key must be base64") from exc
+    if len(public_key) != 32:
+        raise ValueError("native reference Ed25519 public key must decode to 32 bytes")
+    from core24k.conditioning.native_reference import (
+        NativeReferenceConfig, load_native_reference_conditioner,
+    )
+    config_value = dependencies.get("config")
+    if config_value is None:
+        config = NativeReferenceConfig()
+    elif isinstance(config_value, NativeReferenceConfig):
+        config = config_value
+    else:
+        raise TypeError("native reference config must be NativeReferenceConfig")
+    return load_native_reference_conditioner(
+        checkpoint_path=_required(env, "CORE_NATIVE_REFERENCE_CHECKPOINT"),
+        manifest_path=_required(env, "CORE_NATIVE_REFERENCE_MANIFEST"),
+        config=config,
+        face_extractor=dependencies["face_extractor"],
+        pose_extractor=dependencies["pose_extractor"],
+        identity_reference_loader=dependencies["identity_reference_loader"],
+        identity_profile_registry=dependencies["identity_profile_registry"],
+        pose_sequence_loader=dependencies.get("pose_sequence_loader"),
+        device=env.get("CORE_NATIVE_REFERENCE_DEVICE", "cpu"),
+        manifest_public_key=public_key,
+    )
