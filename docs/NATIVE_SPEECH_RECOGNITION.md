@@ -34,3 +34,22 @@ The authenticated audio conversation route uses the CTC decoder only when a
 verified checkpoint has been loaded. Until then, it processes the native audio
 representation but returns no fabricated transcript. No trained recognizer or
 approved checkpoint is included in the repository.
+
+
+## Held-out evaluation
+
+`training/speech_evaluation.py` provides deterministic evaluation for a
+checkpoint that has already passed the safe loader. It computes corpus-level
+word error rate (WER) and character error rate (CER) from CTC greedy
+transcripts, records sample/error denominators, and hashes the canonical
+report payload into a stable report ID. The evaluation dataset ID must differ
+from the training dataset ID. Every held-out item must carry rights, license,
+source and consent attestations; the report contains aggregate metrics, not
+private transcripts.
+
+The quality gate is an explicit comparison against operator-supplied WER/CER
+thresholds. Passing those numeric thresholds is not a substitute for human
+linguistic review, accent/noise/domain coverage, bias review, privacy review,
+or approval by the trusted checkpoint registry. The evaluator does not train,
+promote, or mark a checkpoint ready. The data owner must ensure the declared
+evaluation dataset is genuinely held out and not duplicated in training.
