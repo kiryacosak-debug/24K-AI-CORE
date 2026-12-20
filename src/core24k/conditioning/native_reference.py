@@ -354,6 +354,7 @@ def load_native_reference_conditioner(
     identity_profile_registry: Any,
     device: torch.device | str = "cpu",
     pose_sequence_loader: Any | None = None,
+    manifest_public_key: bytes | None = None,
 ) -> LoadedNativeReferenceConditioner:
     """Load only a SHA-256 verified, architecture-matched trained reference model."""
     selected_device = torch.device(device)
@@ -365,6 +366,7 @@ def load_native_reference_conditioner(
         architecture_id=model.architecture_id,
         architecture_revision=model.architecture_revision,
         device=selected_device,
+        manifest_public_key=manifest_public_key,
     )
     if loaded.config != config.to_dict():
         raise ValueError("native reference checkpoint config does not match requested architecture")
