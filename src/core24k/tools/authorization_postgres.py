@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
-from typing import Any, Callable, ContextManager
+from typing import Any, Callable, ContextManager, Mapping
 from uuid import uuid4
 
 from core24k.auth.session import PrincipalContext
@@ -84,7 +85,7 @@ class PostgresToolScopeProvider:
 
 
 class PostgresToolApprovalVerifier:
-    """Issue and atomically consume short-lived approvals bound to one invocation."""
+    """Issue and atomically consume approvals bound to exact invocation arguments."""
 
     def __init__(
         self,
@@ -110,11 +111,24 @@ class PostgresToolApprovalVerifier:
         context: PrincipalContext,
         invocation_id: str,
         tool_name: str,
+        arguments: Mapping[str, Any],
         expires_in_seconds: int = 120,
     ) -> str:
         if not isinstance(context, PrincipalContext):
             raise TypeError("authenticated PrincipalContext is required")
         self._validate_binding(invocation_id, tool_name)
+        if not isinstance(arguments, Mapping):
+            raise TypeError("approval arguments must be a JSON object")
+        try:
+            canonical_arguments = json.dumps(
+                dict(arguments), ensure_ascii=False, allow_nan=False,
+                sort_keys=True, separators=(",", ":"),
+            ).encode("utf-8")
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("approval arguments must be finite JSON-compatible values") from exc
+        if len(canonical_arguments) > 64 * 1024:
+            raise ValueError("approval arguments exceed the 64 KiB limit")
+        arguments_sha256 = hashlib.sha256(canonical_arguments).hexdigest()
         if type(expires_in_seconds) is not int or not 15 <= expires_in_seconds <= 300:
             raise ValueError("approval lifetime must be between 15 and 300 seconds")
         scopes = self._scope_provider.scopes_for(context)
@@ -130,12 +144,13 @@ class PostgresToolApprovalVerifier:
                 )
                 cursor.execute(
                     """INSERT INTO core_tool_approval_tokens
-                       (token_sha256, tenant_id, subject, invocation_id, tool_name, expires_at)
-                       VALUES (%s, %s, %s, %s, %s, now() + (%s * interval '1 second'))""",
+                       (token_sha256, tenant_id, subject, invocation_id, tool_name,
+                        arguments_sha256, expires_at)
+                       VALUES (%s, %s, %s, %s, %s, %s, now() + (%s * interval '1 second'))""",
                     (
                         token_hash, context.tenant.tenant_id,
                         context.principal.user_id, invocation_id, tool_name,
-                        expires_in_seconds,
+                        arguments_sha256, expires_in_seconds,
                     ),
                 )
         return token
@@ -152,6 +167,19 @@ class PostgresToolApprovalVerifier:
         tool_name = getattr(invocation, "tool_name", None)
         if not isinstance(invocation_id, str) or not isinstance(tool_name, str):
             return False
+        arguments = getattr(invocation, "arguments", None)
+        if not isinstance(arguments, Mapping):
+            return False
+        try:
+            canonical_arguments = json.dumps(
+                dict(arguments), ensure_ascii=False, allow_nan=False,
+                sort_keys=True, separators=(",", ":"),
+            ).encode("utf-8")
+        except (TypeError, ValueError, OverflowError):
+            return False
+        if len(canonical_arguments) > 64 * 1024:
+            return False
+        arguments_sha256 = hashlib.sha256(canonical_arguments).hexdigest()
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
         with self._connection_factory() as connection:
             with connection.cursor() as cursor:
@@ -164,11 +192,13 @@ class PostgresToolApprovalVerifier:
                        SET consumed_at=now()
                        WHERE token_sha256=%s AND tenant_id=%s AND subject=%s
                          AND invocation_id=%s AND tool_name=%s
+                         AND arguments_sha256=%s
                          AND consumed_at IS NULL AND expires_at > now()
                        RETURNING token_sha256""",
                     (
                         token_hash, context.tenant.tenant_id,
                         context.principal.user_id, invocation_id, tool_name,
+                        arguments_sha256,
                     ),
                 )
                 return cursor.fetchone() is not None
