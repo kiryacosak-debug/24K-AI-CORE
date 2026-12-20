@@ -1,3 +1,9 @@
+## Latest A-track composition audit (2026-12-20)
+- Confirmed the trusted tenant cognitive composition is already implemented in `src/core24k/cognition/tenant_builder.py` and loaded through `CORE_TENANT_COGNITIVE_BUILDER=module:callable` in `src/core24k/providers/environment.py`. It resolves the active approved checkpoint at construction, binds tokenizer fingerprint, builds tenant-scoped PostgreSQL stores, and accepts optional trained dense encoder, reranker and audited tool executor factories.
+- Corrected the A checklist and module registry so this existing source work is not incorrectly listed as a missing builder. Remaining A work is the deployment-owned checkpoint/tokenizer/ontology, trained retrieval artifacts, production tool registry/approval provider, and durable learning worker/schedule.
+- Existing environment builder also creates the durable PostgreSQL learning-run store when CORE_LEARNING_WORKER_ID is configured; the remaining dependency is an actual configured worker/schedule and its operational policy.
+- No tests, CI, merge or deployment run.
+
 ## Latest native temporal pose conditioning integration (2026-12-20)
 - Added revision-2 temporal pose-sequence projection to the native reference model. Each frame produces confidence-weighted motion summary tokens with deterministic temporal position encoding; output is bounded to 256 tokens and validated for finite normalized keypoints.
 - LoadedNativeReferenceConditioner can now call the existing private, tenant/profile-bound PrivateVideoPoseSequenceLoader and return native context tokens. NativeVideoBackend appends those tokens to the prompt context before video sampling and fails closed if the provider, profile scope, or token contract is missing.
