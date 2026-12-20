@@ -1,3 +1,8 @@
+## 2026-12-20 — Held-out native TTS acoustic evaluation
+- Added `training/tts_evaluation.py` for rights/provenance-validated held-out aligned batches. It reports masked mel MAE, duration MAE in frames, pitch MAE and energy MAE, with distinct training/evaluation dataset IDs and a deterministic SHA-256 report ID.
+- A TTS quality pass requires both operator-defined objective thresholds and an explicit human-review pass. The evaluator cannot certify naturalness, intelligibility or speaker likeness and does not promote or enable a voice checkpoint.
+- Exported the evaluator and documented its acceptance contract. No tests, CI, merge or deployment run.
+
 ## 2026-12-20 — Held-out native ASR evaluation
 - Added `training/speech_evaluation.py`: evaluates a verified native CTC recognizer on rights-attested held-out records, calculates corpus WER/CER and denominators, enforces distinct training/evaluation dataset IDs, and produces a deterministic SHA-256 report ID.
 - The explicit threshold result is only a numeric gate. It does not promote or ready a checkpoint and does not replace human linguistic, privacy, bias, domain-coverage or registry approval.
