@@ -1,3 +1,8 @@
+## Exact-argument tool approval hardening (2026-12-20)
+- PostgreSQL approval issuance now requires the exact JSON arguments and stores their canonical SHA-256 digest. Verification recomputes and atomically matches the digest alongside tenant, principal, invocation ID, tool name, expiry and one-use consumption.
+- Migration 0042 adds the digest constraint and revokes legacy approvals that lacked argument binding. Documentation and the A checklist now require migrations 0034, 0041 and 0042.
+- This closes argument-substitution between approval and execution at source level. Remaining deployment work: apply migrations, provision Bubblewrap/user namespaces and DB grants, inject a reviewed closed registry plus trusted scope/approval provider, and perform security acceptance. No tests, CI, merge or deployment run.
+
 ## Latest A-track composition audit (2026-12-20)
 - Confirmed the trusted tenant cognitive composition is already implemented in `src/core24k/cognition/tenant_builder.py` and loaded through `CORE_TENANT_COGNITIVE_BUILDER=module:callable` in `src/core24k/providers/environment.py`. It resolves the active approved checkpoint at construction, binds tokenizer fingerprint, builds tenant-scoped PostgreSQL stores, and accepts optional trained dense encoder, reranker and audited tool executor factories.
 - Corrected the A checklist and module registry so this existing source work is not incorrectly listed as a missing builder. Remaining A work is the deployment-owned checkpoint/tokenizer/ontology, trained retrieval artifacts, production tool registry/approval provider, and durable learning worker/schedule.
