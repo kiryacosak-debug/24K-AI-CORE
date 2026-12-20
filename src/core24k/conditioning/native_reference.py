@@ -117,6 +117,8 @@ class NativeReferenceProjection(nn.Module):
             raise ValueError("pose sequence coordinates must be normalized to [0,1]")
         if bool(torch.any((keypoints[..., 2] < 0) | (keypoints[..., 2] > 1))):
             raise ValueError("pose sequence confidence must be in [0,1]")
+        if bool(torch.any(keypoints[..., 2].sum(dim=2) <= 0)):
+            raise ValueError("every pose frame must contain at least one confident keypoint")
         encoded = self.pose_projection(keypoints)
         confidence = keypoints[..., 2:3].clamp(0, 1)
         weights = confidence / confidence.sum(dim=2, keepdim=True).clamp_min(1e-6)
