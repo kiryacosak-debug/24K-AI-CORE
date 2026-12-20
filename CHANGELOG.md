@@ -1,3 +1,8 @@
+## 2026-12-20 — Exact-argument tool approvals
+- PostgreSQL one-use approvals now bind the authenticated tenant/principal, invocation ID, tool name and SHA-256 digest of canonical finite JSON arguments. The digest is recomputed at execution and matched atomically during token consumption, so an approved invocation cannot be modified before execution.
+- Added migration 0042. Existing tokens created without an argument digest are consumed during migration rather than grandfathered into the stronger approval contract. Updated safe-tool and migration documentation plus the A construction checklist.
+- Source integration only. The operator must apply migrations 0034, 0041 and 0042, provision Bubblewrap, inject reviewed server-owned tool handlers and policy providers, and perform security acceptance after approval. No tests, CI, merge or deployment run.
+
 ## 2026-12-20 — A-track composition audit
 - Verified that the tenant cognitive builder and environment module:callable loader already exist; corrected NEXT_STEPS and MODULE_REGISTRY to distinguish source completion from deployment-owned trained artifacts and operational configuration.
 - The environment can construct the durable PostgreSQL learning-run store when a learning worker identity is supplied. This does not itself start a scheduler or prove that a worker is running.
