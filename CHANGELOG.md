@@ -1,3 +1,8 @@
+## 2026-12-20 — Held-out native identity/pose evaluation
+- Added `training/native_reference_evaluation.py` for rights/provenance-validated held-out face/pose projection batches. It measures face and pose cosine alignment plus pose-confidence coverage, requires distinct training/evaluation dataset IDs, emits a deterministic SHA-256 report ID, and requires explicit human review for a quality pass.
+- Exported the evaluator, documented its limits and updated the A checklist/module registry. It does not certify temporal pose fidelity, cross-profile isolation or checkpoint readiness; no checkpoint is promoted.
+- Source-only work. No tests, CI, merge or deployment run.
+
 ## 2026-12-20 — Held-out native TTS acoustic evaluation
 - Added `training/tts_evaluation.py` for rights/provenance-validated held-out aligned batches. It reports masked mel MAE, duration MAE in frames, pitch MAE and energy MAE, with distinct training/evaluation dataset IDs and a deterministic SHA-256 report ID.
 - A TTS quality pass requires both operator-defined objective thresholds and an explicit human-review pass. The evaluator cannot certify naturalness, intelligibility or speaker likeness and does not promote or enable a voice checkpoint.
