@@ -1,3 +1,8 @@
+## 2026-12-20
+- Native video now accepts private frame-aligned pose-sequence conditioning through the verified reference conditioner. The revision-2 projection creates bounded ordered temporal tokens from confidence-weighted per-frame pose features; the video backend validates and appends them to text/reference context before sampling.
+- The conditioner requires the already-authenticated principal, matching profile scope, configured private pose-sequence loader and a verified trained projection checkpoint. No weights or runtime readiness are fabricated.
+- No tests, CI, merge or deployment run.
+
 ## 2026-12-20 — Trusted tenant cognitive builder
 - Added `core24k.cognition.tenant_builder.TrustedTenantCognitiveBuilder` and immutable configuration for composing one verified native cognitive system per authenticated tenant.
 - The builder binds and resolves the exact tokenizer/checkpoint pair before serving, closes PostgreSQL store factories over the authenticated tenant context, and can inject only deployment-supplied trained dense retrieval, validated reranking, and audited tool execution.
