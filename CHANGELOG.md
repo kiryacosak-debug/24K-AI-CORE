@@ -1,3 +1,8 @@
+## 2026-12-20 — Bounded native identity/pose training runner
+- Added `training/native_reference_runner.py` to compose validated rights-attested batches, guarded optimizer steps, bounded epochs, gradient clipping, patience-based stopping, best-training-loss state restore and held-out evaluation.
+- Returns epoch/component-loss history, held-out report and selected in-memory state digest. It explicitly does not create a checkpoint, sign weights, promote a model or mark runtime inference ready.
+- Exported the runner and updated the training contract and A checklist note. No tests, CI, merge or deployment run.
+
 ## 2026-12-20 — Held-out native identity/pose evaluation
 - Added `training/native_reference_evaluation.py` for rights/provenance-validated held-out face/pose projection batches. It measures face and pose cosine alignment plus pose-confidence coverage, requires distinct training/evaluation dataset IDs, emits a deterministic SHA-256 report ID, and requires explicit human review for a quality pass.
 - Exported the evaluator, documented its limits and updated the A checklist/module registry. It does not certify temporal pose fidelity, cross-profile isolation or checkpoint readiness; no checkpoint is promoted.
