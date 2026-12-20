@@ -18,7 +18,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Make `with_postgres_memory` default every cognitive store (associative, forecast, feedback, semantic, conversation, experience, provenance and verified episodes) to the supplied PostgreSQL connection factory; explicit SQLite paths remain an opt-in local-development fallback.
 - [x] Add the built-in provider's PostgreSQL connection factory and bind it to the persistent application stores.
 - [x] Add provider factories for the PostgreSQL learning-run ledger/stable worker ID, pgvector retriever bound to the encoder's exact reported fingerprint/dimension, and the audited Bubblewrap tool executor.
-- [ ] Supply the trusted `CORE_TENANT_COGNITIVE_BUILDER` module that loads the approved cognitive checkpoint/tokenizer/ontology and creates tenant-scoped PostgreSQL stores; then inject an actually trained/validated dense encoder/reranker and a registered tool set with server-side scope/approval provider. Configure bounded learning scheduling.
+- [ ] Source composition is implemented: `TrustedTenantCognitiveBuilder` and `CORE_TENANT_COGNITIVE_BUILDER=module:callable` load the approved checkpoint/tokenizer/ontology and compose tenant-scoped PostgreSQL stores. Remaining deployment work: supply those approved artifacts, inject a trained/validated dense encoder and reranker, register tools with a server-side scope/approval provider, and configure the durable learning worker/schedule.
 
 ### Generate / Edit / Video and media lifecycle
 - [x] Connect Generate/Edit/Video job contracts to the native worker operation map.
