@@ -555,6 +555,8 @@ def build_environment_dependencies(
                 pose_feature_extractor=pose_feature_extractor,
                 pose_sequence_loader=pose_sequence_loader,
             )
+        elif env.get("CORE_NATIVE_REFERENCE_DEPENDENCIES_FACTORY", "").strip():
+            reference_conditioner = build_environment_native_reference_conditioner(env)
     elif require_signed_checkpoints:
         raise RuntimeError("CORE_REQUIRE_SIGNED_CHECKPOINTS cannot be enabled without a native model bundle")
     elif env.get("CORE_NATIVE_REFERENCE_CONDITIONER_PROVIDER", "").strip():
