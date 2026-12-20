@@ -84,7 +84,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [ ] Provision Bubblewrap and user namespaces on the production worker host; exercise adversarial sandbox escapes and resource exhaustion only after approval.
 - [x] Add an append-only PostgreSQL tenant-scoped audit ledger; persist started/denied/succeeded/failed phases with argument/result digests and sanitized reason codes.
 - [x] Add `build_bubblewrap_postgres_tool_executor` to compose the isolated runner with the durable PostgreSQL tool audit sink.
-- [ ] Inject the tenant-aware server-side scope provider, argument-bound one-use approval verifier, closed tool registry and audited executor into the configured cognitive runtime; provision migrations 0034, 0041 and 0042, then verify audit continuity after approval.
+- [ ] Complete deployment injection of the tenant-aware scope provider, argument-bound one-use approval verifier, operator-owned registry (`CORE_TOOL_REGISTRY_FACTORY=module:callable`) and audited executor into the configured cognitive runtime; provision migrations 0034, 0041 and 0042, then verify audit continuity after approval.
 - [x] Add recursive finite-JSON input/output limits (depth, node count, key/string length and byte size), explicit result validators for mutating/external tools, and an `result_untrusted` marker on tool API output.
 - [ ] Add adversarial prompt-injection/authorization/output validation evaluation before registering operational tools. No shell or arbitrary-code tool is allowed.
 
