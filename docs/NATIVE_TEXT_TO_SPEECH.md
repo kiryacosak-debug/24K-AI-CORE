@@ -69,3 +69,18 @@ and consent fields are provenance attestations and must be checked against
 actual authorization records by the data owner. Voice likeness may only be
 trained and served with documented authorization. No unauthorized voice
 impersonation is supported.
+
+
+## Held-out acoustic evaluation
+
+`training/tts_evaluation.py` evaluates an already approved acoustic checkpoint
+on an aligned, provenance-validated held-out batch. It reports masked mel MAE,
+duration prediction MAE in frames, pitch MAE and energy MAE, with distinct
+training/evaluation dataset IDs and a deterministic SHA-256 report ID.
+Objective thresholds are supplied by the operator.
+
+The quality gate requires both the objective thresholds and an explicit
+`human_review_passed` decision. The evaluator does not measure subjective
+naturalness, intelligibility, emotional appropriateness or speaker similarity;
+reviewers must assess those independently, including consent/speaker scope.
+The report does not train, promote or enable a voice checkpoint.
