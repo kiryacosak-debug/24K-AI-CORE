@@ -14,6 +14,7 @@ from .speech_data import SpeechTrainingBatch, SpeechTrainingRecord, prepare_spee
 from .speech_training import SpeechRecognitionTrainingStep, train_speech_recognition_step
 from .image_data import NativeImageTrainingBatch, NativeImageTrainingRecord, prepare_native_image_training_batch
 from .image_batch_training import NativeImageBatchStep, train_native_image_batch
+from .native_reference import (NativeReferenceTrainingRecord, NativeReferenceTrainingBatch, NativeReferenceTrainingLoss, prepare_native_reference_training_batch, native_reference_training_loss, train_native_reference_step)
 
 __all__ = [
     "GenerationFeedbackLoss", "train_generation_feedback_step",
@@ -30,4 +31,6 @@ __all__ = [
     "SpeechRecognitionTrainingStep", "train_speech_recognition_step",
     "NativeImageTrainingBatch", "NativeImageTrainingRecord", "prepare_native_image_training_batch",
     "NativeImageBatchStep", "train_native_image_batch",
+    "NativeReferenceTrainingRecord", "NativeReferenceTrainingBatch", "NativeReferenceTrainingLoss",
+    "prepare_native_reference_training_batch", "native_reference_training_loss", "train_native_reference_step",
 ]
