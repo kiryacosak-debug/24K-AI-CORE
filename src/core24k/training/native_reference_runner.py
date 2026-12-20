@@ -87,8 +87,24 @@ def train_native_reference(
         raise ValueError("training requires 1..4096 validated batches")
     if not isinstance(held_out_batch, NativeReferenceTrainingBatch):
         raise TypeError("held_out_batch must be a validated batch")
-    if training_dataset_id == evaluation_dataset_id:
-        raise ValueError("training and held-out evaluation datasets must be distinct")
+    if (
+        not isinstance(training_dataset_id, str) or not training_dataset_id.strip()
+        or not isinstance(evaluation_dataset_id, str) or not evaluation_dataset_id.strip()
+        or training_dataset_id == evaluation_dataset_id
+    ):
+        raise ValueError("training and held-out evaluation datasets must be distinct and non-empty")
+    training_record_ids: set[str] = set()
+    for batch in training_batches:
+        if not isinstance(batch, NativeReferenceTrainingBatch):
+            raise TypeError("all training batches must be validated NativeReferenceTrainingBatch values")
+        if len(batch.record_ids) != len(set(batch.record_ids)):
+            raise ValueError("training record IDs must be unique within each batch")
+        training_record_ids.update(batch.record_ids)
+    held_out_ids = set(held_out_batch.record_ids)
+    if not held_out_ids or len(held_out_ids) != len(held_out_batch.record_ids):
+        raise ValueError("held-out record IDs must be non-empty and unique")
+    if training_record_ids.intersection(held_out_ids):
+        raise PermissionError("held-out records overlap with training records")
     if type(epochs) is not int or not 1 <= epochs <= 1000:
         raise ValueError("epochs must be between 1 and 1000")
     if type(patience) is not int or not 1 <= patience <= epochs:
