@@ -16,7 +16,7 @@ from .speech_training import SpeechRecognitionTrainingStep, train_speech_recogni
 from .speech_evaluation import SpeechEvaluationReport, evaluate_speech_recognition
 from .image_data import NativeImageTrainingBatch, NativeImageTrainingRecord, prepare_native_image_training_batch
 from .image_batch_training import NativeImageBatchStep, train_native_image_batch
-from .native_reference import (NativeReferenceTrainingRecord, NativeReferenceTrainingBatch, NativeReferenceTrainingLoss, prepare_native_reference_training_batch, native_reference_training_loss, train_native_reference_step)
+from .native_reference import (NativeReferenceTrainingRecord, NativeReferenceTrainingBatch, NativeReferenceTrainingLoss, prepare_native_reference_training_batch, native_reference_training_loss, train_native_reference_step)\nfrom .native_reference_evaluation import NativeReferenceEvaluationReport, evaluate_native_reference
 from core24k.memory.native_retrieval_models import (DenseContrastiveRecord, DenseContrastiveBatch, RerankerTrainingRecord, RerankerTrainingBatch, NativeMemoryReranker, prepare_dense_contrastive_batch, dense_contrastive_loss, train_dense_encoder_step, prepare_reranker_batch, reranker_training_loss, train_reranker_step)
 
 __all__ = [
@@ -37,7 +37,7 @@ __all__ = [
     "NativeImageTrainingBatch", "NativeImageTrainingRecord", "prepare_native_image_training_batch",
     "NativeImageBatchStep", "train_native_image_batch",
     "NativeReferenceTrainingRecord", "NativeReferenceTrainingBatch", "NativeReferenceTrainingLoss",
-    "prepare_native_reference_training_batch", "native_reference_training_loss", "train_native_reference_step",
+    "prepare_native_reference_training_batch", "native_reference_training_loss", "train_native_reference_step",\n    "NativeReferenceEvaluationReport", "evaluate_native_reference",
     "DenseContrastiveRecord", "DenseContrastiveBatch", "RerankerTrainingRecord", "RerankerTrainingBatch",
     "NativeMemoryReranker", "prepare_dense_contrastive_batch", "dense_contrastive_loss",
     "train_dense_encoder_step", "prepare_reranker_batch", "reranker_training_loss", "train_reranker_step",
