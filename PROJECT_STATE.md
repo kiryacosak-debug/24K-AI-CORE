@@ -1,3 +1,8 @@
+## Operator-owned safe tool registry composition (2026-12-20)
+- Added the trusted environment setting `CORE_TOOL_REGISTRY_FACTORY=module:callable` and `build_environment_tool_registry`. It loads a non-empty closed registry from server-owned code, validates each returned spec, and rejects risky handlers that are not importable module-level functions. The environment executor factory can construct this registry when one is not supplied directly.
+- Authorization preflight now fails closed unless migration 0042's argument-digest column exists alongside the 0041 permission/approval schema.
+- The production registry remains an operator-owned input; no tools, permissions or approvals are auto-created. No tests, CI, merge or deployment run.
+
 ## Exact-argument tool approval hardening (2026-12-20)
 - PostgreSQL approval issuance now requires the exact JSON arguments and stores their canonical SHA-256 digest. Verification recomputes and atomically matches the digest alongside tenant, principal, invocation ID, tool name, expiry and one-use consumption.
 - Migration 0042 adds the digest constraint and revokes legacy approvals that lacked argument binding. Documentation and the A checklist now require migrations 0034, 0041 and 0042.
