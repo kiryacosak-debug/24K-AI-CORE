@@ -346,3 +346,10 @@ At the start of every work session:
 - This is a reusable source-level deployment contract, not an installed provider. Actual checkpoint/tokenizer/ontology artifacts, trained retrieval models, tool registry/scope/approval services and learning schedule remain deployment inputs.
 - Commits: `96b642c32e5b2ea7c7d6e8b7198a5356ccfe1a61`, `e8942042e30029acf8b5531a9951a22130692358`, `196803bfdbed6ce4c84187d56b8332fe1b57df98`, `eef68c3a3046e02f520dd9fdc96ed3da36195aa7`, `b03eff984d09b0921dcecd1282617e598d3a10da`.
 - No tests, CI, merge or deployment run.
+
+
+## Native identity/pose training implementation — 2026-12-20
+- Added `training/native_reference.py`: rights/provenance-aware records, bounded batch validation, supervised face/pose alignment into the native context space, pose-spread regularization, and a guarded optimizer step.
+- Exported the training contract through `core24k.training` and documented the dataset, evaluation, manifest and promotion requirements in `docs/NATIVE_REFERENCE_TRAINING.md`.
+- This advances the source training path only. No approved face/pose dataset, extractor weights, trained revision-2 projection checkpoint, signed manifest, or live inference acceptance is present or claimed. Those remain external prerequisites.
+- No tests, CI, merge, or deployment were run.
