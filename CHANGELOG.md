@@ -450,3 +450,5 @@
 ## 2026-12-19 — Safe-tool payload controls
 - Added bounded recursive JSON validation for tool inputs and outputs, mandatory result validators for mutating/external tools, and an explicit untrusted-result marker in tool execution responses.
 - No tests, CI, or deployment run.
+
+- Added a rights/provenance-aware native identity/pose projection training batch, supervised alignment objective, guarded optimizer step, and checkpoint promotion contract. This is training infrastructure only; no trained weights or dataset rights are claimed.
