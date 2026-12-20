@@ -77,3 +77,15 @@ Migration 0042 adds this binding. Existing unbound tokens are marked consumed
 during migration; they are not upgraded into approvals for unspecified
 arguments. Approval tokens must be issued by a trusted server-side approval
 flow, never by the model or by an untrusted client.
+
+
+## Operator-owned registry loading
+
+The built-in environment provider can load a closed registry from the trusted
+`CORE_TOOL_REGISTRY_FACTORY=module:callable` deployment setting.
+The factory is imported only during server composition and must return a
+non-empty `ToolRegistry` containing reviewed `ToolSpec` objects. This setting
+is not exposed to HTTP requests or model arguments. Risky handlers must be
+importable module-level server functions so the isolated runner can resolve
+them in its child process. The provider fails closed if migration 0042's
+`arguments_sha256` column is absent.
