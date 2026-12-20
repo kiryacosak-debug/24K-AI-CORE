@@ -1,3 +1,9 @@
+## Signed native reference conditioner deployment composition (2026-12-20)
+- Extended the revision-2 reference checkpoint loader to verify an operator-pinned Ed25519 manifest public key in addition to checkpoint SHA-256, architecture and exact config.
+- Added an environment dependency factory contract for face/pose extractors, tenant-bound canonical identity reference loading, profile registry and optional temporal pose loader.
+- Connected this path to the deployment composition root when the complete native image/video bundle is configured. The pre-existing custom conditioner provider remains supported and takes precedence.
+- Updated the A checklist, module registry and training documentation. This is wiring only: no extractor files, trained projection checkpoint, private temporal loader configuration or real deployment secrets are supplied. No tests, CI, merge or deployment run.
+
 ## Native identity/pose evaluation source work (2026-12-20)
 - Added held-out face/pose projection evaluation: cosine alignment for face and pose targets, pose-confidence coverage, distinct training/evaluation dataset IDs, deterministic report digest and explicit human-review gate.
 - Exported and documented the evaluator. It does not replace temporal, cross-profile, demographic or adversarial acceptance and cannot promote a checkpoint.
