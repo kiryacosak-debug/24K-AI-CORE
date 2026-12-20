@@ -51,6 +51,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Display deployment mode, outbox state and each cognitive/storage/tool/checkpoint/conditioner/worker readiness item in the UI.
 - [x] Add existing-surface controls for idempotent learning-cycle execution and recent run history without adding a separate app redesign.
 - [ ] Supply a verified cognitive checkpoint plus matching tokenizer/ontology and confirm the model-serving runtime.
+- [x] Add held-out native TTS acoustic evaluation for mel, duration, pitch and energy errors, distinct dataset IDs, deterministic report hashing, explicit objective thresholds and mandatory human review for a quality pass.
 - [ ] Configure approved ASR/TTS checkpoints and speech services; keep them native and optional until trained.
 - [ ] Confirm full audio ingest, retrieval, transcription and speech-output paths after approval.
 
