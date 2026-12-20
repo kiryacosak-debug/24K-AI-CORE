@@ -1,3 +1,8 @@
+## Native speech evaluation source work (2026-12-20)
+- ASR: added held-out CTC evaluation with corpus WER/CER, rights-attested records, distinct train/evaluation dataset IDs, deterministic SHA-256 report identity and operator-defined thresholds. Numeric thresholds do not replace human linguistic, privacy, bias or domain-coverage review.
+- TTS: added held-out teacher-forced acoustic evaluation for mel, duration, pitch and energy errors. A quality pass requires both objective thresholds and explicit human review; this does not certify naturalness, intelligibility or speaker likeness.
+- Both evaluators are source components only. No trained speech checkpoint, approved voice, evaluation corpus or production service is claimed. No tests, CI, merge or deployment run.
+
 ## Operator-owned safe tool registry composition (2026-12-20)
 - Added the trusted environment setting `CORE_TOOL_REGISTRY_FACTORY=module:callable` and `build_environment_tool_registry`. It loads a non-empty closed registry from server-owned code, validates each returned spec, and rejects risky handlers that are not importable module-level functions. The environment executor factory can construct this registry when one is not supplied directly.
 - Authorization preflight now fails closed unless migration 0042's argument-digest column exists alongside the 0041 permission/approval schema.
