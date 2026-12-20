@@ -67,6 +67,7 @@ class NativeDenseTextEncoder:
             raise ValueError("tokenizer PAD ID does not match native text encoder")
         self.model = model
         self.tokenizer = tokenizer
+        self.dimension = model.width
         self.checkpoint_fingerprint = checkpoint_fingerprint
         self.promotion_report_sha256 = promotion_report_sha256
         self.model.eval()
