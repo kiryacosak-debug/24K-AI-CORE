@@ -452,3 +452,5 @@
 - No tests, CI, or deployment run.
 
 - Added a rights/provenance-aware native identity/pose projection training batch, supervised alignment objective, guarded optimizer step, and checkpoint promotion contract. This is training infrastructure only; no trained weights or dataset rights are claimed.
+
+- Added native text dense-encoder and memory-reranker adapters, rights/provenance-aware contrastive and supervised training batches, guarded optimizer steps, and checkpoint/evaluation promotion requirements.
