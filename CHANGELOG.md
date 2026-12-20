@@ -1,3 +1,8 @@
+## 2026-12-20 — Operator-owned safe tool registry composition
+- Added `build_environment_tool_registry` and the trusted `CORE_TOOL_REGISTRY_FACTORY=module:callable` deployment contract. The factory must return a non-empty closed `ToolRegistry` of reviewed `ToolSpec` entries; risky handlers must be importable module-level server functions. The executor helper can now load this registry when one is not passed explicitly.
+- Environment authorization preflight now requires migration 0042's exact-argument digest column in addition to the 0041 grants/approval tables. No tools are auto-created or selected by the model.
+- This is source composition only; production still needs the operator's reviewed registry factory, grants, migrations and sandbox host. No tests, CI, merge or deployment run.
+
 ## 2026-12-20 — Exact-argument tool approvals
 - PostgreSQL one-use approvals now bind the authenticated tenant/principal, invocation ID, tool name and SHA-256 digest of canonical finite JSON arguments. The digest is recomputed at execution and matched atomically during token consumption, so an approved invocation cannot be modified before execution.
 - Added migration 0042. Existing tokens created without an argument digest are consumed during migration rather than grandfathered into the stronger approval contract. Updated safe-tool and migration documentation plus the A construction checklist.
