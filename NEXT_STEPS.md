@@ -46,6 +46,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add a tenant-scoped conversation manager: durable PostgreSQL listing, bounded in-memory fallback, authenticated list endpoint, and UI resume controls for older conversations.
 - [x] Connect rights-attested audio upload/normalization to cognitive orchestration and optional associative-memory ingestion.
 - [x] Keep ASR explicitly checkpoint-gated and report untrained status honestly.
+- [x] Add held-out CTC evaluation with corpus WER/CER, distinct training/evaluation dataset IDs, rights-attested records, deterministic report hashing and explicit operator thresholds; numeric pass does not replace human review or checkpoint approval.
 - [x] Expose /health liveness separately from component readiness and list exact missing dependencies.
 - [x] Display deployment mode, outbox state and each cognitive/storage/tool/checkpoint/conditioner/worker readiness item in the UI.
 - [x] Add existing-surface controls for idempotent learning-cycle execution and recent run history without adding a separate app redesign.
