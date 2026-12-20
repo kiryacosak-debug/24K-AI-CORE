@@ -56,3 +56,20 @@ cross-profile isolation. Those require a separate adversarial and human
 acceptance suite. The evaluator never promotes a checkpoint. Production use
 still requires legally approved training data, matching extractor weights,
 a signed architecture-revision-2 checkpoint and registry approval.
+
+
+## Bounded training runner
+
+`core24k.training.native_reference_runner.train_native_reference` now
+composes validated training batches, guarded optimizer steps, bounded epochs,
+gradient clipping, patience-based stopping, best-training-loss state restore,
+and the held-out evaluator. It returns per-epoch component losses, the
+held-out report and a digest of the selected in-memory state.
+
+The runner deliberately returns `checkpoint_created=false` and
+`runtime_ready=false`. It does not persist or sign weights, does not update
+the private model registry, and does not enable the inference conditioner.
+The deployment owner must still supply a real rights-cleared dataset,
+validated extractor/target generation, independent temporal and
+cross-profile acceptance, signed checkpoint packaging and explicit registry
+promotion. A low training loss or numeric held-out gate alone is not approval.
