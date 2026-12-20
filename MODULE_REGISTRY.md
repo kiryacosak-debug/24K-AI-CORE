@@ -28,3 +28,6 @@ Status meanings:
 
 No row should be promoted to Runtime-ready or Trained without explicit evidence recorded in this repository. No tests, CI, or deployment have been run without user approval.
 
+
+
+| Native identity/pose evaluation | `training/native_reference_evaluation.py` | Held-out face/pose cosine alignment, confidence coverage, deterministic report ID and mandatory human-review gate | Objective report only; real rights-cleared dataset, temporal/cross-profile acceptance, signed revision-2 checkpoint and extractor weights remain deployment requirements |
