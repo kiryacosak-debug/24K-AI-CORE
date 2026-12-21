@@ -1,3 +1,8 @@
+## 2026-12-21 — Authenticated native ASR route integration
+- Added optional `speech_recognition_service_factory(context, system)` injection to the authenticated audio-turn route. When configured, the route delegates WAV transcription to the checkpoint-gated service and marks the result approved only after a transcript is returned; the existing checkpoint-gated in-runtime path remains the fallback.
+- Deployment must provide a tenant-bound factory that selects the active approved checkpoint; no cross-tenant service reuse or trained weights are supplied by this change.
+- Source-only. No tests, CI, merge or deployment run.
+
 ## 2026-12-21 — Checkpoint-gated native WAV transcription facade
 - Added `models/speech_recognition_service.py` to connect bounded PCM-WAV normalization with the native CTC greedy decoder.
 - Serving requires an explicitly ready recognizer, tokenizer, blank ID, checkpoint ID and approval record; output includes audio digest, duration, sample-rate/channel metadata and checkpoint provenance. Invalid or non-finite logits fail closed.
