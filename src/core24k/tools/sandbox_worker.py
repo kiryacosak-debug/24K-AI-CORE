@@ -38,22 +38,30 @@ def _limits(cpu_seconds: int, memory_mb: int, max_result_bytes: int) -> None:
 def main() -> int:
     try:
         request = json.loads(sys.stdin.buffer.read(1024 * 1024))
-        if not isinstance(request, dict):
-            raise ValueError("invalid sandbox request")
-        cpu_seconds = int(request["max_cpu_seconds"])
-        memory_mb = int(request["max_memory_mb"])
-        max_result_bytes = int(request["max_result_bytes"])
+        if not isinstance(request, dict) or set(request) != {"handler_module", "handler_qualname", "context", "arguments", "max_cpu_seconds", "max_memory_mb", "max_result_bytes"}:
+            raise ValueError("invalid sandbox request schema")
+        if not isinstance(request["context"], dict) or not isinstance(request["arguments"], dict):
+            raise ValueError("invalid sandbox context or arguments")
+        if len(request["arguments"]) > 256:
+            raise ValueError("sandbox argument count exceeds limit")
+        cpu_seconds = request["max_cpu_seconds"]
+        memory_mb = request["max_memory_mb"]
+        max_result_bytes = request["max_result_bytes"]
+        if (type(cpu_seconds) is not int or not 1 <= cpu_seconds <= 300
+                or type(memory_mb) is not int or not 16 <= memory_mb <= 4096
+                or type(max_result_bytes) is not int or not 1 <= max_result_bytes <= 256 * 1024):
+            raise ValueError("sandbox resource limits are invalid")
         _limits(cpu_seconds, memory_mb, max_result_bytes)
         identity = request["context"]
         context = PrincipalContext(
             principal=ProfilePrincipal(
-                user_id=str(identity["user_id"]),
-                is_admin=bool(identity["is_admin"]),
+                user_id=identity["user_id"],
+                is_admin=identity["is_admin"],
             ),
-            tenant=TenantScope(tenant_id=str(identity["tenant_id"])),
-            issuer=str(identity["issuer"]),
-            audience=str(identity["audience"]),
-            expires_at=int(identity["expires_at"]),
+            tenant=TenantScope(tenant_id=identity["tenant_id"]),
+            issuer=identity["issuer"],
+            audience=identity["audience"],
+            expires_at=identity["expires_at"],
         )
         handler = _resolve_handler(
             str(request["handler_module"]), str(request["handler_qualname"]),
