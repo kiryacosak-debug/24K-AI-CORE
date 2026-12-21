@@ -1,3 +1,7 @@
+## Safe-tool authorization adapter integrity (2026-12-21)
+- `ToolAuthorization` now rejects non-boolean decision fields and unbounded/non-string reasons. Scope resolution accepts only a frozen set of bounded non-empty strings, and approval verification must return an exact boolean.
+- This closes a trust-boundary ambiguity for custom injected authorization adapters; it does not provision scopes, approval services, audit storage or reviewed tools. No tests, CI or deployment were run.
+
 ## Native video host-memory bound (2026-12-21)
 - MP4 encoding now converts one frame at a time and releases temporary CPU arrays after each append. The prior full-clip float32 conversion plus full-clip uint8 allocation has been removed.
 - Explicit validation errors remain distinguishable from codec/runtime failures. This reduces encoder-side peak RAM but does not reduce the model's generated output tensor or establish production GPU capacity.
