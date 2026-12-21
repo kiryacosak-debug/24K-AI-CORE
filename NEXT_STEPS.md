@@ -132,3 +132,5 @@ Continue exclusively with section A until its remaining eight items are closed o
 - [x] Align held-out reranker output validation with production adapter contract (exact candidate coverage and finite [0,1] scores).
 
 - [x] Enforce native video frame/FPS types and exact finite output tensor dimensions before quality evaluation and encoding.
+
+- [x] Bound native video inference and MP4 artifact resources: aggregate frame-pixel budget before inference, even yuv420p dimensions, encoder FPS validation and configurable artifact-size ceiling.
