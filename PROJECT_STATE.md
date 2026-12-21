@@ -515,3 +515,7 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 - Audio preprocessing now enforces absolute upload, duration, and sample-rate limits.
 - Video preprocessing enforces absolute upload, duration, frame-count, output-size, and source-pixel limits, checking both metadata and decoded frames.
 - No tests, media decoding, CI, or deployment were run.
+
+## Native speech synthesis model-output integrity (2026-12-21)
+- The TTS service now validates module parameter/device readiness, tokenizer vocabulary bounds, mel tensor shape and finiteness, and a ten-minute maximum waveform duration.
+- This improves failure containment but does not provide trained speech weights or prove voice quality. No tests, inference, CI, or deployment were run.
