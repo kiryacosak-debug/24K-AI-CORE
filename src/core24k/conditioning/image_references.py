@@ -23,11 +23,13 @@ class ReferenceAsset:
     provenance: str
 
     def validate(self) -> None:
-        if not self.reference_id.strip() or not self.content:
-            raise ValueError("reference asset ID and bytes are required")
-        if not self.rights_verified:
+        if not isinstance(self.reference_id, str) or not self.reference_id.strip():
+            raise ValueError("reference asset ID is required")
+        if not isinstance(self.content, bytes) or not self.content:
+            raise ValueError("reference asset content must be non-empty bytes")
+        if type(self.rights_verified) is not bool or not self.rights_verified:
             raise PermissionError("reference asset rights are not verified")
-        if not self.provenance.strip():
+        if not isinstance(self.provenance, str) or not self.provenance.strip():
             raise ValueError("reference asset provenance is required")
 
 
@@ -67,7 +69,7 @@ class CharacterReferenceConditioning:
         self.profile_registry = profile_registry
 
     def resolve(self, request: GenerationRequest, *, tenant_id: str, principal_context: PrincipalContext | None = None) -> ImageConditioning:
-        if not tenant_id.strip():
+        if not isinstance(tenant_id, str) or not tenant_id.strip():
             raise PermissionError("tenant scope is required")
         if principal_context is not None and principal_context.tenant.tenant_id != tenant_id:
             raise PermissionError("conditioning tenant does not match verified principal context")
@@ -101,18 +103,24 @@ class CharacterReferenceConditioning:
             asset.validate()
             if asset.reference_id != face_reference_id:
                 raise PermissionError("reference loader returned a different face asset")
+            import torch
             embedding = self.identity_extractor.extract_identity_features(asset.content)
-            if tuple(embedding.shape) != (1, 512):
-                raise ValueError("identity extractor must return a [1,512] embedding")
+            if not isinstance(embedding, torch.Tensor) or tuple(embedding.shape) != (1, 512):
+                raise ValueError("identity extractor must return a [1,512] tensor")
+            if not torch.is_floating_point(embedding) or not torch.isfinite(embedding).all():
+                raise ValueError("identity embedding must contain finite floating-point values")
             visual_inputs[self.identity_branch] = embedding.unsqueeze(1)
         if pose_reference_id:
             asset = self.asset_loader.load(pose_reference_id, tenant_id=tenant_id, principal_context=principal_context)
             asset.validate()
             if asset.reference_id != pose_reference_id:
                 raise PermissionError("reference loader returned a different pose asset")
+            import torch
             keypoints = self.pose_extractor.extract_pose_keypoints(asset.content)
-            if len(keypoints.shape) != 3 or keypoints.shape[0] != 1 or keypoints.shape[2] != 3:
-                raise ValueError("pose extractor must return [1,keypoints,3]")
+            if not isinstance(keypoints, torch.Tensor) or keypoints.ndim != 3 or keypoints.shape[0] != 1 or keypoints.shape[2] != 3:
+                raise ValueError("pose extractor must return a [1,keypoints,3] tensor")
+            if not torch.is_floating_point(keypoints) or not torch.isfinite(keypoints).all():
+                raise ValueError("pose keypoints must contain finite floating-point values")
             visual_inputs[self.pose_branch] = keypoints
         return ImageConditioning(visual_inputs=visual_inputs)
 
