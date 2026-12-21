@@ -661,3 +661,7 @@
 - Added bounded local document extraction for UTF-8 text/Markdown, PDF and DOCX; exported its API.
 - Added immutable timestamped audio/video track contracts, overlap/order validation, bounded synchronization tolerance and lookup helpers; exported the API.
 - No OCR, media decoding, tests, CI or deployment were run.
+
+## 2026-12-22 — Document ingestion connected to CORE memory
+- Added `NativeCognitiveSystem.ingest_document_experience`: bounded local text/PDF/DOCX extraction is routed through existing tenant authorization, provenance/rights validation, tokenizer and durable experience memory flow.
+- No OCR, tests, inference, CI or deployment were run.
