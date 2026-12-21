@@ -37,3 +37,8 @@ responsibility.
 ## Decoder input integrity
 
 The WAV preprocessor accepts exact `bytes` input and requires a finite positive duration limit. This prevents boolean, NaN, and infinite configuration values from bypassing resource bounds. Source-only hardening; no audio checkpoint or live transcription readiness is implied.
+
+
+## Hard resource ceilings
+
+Audio decoding now caps configured uploads at 256 MiB, duration at one hour, and target sample rates to the supported 8–48 kHz range. The duration and byte ceilings cannot be raised beyond these hard limits by configuration.
