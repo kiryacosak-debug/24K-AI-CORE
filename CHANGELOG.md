@@ -616,3 +616,8 @@
 ## 2026-12-21 — Native speech recognition output contract
 - Recognition now rejects malformed/non-floating logits, empty time dimensions, unbounded checkpoint/approval identifiers, and decoder outputs that do not contain exactly one transcript string.
 - Source-only hardening; no checkpoint inference, tests, CI, or deployment were run.
+
+## 2026-12-21 — Native media decoder hard ceilings
+- Audio: cap configurable upload size, duration, and sample-rate range to explicit hard limits.
+- Video: cap upload size, duration, frame count, output frame size, and source pixel budget; validate dimensions from metadata and decoded frames.
+- Source-only changes. No tests, decoding runs, CI, or deployment were performed.
