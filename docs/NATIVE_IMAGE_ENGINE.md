@@ -53,3 +53,13 @@ geometry evaluation, PNG encoding or private artifact storage. A malformed
 batch, wrong spatial resolution or NaN/Inf output is rejected before an
 artifact can be persisted. This is a source-level output contract; it does not
 replace trained model weights or live worker acceptance.
+
+
+## Artifact size and request-boundary checks
+
+The image adapter validates integer dimensions and applies a configurable PNG
+artifact ceiling (128 MiB by default) before the encoded bytes are handed to
+private storage. The limit is checked against the in-memory PNG buffer without
+creating an additional copy. Pixel and inference-step ceilings remain enforced
+independently. These source-level limits do not imply trained checkpoint or
+live inference readiness.
