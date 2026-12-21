@@ -527,3 +527,8 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 ## Native video engine contract hardening (2026-12-21)
 - The video engine now bounds configurable limits to absolute ceilings and validates tenant scope, tokenizer tensor/mask types, and model output shape, finiteness and normalized RGB range before evaluation/encoding.
 - No generation, tests, CI or deployment were run.
+
+## Canonical multimodal envelope validation (2026-12-22)
+- Hardened shared message contracts against boolean-as-integer media metadata, non-finite video FPS, malformed timestamps, unsupported segment objects, invalid metadata containers and non-exact schema version types.
+- Remaining envelope scope includes document parser integration, timestamped audio segments, synchronized audio/video and schema compatibility negotiation.
+- Source-only. No tests, CI or deployment were run.
