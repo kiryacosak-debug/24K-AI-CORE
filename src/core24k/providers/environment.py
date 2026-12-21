@@ -591,6 +591,85 @@ def create_environment_app() -> Any:
 
 
 
+def build_environment_tenant_cognitive_builder(
+    environ: Mapping[str, str] | None = None,
+):
+    """Compose the trusted tenant builder from operator-owned model factories.
+
+    CORE owns PostgreSQL memory, tenant isolation, dense-index binding and
+    optional audited tool injection. The operator factory supplies only the
+    verified model runtime, matching tokenizer/ontology and trained encoders.
+    """
+    env = os.environ if environ is None else environ
+    target = _required(env, "CORE_COGNITIVE_DEPENDENCIES_FACTORY")
+    if target.count(":") != 1:
+        raise ValueError("CORE_COGNITIVE_DEPENDENCIES_FACTORY must use module:callable")
+    module_name, attribute = target.split(":", 1)
+    if (
+        not module_name or not attribute
+        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", module_name)
+        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", attribute)
+    ):
+        raise ValueError("CORE_COGNITIVE_DEPENDENCIES_FACTORY is not a valid import target")
+    factory = getattr(importlib.import_module(module_name), attribute, None)
+    if not callable(factory):
+        raise TypeError("cognitive dependencies factory must be callable")
+    supplied = factory()
+    if not isinstance(supplied, Mapping):
+        raise TypeError("cognitive dependencies factory must return a mapping")
+    required = {"runtime_factory", "tokenizer_factory", "ontology_factory"}
+    if not required.issubset(supplied):
+        raise ValueError("cognitive dependencies factory omitted runtime/tokenizer/ontology factories")
+    for name in required:
+        if not callable(supplied[name]):
+            raise TypeError(f"{name} must be callable")
+    allowed_optional = {
+        "dense_encoder_factory", "reranker_factory",
+        "forecast_connection_factory", "feedback_connection_factory",
+        "semantic_connection_factory", "conversation_connection_factory",
+        "experience_connection_factory", "provenance_connection_factory",
+        "episodic_connection_factory",
+    }
+    unknown = set(supplied) - required - allowed_optional
+    if unknown:
+        raise ValueError("unknown cognitive dependency factories: " + ", ".join(sorted(unknown)))
+    dense_dimension = (
+        int(_required(env, "CORE_DENSE_EMBEDDING_DIMENSION"))
+        if env.get("CORE_DENSE_EMBEDDING_DIMENSION", "").strip() else None
+    )
+    dense_encoder_id = env.get("CORE_DENSE_ENCODER_ID", "").strip() or None
+    dense_fingerprint = env.get("CORE_DENSE_ENCODER_SHA256", "").strip() or None
+    connection_factory = _connection_factory(
+        _required(env, "CORE_DATABASE_URL"), "24k-core-cognitive",
+    )
+    from core24k.cognition.tenant_builder import (
+        TenantCognitiveBuilderConfig, TrustedTenantCognitiveBuilder,
+    )
+    options = {
+        name: supplied[name] for name in allowed_optional if name in supplied
+    }
+    if _boolean(env, "CORE_ENABLE_SAFE_TOOLS", False):
+        options["tool_executor_factory"] = (
+            lambda _context: build_environment_tool_executor(environ=env)
+        )
+    config = TenantCognitiveBuilderConfig(
+        model_id=_required(env, "CORE_COGNITIVE_MODEL_ID"),
+        dense_dimension=dense_dimension,
+        dense_encoder_id=dense_encoder_id,
+        dense_encoder_fingerprint=dense_fingerprint,
+        max_cached_tenants=int(env.get("CORE_COGNITIVE_MAX_CACHED_TENANTS", "4")),
+    )
+    builder = TrustedTenantCognitiveBuilder(
+        config=config,
+        connection_factory=lambda _context: connection_factory(),
+        runtime_factory=supplied["runtime_factory"],
+        tokenizer_factory=supplied["tokenizer_factory"],
+        ontology_factory=supplied["ontology_factory"],
+        **options,
+    )
+    return builder.as_tenant_factory()
+
+
 def build_environment_tool_authorizer(
     environ: Mapping[str, str] | None = None,
 ) -> Any:
