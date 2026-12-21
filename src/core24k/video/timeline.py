@@ -25,7 +25,7 @@ class FrameSignal:
             value = getattr(self, name)
             if value is not None and (not isfinite(value) or value < 0):
                 raise ValueError(f"{name} must be finite and non-negative")
-        if self.index < 0:
+        if type(self.index) is not int or self.index < 0:
             raise ValueError("frame index cannot be negative")
 
 @dataclass(frozen=True)
@@ -65,8 +65,10 @@ def evaluate_timeline(frames: Sequence[FrameSignal], identity_floor: float = .72
     if policy is not None and (identity_floor != .72 or body_floor != .65):
         raise ValueError("pass thresholds either through policy or legacy arguments")
     active = policy or TemporalPolicy(identity_floor=identity_floor, anatomy_floor=body_floor)
-    if not frames:
+    if not isinstance(frames, Sequence) or isinstance(frames, (str, bytes)) or not frames:
         raise ValueError("at least one frame signal is required")
+    if any(not isinstance(frame, FrameSignal) for frame in frames):
+        raise TypeError("timeline entries must be FrameSignal instances")
     ordered = sorted(frames, key=lambda frame: frame.index)
     if len({frame.index for frame in ordered}) != len(ordered):
         raise ValueError("frame indices must be unique")
