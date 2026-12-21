@@ -557,3 +557,7 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 ## Document extraction and synchronized media contracts (2026-12-22)
 - Added bounded local text/PDF/DOCX extraction and timestamped audio/video timeline records with strict ordering, overlap, duration and sync-tolerance validation.
 - OCR, actual AV decoding/synchronization and semantic perception remain open. No tests, OCR, decoding, CI or deployment were run.
+
+## Document ingestion connected to CORE memory (2026-12-22)
+- `NativeCognitiveSystem.ingest_document_experience` now extracts bounded text/PDF/DOCX input and submits it to the existing authorized, rights-verified tenant memory pipeline with explicit source/license provenance.
+- Scanned-PDF OCR and long-document chunking against model context limits remain open. No tests, inference, CI or deployment were run.
