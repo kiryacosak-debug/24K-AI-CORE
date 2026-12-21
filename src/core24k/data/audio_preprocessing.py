@@ -43,8 +43,8 @@ class AudioPreprocessor:
         if type(max_bytes) is not int or max_bytes <= 0 or max_bytes > 256 * 1024 * 1024:
             raise ValueError("max_bytes must be an integer within the 256 MiB hard limit")
         if (type(max_duration_seconds) not in (int, float)
-                or not math.isfinite(max_duration_seconds) or not 0 < max_duration_seconds <= 3600):
-            raise ValueError("max_duration_seconds must be finite and at most one hour")
+                or not math.isfinite(max_duration_seconds) or not 0 < max_duration_seconds <= 600):
+            raise ValueError("max_duration_seconds must be finite and at most ten minutes")
         self.target_sample_rate = target_sample_rate
         self.max_bytes = max_bytes
         self.max_duration_seconds = float(max_duration_seconds)
@@ -70,7 +70,7 @@ class AudioPreprocessor:
                 if compression != "NONE":
                     raise AudioPreprocessingError("only uncompressed PCM WAV is accepted")
                 duration = frame_count / source_rate if source_rate else 0.0
-                if frame_count <= 0 or duration > self.max_duration_seconds:
+                if frame_count <= 0 or duration > self.max_duration_seconds or duration > 600:
                     raise AudioPreprocessingError("audio duration is empty or exceeds the limit")
                 raw = reader.readframes(frame_count)
                 if len(raw) != frame_count * channels * sample_width:
@@ -97,6 +97,8 @@ class AudioPreprocessor:
         mono = samples.reshape(-1, channels).mean(axis=1, dtype=np.float32)
         if source_rate != self.target_sample_rate:
             target_count = max(1, round(len(mono) * self.target_sample_rate / source_rate))
+            if target_count > self.target_sample_rate * 600:
+                raise AudioPreprocessingError("resampled audio exceeds the ten-minute sample budget")
             old_positions = np.arange(len(mono), dtype=np.float64)
             new_positions = np.arange(target_count, dtype=np.float64) * source_rate / self.target_sample_rate
             mono = np.interp(new_positions, old_positions, mono).astype(np.float32)
