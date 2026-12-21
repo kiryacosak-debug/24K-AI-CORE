@@ -95,6 +95,12 @@ class ToolAuthorization:
     approved: bool
     reason: str = ""
 
+    def __post_init__(self) -> None:
+        if type(self.allowed) is not bool or type(self.approved) is not bool:
+            raise TypeError("authorization decisions must be exact booleans")
+        if not isinstance(self.reason, str) or len(self.reason) > 512:
+            raise ValueError("authorization reason must be a string of at most 512 characters")
+
 
 class ToolAuthorizer(Protocol):
     """Deployment-owned permission/approval adapter; never trust request claims."""
@@ -148,8 +154,11 @@ class ScopedToolAuthorizer:
         approval_token: str | None,
     ) -> ToolAuthorization:
         granted = self.scope_provider.scopes_for(context)
-        if not isinstance(granted, frozenset):
-            raise TypeError("scope provider must return a frozenset of scopes")
+        if not isinstance(granted, frozenset) or any(
+            not isinstance(scope, str) or not scope.strip() or len(scope) > 128
+            for scope in granted
+        ):
+            raise TypeError("scope provider must return a frozenset of bounded scope strings")
         missing = set(spec.required_scopes) - granted
         if missing:
             return ToolAuthorization(
@@ -162,8 +171,10 @@ class ScopedToolAuthorizer:
         approved = self.approval_verifier.verify(
             context=context, invocation=invocation, token=approval_token,
         )
+        if type(approved) is not bool:
+            raise TypeError("approval verifier must return an exact boolean")
         return ToolAuthorization(
-            bool(approved), bool(approved),
+            approved, approved,
             "" if approved else "approval token is invalid, expired, or not bound to this invocation",
         )
 
