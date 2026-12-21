@@ -47,3 +47,15 @@ sequence must contain exactly the requested number of frames and finite
 `[x, y, confidence]` values. It is mutually exclusive with a single pose
 anchor. This enables time-varying motion conditioning without pretending a
 single still pose is captured motion.
+
+
+## Resource and encoding limits
+
+The adapter enforces both a per-frame pixel ceiling and a total frame-pixel
+budget before model inference, preventing a valid frame count multiplied by a
+valid resolution from creating an unbounded aggregate tensor. MP4 output uses
+even frame dimensions for the configured `yuv420p` pixel format, validates the
+frame rate, and checks the temporary artifact size while encoding and before
+reading it into memory. The default encoded artifact ceiling is 512 MiB and can
+be lowered by the deployment constructor. These are source-level guardrails;
+they do not establish GPU capacity, codec availability or live video readiness.
