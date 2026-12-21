@@ -55,11 +55,11 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO core_runtime;
 DO $
 BEGIN
     IF to_regclass('public.core_schema_migrations') IS NOT NULL THEN
-        REVOKE ALL ON TABLE public.core_schema_migrations FROM core_runtime;
+        EXECUTE 'REVOKE ALL ON TABLE public.core_schema_migrations FROM core_runtime';
     END IF;
     -- Cross-tenant relay is intentionally isolated to this one outbox table.
     IF to_regclass('public.generation_resource_outbox') IS NOT NULL THEN
-        GRANT SELECT, UPDATE ON TABLE public.generation_resource_outbox TO core_outbox_relay;
+        EXECUTE 'GRANT SELECT, UPDATE ON TABLE public.generation_resource_outbox TO core_outbox_relay';
     END IF;
 END
 $;
