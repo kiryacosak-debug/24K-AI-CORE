@@ -68,6 +68,27 @@ def _architecture(model: NativeCognitiveCore) -> dict[str, Any]:
     }
 
 
+
+
+def _validated_state(state: Any, module: torch.nn.Module, label: str) -> dict[str, torch.Tensor]:
+    if not isinstance(state, Mapping) or not state:
+        raise ValueError(f"{label} checkpoint state is missing")
+    expected = module.state_dict()
+    if set(state) != set(expected):
+        raise ValueError(f"{label} checkpoint keys do not match the model")
+    clean: dict[str, torch.Tensor] = {}
+    for name, reference in expected.items():
+        value = state[name]
+        if not isinstance(value, torch.Tensor) or value.layout != torch.strided:
+            raise ValueError(f"{label} checkpoint tensor is invalid: {name}")
+        if value.shape != reference.shape or value.dtype != reference.dtype:
+            raise ValueError(f"{label} checkpoint tensor shape or dtype mismatch: {name}")
+        if value.is_floating_point() and not bool(torch.isfinite(value).all()):
+            raise ValueError(f"{label} checkpoint tensor contains non-finite values: {name}")
+        clean[name] = value
+    return clean
+
+
 def save_speech_recognition_checkpoint(
     path: str | Path, model: NativeCognitiveCore, *,
     metadata: Mapping[str, Any],
@@ -134,9 +155,11 @@ def load_approved_speech_recognition_checkpoint(
     for key in ("sample_rate", "frame_length", "hop_length"):
         if metadata[key] != architecture[key]:
             raise ValueError(f"CTC checkpoint {key} mismatch")
+    audio_state = _validated_state(payload.get("audio_encoder_state"), model.audio_encoder, "audio encoder")
+    ctc_state = _validated_state(payload.get("ctc_head_state"), model.audio_ctc_head, "CTC head")
     model.speech_recognition_ready = False
-    model.audio_encoder.load_state_dict(payload["audio_encoder_state"], strict=True)
-    model.audio_ctc_head.load_state_dict(payload["ctc_head_state"], strict=True)
+    model.audio_encoder.load_state_dict(audio_state, strict=True)
+    model.audio_ctc_head.load_state_dict(ctc_state, strict=True)
     model.audio_encoder.eval()
     model.audio_ctc_head.eval()
     model.speech_recognition_ready = True
