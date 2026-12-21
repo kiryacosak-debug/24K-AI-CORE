@@ -1,3 +1,8 @@
+## Tenant cognitive deployment wiring (2026-12-21)
+- Added a first-party environment builder for tenant-scoped cognitive composition. Operator factories provide runtime, tokenizer and ontology; CORE binds PostgreSQL memory, optional trained dense/reranker factories and optional audited Bubblewrap tool execution.
+- Safe-tool wiring is available through `CORE_ENABLE_SAFE_TOOLS`, with server-side PostgreSQL grants/approvals and an operator-owned registry. Trained artifacts, actual factory implementations, migrations and sandbox host remain external.
+- No tests or deployment were run.
+
 ## PostgreSQL migration SQL corrections (2026-12-21)
 - Corrected the PL/pgSQL function delimiters in migrations 0002 and 0039. The original single-dollar delimiters were invalid PostgreSQL dollar-quoted strings and would block a clean schema installation.
 - Corrections are source-only. The migration runner and database have not been executed.
