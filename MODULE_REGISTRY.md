@@ -43,3 +43,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 
 - **Native video output resource guardrails** — `engines/native_video.py` applies a bounded aggregate frame-pixel budget before inference, requires even MP4 frame dimensions for yuv420p, validates FPS and enforces a configurable encoded-artifact byte ceiling during temporary-file encoding and before loading the artifact into memory. Defaults: 67,108,864 total frame-pixels and 512 MiB encoded output. No inference or codec validation was run.
+
+
+- **Native image artifact bounds** — `engines/native_image.py` validates integer image dimensions and enforces a configurable PNG byte ceiling (128 MiB default) before private artifact storage, using the buffer size without an extra byte-copy. Pixel and step limits remain separate. No image inference or encoding was run.
