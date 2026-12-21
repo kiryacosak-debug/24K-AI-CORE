@@ -1,3 +1,8 @@
+## 2026-12-21 — Explicit PostgreSQL migration runner
+- Added `core24k.migrations` and the `24k-core-migrate` command. Plan mode opens no database connection; applying requires explicit `--apply` and a deployment-supplied privileged migration DSN.
+- Applies numbered SQL migrations in order under a PostgreSQL advisory lock, writes a SHA-256 ledger record atomically with each migration, refuses checksum drift, and supports optional migration 0040 via `--include-pose-sequences`.
+- No migration was executed and no tests, CI, merge or deployment were run.
+
 ## 2026-12-21 — Native retrieval checkpoint persistence
 - Added atomic save/load for dense retrieval and optional independent reranker states, with exact architecture/tokenizer binding, distinct training/evaluation dataset IDs, provenance/consent references, held-out report digest and explicit quality-gate metadata.
 - Restricted weights-only loading validates tensor keys, shapes, dtypes, finiteness and a combined state digest before invoking the trusted operator approval verifier and strict model loading. Reranker presence is explicitly bound in metadata.
