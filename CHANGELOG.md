@@ -508,3 +508,5 @@
 - Capped unified cognitive reranking batches at 128, matching the native adapter's accepted candidate bound and preventing an integration-time rejection.
 - Hardened native retrieval training so optimizer parameter ownership is checked for dense-only and joint runs, dense/reranker training records cannot overlap, and dense/reranker models cannot share trainable parameters in one run.
 - No tests, CI or deployment were run.
+
+- Corrected Recall@1 to use item-level recall (relevant items retrieved divided by all relevant items), consistent with Recall@5 rather than hit-rate semantics.
