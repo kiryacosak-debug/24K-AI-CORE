@@ -392,3 +392,9 @@ At the start of every work session:
 - Added a checkpoint/approval-gated speech recognition facade joining the existing bounded WAV normalizer and native CTC decoder.
 - The service reports source digest and audio metadata with the transcript and fails closed unless the recognizer explicitly advertises approved readiness. Upload ownership, rights attestation, durable private storage and actual trained ASR weights remain external requirements.
 - Source-only construction; no tests, CI, merge or deployment run.
+
+
+## Authenticated native ASR route integration (2026-12-21)
+- The audio-turn gateway now accepts an optional tenant/system-scoped speech recognition service factory and delegates transcription to its checkpoint-gated WAV facade when configured.
+- The existing active-model CTC route remains available as fallback. Deployment must supply a tenant-bound factory and approved trained checkpoint; no trained weights or runtime readiness are claimed.
+- No tests, CI, merge or deployment run.
