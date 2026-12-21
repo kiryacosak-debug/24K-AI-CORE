@@ -402,3 +402,6 @@ At the start of every work session:
 
 ## Native speech synthesis isolation update
 The authenticated native speech generation route now supports a deployment-owned factory receiving the authenticated principal and resolved private profile. Multi-tenant deployments can construct a separate approved native voice service per tenant/profile rather than sharing a process-global service. The static service remains only as an explicit single-tenant compatibility option. This is source-level wiring; approved acoustic/vocoder weights and deployment factory remain external dependencies. No tests, CI, or deployment were run.
+
+
+The audio-turn gateway now routes an approved ASR transcript into the cognitive dialogue prompt when no separate text message is supplied. Explicit caller text remains primary, and the original waveform continues through the acoustic perception path. This closes a source-level transcript-to-dialogue wiring gap; it does not validate trained ASR quality or replace live acceptance.
