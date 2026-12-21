@@ -31,3 +31,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 
 | Native identity/pose evaluation | `training/native_reference_evaluation.py` | Held-out face/pose cosine alignment, confidence coverage, deterministic report ID and mandatory human-review gate | Objective report only; real rights-cleared dataset, temporal/cross-profile acceptance, signed revision-2 checkpoint and extractor weights remain deployment requirements |
+
+
+| Native retrieval evaluation | `core24k.training.native_retrieval_evaluation` | Held-out Recall@1/5, MRR and NDCG@5 for dense encoder and optional tenant-scoped reranker; provenance, rights, dataset separation and checkpoint-report digest validation | Does not train/promote models; trained approved checkpoints, held-out data, operator thresholds and deployment injection remain required |
