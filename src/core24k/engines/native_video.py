@@ -62,6 +62,10 @@ class NativeVideoEngine:
         limits = (max_frames, max_pixels, max_total_frame_pixels, max_encoded_bytes, max_steps)
         if any(type(value) is not int or value < 1 for value in limits):
             raise ValueError("video generation limits must be positive integers")
+        if (max_frames > 128 or max_pixels > 4_194_304
+                or max_total_frame_pixels > 67_108_864
+                or max_encoded_bytes > 512 * 1024 * 1024 or max_steps > 100):
+            raise ValueError("video generation limits exceed the native engine hard ceilings")
         if max_total_frame_pixels < max_pixels:
             raise ValueError("total frame-pixel budget must allow at least one maximum-size frame")
         self.model = model
@@ -166,8 +170,8 @@ class NativeVideoEngine:
             raise RuntimeError("native video engine is unavailable until an approved trained checkpoint is loaded")
         if self.require_temporal_evaluation and self.temporal_evaluator is None:
             raise RuntimeError("native video generation requires configured per-frame temporal and identity evaluation")
-        if not tenant_id or not tenant_id.strip():
-            raise PermissionError("authenticated tenant scope is required for video artifacts")
+        if not isinstance(tenant_id, str) or not tenant_id.strip() or len(tenant_id) > 256:
+            raise PermissionError("authenticated bounded tenant scope is required for video artifacts")
         frames = request.frames
         fps = request.fps
         if type(frames) is not int or frames < 2 or frames > self.max_frames:
@@ -196,12 +200,17 @@ class NativeVideoEngine:
             else None
         )
         input_ids, attention_mask = self.tokenizer.encode([request.prompt])
+        if not isinstance(input_ids, torch.Tensor) or input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] < 1:
+            raise ValueError("tokenizer must return non-empty input_ids with shape [1, sequence]")
+        if not input_ids.dtype in (torch.int32, torch.int64):
+            raise ValueError("tokenizer input_ids must use an integer tensor dtype")
         if input_ids.ndim != 2 or input_ids.shape[0] != 1:
             raise ValueError("tokenizer must return input_ids with shape [1, sequence]")
-        if attention_mask is not None and attention_mask.shape != input_ids.shape:
-            raise ValueError("tokenizer attention mask must match input_ids")
-        import torch
-        parameter = next(self.model.parameters())
+        if attention_mask is not None and (not isinstance(attention_mask, torch.Tensor) or attention_mask.shape != input_ids.shape):
+            raise ValueError("tokenizer attention mask must be a tensor matching input_ids")
+        parameter = next(self.model.parameters(), None)
+        if parameter is None:
+            raise RuntimeError("native video model has no parameters")
         generator = torch.Generator(device=parameter.device)
         generator.manual_seed(0 if request.seed is None else request.seed)
         self.model.eval()
@@ -222,12 +231,14 @@ class NativeVideoEngine:
                 ),
             )
         expected_shape = (1, frames, 3, request.height, request.width)
-        if tuple(output.shape) != expected_shape:
+        if not isinstance(output, torch.Tensor) or tuple(output.shape) != expected_shape:
             raise RuntimeError(
                 "native video model returned an invalid frame batch or spatial resolution"
             )
         if not bool(torch.isfinite(output).all()):
             raise RuntimeError("native video model returned non-finite frame values")
+        if bool((output < 0).any()) or bool((output > 1).any()):
+            raise RuntimeError("native video model returned frames outside the normalized RGB range [0,1]")
         quality = None
         temporal_metadata = {"status": "not_configured"}
         temporal_evaluator = self.temporal_evaluator
