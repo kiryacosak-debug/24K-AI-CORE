@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 import re
+import json
 from typing import Mapping, TypeAlias
 
 
@@ -77,7 +78,7 @@ class ImageSegment:
             or self.width <= 0 or self.height <= 0
         ):
             raise ValueError("image dimensions must be positive integers")
-        if self.detail not in {"auto", "low", "high"}:
+        if not isinstance(self.detail, str) or self.detail not in {"auto", "low", "high"}:
             raise ValueError("image detail must be auto, low, or high")
 
 
@@ -100,10 +101,12 @@ class VideoSegment:
     fps: float | None = None
 
     def __post_init__(self) -> None:
-        if not self.frames or len(self.frames) > _MAX_VIDEO_FRAMES:
+        if not isinstance(self.frames, tuple) or not self.frames or len(self.frames) > _MAX_VIDEO_FRAMES:
             raise ValueError("video must contain between 1 and 10000 sampled frames")
-        if self.mime_type not in {"video/mp4", "video/webm", "video/quicktime"}:
+        if not isinstance(self.mime_type, str) or self.mime_type not in {"video/mp4", "video/webm", "video/quicktime"}:
             raise ValueError("unsupported video MIME type")
+        if any(not isinstance(frame, VideoFrame) for frame in self.frames):
+            raise TypeError("video frames must be VideoFrame instances")
         timestamps = [frame.timestamp_ms for frame in self.frames]
         if timestamps != sorted(set(timestamps)):
             raise ValueError("video frame timestamps must be strictly increasing")
@@ -180,8 +183,14 @@ class ToolCallProposal:
     def __post_init__(self) -> None:
         _required_id(self.call_id, "call_id")
         _required_id(self.tool_name, "tool_name")
-        if not isinstance(self.arguments_json, str) or len(self.arguments_json) > 64_000:
+        if not isinstance(self.arguments_json, str) or len(self.arguments_json.encode("utf-8")) > 64_000:
             raise ValueError("tool arguments must be JSON text up to 64 KiB")
+        try:
+            arguments = json.loads(self.arguments_json, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)))
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise ValueError("tool arguments must be valid finite JSON") from exc
+        if not isinstance(arguments, dict):
+            raise ValueError("tool call arguments must decode to a JSON object")
 
 
 @dataclass(frozen=True)
@@ -218,6 +227,10 @@ class MultimodalMessage:
         _required_id(self.tenant_id, "tenant_id")
         if not isinstance(self.role, MessageRole):
             raise ValueError("role must be a MessageRole")
+        if not isinstance(self.tool_call_proposals, tuple) or any(not isinstance(item, ToolCallProposal) for item in self.tool_call_proposals):
+            raise TypeError("tool_call_proposals must be a tuple of ToolCallProposal instances")
+        if not isinstance(self.tool_results, tuple) or any(not isinstance(item, ToolResultSegment) for item in self.tool_results):
+            raise TypeError("tool_results must be a tuple of ToolResultSegment instances")
         if not self.segments and not self.tool_call_proposals and not self.tool_results:
             raise ValueError("message must contain content or a tool exchange")
         if not isinstance(self.segments, tuple) or any(not isinstance(segment, (TextSegment, ImageSegment, VideoSegment, AudioSegment, DocumentSegment)) for segment in self.segments):
