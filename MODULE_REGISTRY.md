@@ -38,3 +38,5 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 | Native retrieval training runner | `core24k.training.native_retrieval_runner` | Bounded dense-encoder and optional reranker epochs, train/held-out ID separation, best in-memory state restore and state digests | No checkpoint persistence/promotion or runtime readiness; requires rights-cleared data and operator checkpoint pipeline |
 
 | Cognitive dense/reranker fusion integration | `core24k.memory.CognitiveMemory.retrieve_unified` | Candidate batch is capped at the native reranker adapter's 128-item limit, preventing runtime mismatch when hybrid retrieval produces larger candidate pools | Learned reranking remains opt-in and requires promoted deployment weights |
+
+- Native video execution now rejects boolean/non-integer frame and FPS values, and verifies the generated tensor exactly matches `[1, frames, 3, height, width]` with finite values before temporal evaluation or MP4 encoding.
