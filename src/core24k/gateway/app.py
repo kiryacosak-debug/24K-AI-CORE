@@ -246,6 +246,7 @@ def create_app(
     cognitive_system: object | None = None,
     cognitive_system_factory: Callable[[PrincipalContext], object] | None = None,
     speech_synthesis_service: object | None = None,
+    speech_recognition_service_factory: Callable[[PrincipalContext, object], object] | None = None,
     image_model_registry: ModelRegistry | None = None,
     image_runtime_manager: RuntimeManager | None = None,
     video_model_registry: ModelRegistry | None = None,
@@ -487,6 +488,8 @@ def create_app(
     app.state.remote_worker_enabled = resource_scheduler is not None
     if cognitive_system_factory is not None and not callable(cognitive_system_factory):
         raise TypeError("cognitive_system_factory must be callable")
+    if speech_recognition_service_factory is not None and not callable(speech_recognition_service_factory):
+        raise TypeError("speech_recognition_service_factory must be callable")
     app.state.cognitive_enabled = cognitive_system is not None or cognitive_system_factory is not None
     app.state.native_image_generation_enabled = image_model_registry is not None
     app.state.native_video_generation_enabled = video_model_registry is not None
@@ -707,7 +710,19 @@ def create_app(
             waveform = torch.from_numpy(normalized.waveform).unsqueeze(0).to(device=device)
             transcription = None
             transcription_status = "not_trained"
-            if getattr(model, "speech_recognition_ready", False) is True:
+            if speech_recognition_service_factory is not None:
+                try:
+                    speech_service = speech_recognition_service_factory(context, system)
+                    transcribed = speech_service.transcribe_wav(content)
+                    transcription = getattr(transcribed, "transcript", None)
+                    if not isinstance(transcription, str):
+                        raise RuntimeError("speech service returned an invalid transcript")
+                    transcription_status = "checkpoint_approved"
+                except (ValueError, TypeError) as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
+                except (PermissionError, RuntimeError) as exc:
+                    raise HTTPException(status_code=503, detail="approved native speech recognition is unavailable") from exc
+            elif getattr(model, "speech_recognition_ready", False) is True:
                 from core24k.models.speech_recognition import ctc_greedy_decode
                 model.eval()
                 with torch.inference_mode():
