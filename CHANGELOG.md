@@ -630,3 +630,7 @@
 ## 2026-12-21 — Native media absolute duration ceilings
 - Audio and video decoders now enforce an absolute ten-minute duration ceiling independent of caller-supplied settings. Audio also checks the resampled sample budget before interpolation allocation.
 - Source-only changes. No tests, media decoding, CI, or deployment were run.
+
+## 2026-12-21 — Native video engine contract hardening
+- Enforced absolute native engine ceilings for frames, per-frame/total pixels, encoded bytes and inference steps. Validated tenant identity, tokenizer tensors/masks, and exact finite normalized RGB model output before evaluation and artifact encoding.
+- Source-only. No tests, generation, CI, or deployment were run.
