@@ -47,6 +47,8 @@ class NativeVideoEngine:
         require_temporal_evaluation: bool = True,
         max_frames: int = 128,
         max_pixels: int = 4_194_304,
+        max_total_frame_pixels: int = 67_108_864,
+        max_encoded_bytes: int = 512 * 1024 * 1024,
         max_steps: int = 100,
     ) -> None:
         if not callable(getattr(model, "generate", None)):
@@ -57,8 +59,11 @@ class NativeVideoEngine:
             raise TypeError("a video ModelInfo manifest is required")
         if not callable(getattr(artifact_store, "put", None)):
             raise TypeError("artifact_store must provide put()")
-        if min(max_frames, max_pixels, max_steps) < 1:
-            raise ValueError("video generation limits must be positive")
+        limits = (max_frames, max_pixels, max_total_frame_pixels, max_encoded_bytes, max_steps)
+        if any(type(value) is not int or value < 1 for value in limits):
+            raise ValueError("video generation limits must be positive integers")
+        if max_total_frame_pixels < max_pixels:
+            raise ValueError("total frame-pixel budget must allow at least one maximum-size frame")
         self.model = model
         self.tokenizer = tokenizer
         self._info = info
@@ -71,6 +76,8 @@ class NativeVideoEngine:
         self.temporal_policy = temporal_policy or TemporalPolicy()
         self.max_frames = max_frames
         self.max_pixels = max_pixels
+        self.max_total_frame_pixels = max_total_frame_pixels
+        self.max_encoded_bytes = max_encoded_bytes
         self.max_steps = max_steps
         self._capabilities = EngineCapabilities(
             implementation_id="core24k.native-video.v1",
@@ -92,7 +99,13 @@ class NativeVideoEngine:
         return task in self._capabilities.tasks
 
     @staticmethod
-    def _encode_mp4(frames: Any, *, fps: int) -> bytes:
+    def _encode_mp4(
+        frames: Any, *, fps: int, max_encoded_bytes: int,
+    ) -> bytes:
+        if type(fps) is not int or not 1 <= fps <= 60:
+            raise ValueError("fps must be an integer between 1 and 60")
+        if type(max_encoded_bytes) is not int or max_encoded_bytes < 1:
+            raise ValueError("encoded video byte limit must be a positive integer")
         try:
             import numpy as np
             import imageio.v2 as imageio
@@ -101,6 +114,10 @@ class NativeVideoEngine:
         values = frames.detach().to(device="cpu", dtype=__import__("torch").float32).numpy()
         if values.ndim != 4 or values.shape[1] != 3 or not np.isfinite(values).all():
             raise ValueError("decoded video must be finite [T,3,H,W] RGB")
+        if values.shape[0] < 2 or values.shape[2] < 2 or values.shape[3] < 2:
+            raise ValueError("video requires at least two frames and non-empty dimensions")
+        if values.shape[2] % 2 or values.shape[3] % 2:
+            raise ValueError("MP4 yuv420p encoding requires even frame width and height")
         pixels = np.rint(
             np.clip(np.transpose(values, (0, 2, 3, 1)), 0.0, 1.0) * 255.0
         ).astype(np.uint8)
@@ -114,8 +131,16 @@ class NativeVideoEngine:
             ) as writer:
                 for frame in pixels:
                     writer.append_data(frame)
+                    if os.path.getsize(path) > max_encoded_bytes:
+                        raise ValueError("encoded video exceeds the configured artifact size limit")
+            encoded_size = os.path.getsize(path)
+            if encoded_size < 1 or encoded_size > max_encoded_bytes:
+                raise ValueError("encoded video has an invalid or excessive artifact size")
             with open(path, "rb") as handle:
-                return handle.read()
+                content = handle.read(max_encoded_bytes + 1)
+            if len(content) != encoded_size:
+                raise RuntimeError("encoded video changed while being read")
+            return content
         except Exception as exc:
             raise RuntimeError("MP4 encoding failed; verify the approved ffmpeg runtime") from exc
         finally:
@@ -138,8 +163,15 @@ class NativeVideoEngine:
             raise ValueError(f"frames must be an integer between 2 and {self.max_frames}")
         if type(fps) is not int or fps < 1 or fps > 60:
             raise ValueError("fps must be an integer between 1 and 60")
-        if request.width * request.height > self.max_pixels:
-            raise ValueError("requested video exceeds configured pixel limit")
+        if type(request.width) is not int or type(request.height) is not int:
+            raise ValueError("video width and height must be integers")
+        if request.width % 2 or request.height % 2:
+            raise ValueError("MP4 yuv420p encoding requires even frame width and height")
+        frame_pixels = request.width * request.height
+        if frame_pixels > self.max_pixels:
+            raise ValueError("requested video exceeds configured per-frame pixel limit")
+        if frames * frame_pixels > self.max_total_frame_pixels:
+            raise ValueError("requested video exceeds configured total frame-pixel budget")
         steps = request.parameters.get("steps", 30)
         if isinstance(steps, bool) or not isinstance(steps, int) or not 1 <= steps <= self.max_steps:
             raise ValueError(f"steps must be an integer in [1, {self.max_steps}]")
@@ -256,7 +288,9 @@ class NativeVideoEngine:
                     metadata={"temporal_quality": temporal_metadata},
                     quality=quality,
                 )
-        encoded = self._encode_mp4(output[0], fps=fps)
+        encoded = self._encode_mp4(
+            output[0], fps=fps, max_encoded_bytes=self.max_encoded_bytes,
+        )
         digest = sha256(encoded).hexdigest()
         store_kwargs = {}
         if "principal_context" in signature(self.artifact_store.put).parameters:
