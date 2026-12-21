@@ -552,3 +552,11 @@
 
 - Reject invalid frame/FPS types and enforce exact generated batch/channel/spatial dimensions plus finite frame values before evaluation and artifact encoding.
 - No tests, CI or deployment were run.
+
+
+## 2026-12-21 — Native video resource and artifact bounds
+
+- Added a total frame-pixel budget in addition to the per-frame limit, checked before model inference.
+- Required even frame dimensions for yuv420p MP4 output and validated FPS at the encoder boundary.
+- Added a configurable encoded-artifact byte ceiling checked during frame writing and before reading the completed temporary file into memory.
+- No tests, CI, model inference, codec execution or deployment were run.
