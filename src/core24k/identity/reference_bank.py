@@ -31,6 +31,22 @@ class IdentityReferenceBank:
         self._references: dict[str, IdentityReference] = {}
 
     def add(self, reference: IdentityReference) -> None:
+        if not isinstance(reference, IdentityReference):
+            raise TypeError("reference must be an IdentityReference")
+        for name in ("reference_id", "character_id", "asset_uri"):
+            value = getattr(reference, name)
+            if not isinstance(value, str) or not value.strip() or len(value) > 2048:
+                raise ValueError(f"{name} must be a bounded non-empty string")
+        if type(reference.canonical_version) is not int or reference.canonical_version < 1:
+            raise ValueError("canonical_version must be a positive integer")
+        if type(reference.rights_verified) is not bool:
+            raise ValueError("rights_verified must be boolean")
+        if reference.rights_verified and not reference.rights_provenance.strip():
+            raise PermissionError("verified reference rights require provenance")
+        if reference.quality_score is not None and (type(reference.quality_score) not in (int, float) or not 0 <= reference.quality_score <= 1):
+            raise ValueError("quality_score must be in [0,1]")
+        if not isinstance(reference.view_angle, ViewAngle):
+            raise ValueError("view_angle must be a ViewAngle")
         if reference.reference_id in self._references:
             raise ValueError("reference IDs are immutable; create a new versioned ID")
         self._references[reference.reference_id] = reference
