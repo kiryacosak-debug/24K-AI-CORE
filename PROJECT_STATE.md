@@ -1,3 +1,8 @@
+## PostgreSQL migration runner (2026-12-21)
+- Added an explicit CLI that prints a plan without connecting by default and requires `--apply` plus deployment-supplied privileged migration credentials to change a database.
+- Applies migrations in order under an advisory lock, records SHA-256 checksums atomically, rejects historical checksum drift and makes optional pose-sequence migration 0040 explicit.
+- The runner has not been executed. Database migration, bucket provisioning, secret injection and role creation remain deployment actions.
+
 ## Native retrieval checkpoint lifecycle (2026-12-21)
 - Added atomic checkpoint persistence for the native dense text encoder and optional independent reranker. Metadata binds tokenizer configuration, distinct train/evaluation dataset IDs, consent/provenance references, held-out evaluation-report digest, quality-gate result and explicit reranker presence.
 - Restricted weights-only loading validates architecture, exact tensor keys/shapes/dtypes/finiteness and a combined state digest before trusted approval verification and strict model loading.
