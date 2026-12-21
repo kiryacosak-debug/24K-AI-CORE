@@ -549,3 +549,7 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 
 ## Private media storage boundary hardening (2026-12-22)
 - Hardened image decoder resource configuration and native artifact storage input validation. No real uploads, tests, CI or deployment were run.
+
+## Bounded document text extraction (2026-12-22)
+- Added local in-memory extraction for text/Markdown, PDF and DOCX with strict upload, page, ZIP archive, XML and text budgets; no URL/path resolution or document execution. PDF requires optional pypdf.
+- Scanned-document OCR and semantic parsing remain separate capabilities. No tests, OCR, CI or deployment were run.
