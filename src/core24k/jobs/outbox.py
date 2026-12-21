@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import time
 from threading import Event
 from typing import Callable, Protocol
@@ -48,6 +49,53 @@ def resource_request_for_job(job: GenerationJob) -> dict[str, object]:
     }
 
 
+def _resource_request_from_payload(payload: object) -> ResourceRequest:
+    """Decode persisted dispatch data without permissive Python type coercion."""
+    if not isinstance(payload, dict):
+        raise ValueError("outbox payload must be an object")
+    required = {
+        "request_id", "tenant_id", "operation", "memory_mb",
+        "required_capabilities", "priority", "submitted_at",
+        "minimum_vram_mb", "minimum_ram_mb", "requires_gpu",
+        "supported_devices", "max_attempts", "input_refs", "parameters",
+    }
+    if set(payload) != required:
+        raise ValueError("outbox payload fields do not match the resource request contract")
+    for name in ("request_id", "tenant_id", "operation"):
+        value = payload[name]
+        if not isinstance(value, str) or not value.strip() or len(value) > 256:
+            raise ValueError(name + " must be a bounded non-empty string")
+    for name in ("memory_mb", "priority", "minimum_vram_mb", "minimum_ram_mb", "max_attempts"):
+        if type(payload[name]) is not int:
+            raise ValueError(name + " must be an integer")
+    submitted_at = payload["submitted_at"]
+    if isinstance(submitted_at, bool) or not isinstance(submitted_at, (int, float)) or not math.isfinite(submitted_at):
+        raise ValueError("submitted_at must be finite")
+    if type(payload["requires_gpu"]) is not bool:
+        raise ValueError("requires_gpu must be a boolean")
+    def string_sequence(name: str, allow_empty: bool) -> tuple[str, ...]:
+        value = payload[name]
+        if not isinstance(value, list) or (not allow_empty and not value):
+            raise ValueError(name + " must be a valid list")
+        if any(not isinstance(item, str) or not item.strip() or len(item) > 256 for item in value):
+            raise ValueError(name + " must contain bounded non-empty strings")
+        return tuple(value)
+    capabilities = string_sequence("required_capabilities", True)
+    devices = string_sequence("supported_devices", False)
+    input_refs = string_sequence("input_refs", True)
+    parameters = payload["parameters"]
+    if not isinstance(parameters, dict) or any(not isinstance(key, str) for key in parameters):
+        raise ValueError("parameters must be a JSON object with string keys")
+    return ResourceRequest(
+        request_id=payload["request_id"], tenant_id=payload["tenant_id"],
+        operation=payload["operation"], memory_mb=payload["memory_mb"],
+        required_capabilities=frozenset(capabilities), priority=payload["priority"],
+        submitted_at=float(submitted_at), minimum_vram_mb=payload["minimum_vram_mb"],
+        minimum_ram_mb=payload["minimum_ram_mb"], requires_gpu=payload["requires_gpu"],
+        supported_devices=devices, max_attempts=payload["max_attempts"],
+        input_refs=input_refs, parameters=parameters,
+    )
+
 class ResourceScheduler(Protocol):
     def submit(self, request: ResourceRequest) -> None: ...
 
@@ -81,8 +129,10 @@ class GenerationResourceOutboxDispatcher:
         lease_seconds: int = 30,
         max_attempts: int = 12,
     ) -> None:
-        if not 1 <= lease_seconds <= 300 or not 1 <= max_attempts <= 100:
-            raise ValueError("invalid outbox dispatcher limits")
+        if type(lease_seconds) is not int or not 1 <= lease_seconds <= 300:
+            raise ValueError("lease_seconds must be an integer between 1 and 300")
+        if type(max_attempts) is not int or not 1 <= max_attempts <= 100:
+            raise ValueError("max_attempts must be an integer between 1 and 100")
         self.repository = repository
         self.scheduler = scheduler
         self.clock = clock
@@ -90,47 +140,43 @@ class GenerationResourceOutboxDispatcher:
         self.max_attempts = max_attempts
 
     def dispatch_once(self, *, limit: int = 20) -> int:
-        now = float(self.clock())
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("dispatch limit must be an integer between 1 and 100")
+        now = self.clock()
+        if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+            raise ValueError("outbox clock must return a finite timestamp")
+        now = float(now)
         rows = self.repository.claim_resource_outbox(
             now=now, lease_seconds=self.lease_seconds, limit=limit,
         )
         dispatched = 0
         for row in rows:
-            event_id = str(row["event_id"])
-            lease_token = str(row["lease_token"])
+            event_id = row.get("event_id")
+            lease_token = row.get("lease_token")
+            if (
+                not isinstance(event_id, str) or not event_id.strip() or len(event_id) > 128
+                or not isinstance(lease_token, str) or not lease_token.strip() or len(lease_token) > 256
+            ):
+                continue
             try:
-                payload = row["payload"]
-                if not isinstance(payload, dict):
-                    raise ValueError("outbox payload must be an object")
-                request = ResourceRequest(
-                    request_id=str(payload["request_id"]),
-                    tenant_id=str(payload["tenant_id"]),
-                    operation=str(payload["operation"]),
-                    memory_mb=int(payload["memory_mb"]),
-                    required_capabilities=frozenset(str(item) for item in payload["required_capabilities"]),
-                    priority=int(payload["priority"]),
-                    submitted_at=float(payload["submitted_at"]),
-                    minimum_vram_mb=int(payload["minimum_vram_mb"]),
-                    minimum_ram_mb=int(payload["minimum_ram_mb"]),
-                    requires_gpu=bool(payload["requires_gpu"]),
-                    supported_devices=tuple(str(item) for item in payload["supported_devices"]),
-                    max_attempts=int(payload["max_attempts"]),
-                    input_refs=tuple(str(item) for item in payload["input_refs"]),
-                    parameters=dict(payload["parameters"]),
-                )
+                request = _resource_request_from_payload(row.get("payload"))
                 self.scheduler.submit(request)
-                self.repository.mark_resource_outbox_dispatched(
-                    event_id, lease_token, now=float(self.clock()),
-                )
+                completed_at = self.clock()
+                if isinstance(completed_at, bool) or not isinstance(completed_at, (int, float)) or not math.isfinite(completed_at):
+                    raise ValueError("outbox clock must return a finite timestamp")
+                self.repository.mark_resource_outbox_dispatched(event_id, lease_token, now=float(completed_at))
                 dispatched += 1
             except Exception:
-                attempt = int(row["attempt"])
+                attempt = row.get("attempt")
+                if type(attempt) is not int or attempt < 1:
+                    attempt = self.max_attempts
+                retry_at = self.clock()
+                if isinstance(retry_at, bool) or not isinstance(retry_at, (int, float)) or not math.isfinite(retry_at):
+                    raise ValueError("outbox clock must return a finite timestamp")
                 delay = min(300.0, 2.0 ** min(max(attempt - 1, 0), 8))
-                self.repository.retry_resource_outbox(
-                    event_id, lease_token, now=float(self.clock()),
-                    error_code="resource_dispatch_failed", retry_delay=delay,
-                    max_attempts=self.max_attempts,
-                )
+                self.repository.retry_resource_outbox(event_id, lease_token, now=float(retry_at),
+                    error_code="resource_dispatch_failed", retry_delay=delay, max_attempts=self.max_attempts)
+
         return dispatched
 
 
