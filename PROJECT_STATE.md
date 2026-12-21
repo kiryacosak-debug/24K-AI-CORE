@@ -1,3 +1,8 @@
+## Native retrieval checkpoint lifecycle (2026-12-21)
+- Added atomic checkpoint persistence for the native dense text encoder and optional independent reranker. Metadata binds tokenizer configuration, distinct train/evaluation dataset IDs, consent/provenance references, held-out evaluation-report digest, quality-gate result and explicit reranker presence.
+- Restricted weights-only loading validates architecture, exact tensor keys/shapes/dtypes/finiteness and a combined state digest before trusted approval verification and strict model loading.
+- This is a source lifecycle, not a trained or promoted model. Actual weights, independently judged held-out evidence, signed operator approval, approved dataset rights and tenant-bound provider injection remain external. No tests, CI, merge or deployment run.
+
 ## Signed native reference conditioner deployment composition (2026-12-20)
 - Extended the revision-2 reference checkpoint loader to verify an operator-pinned Ed25519 manifest public key in addition to checkpoint SHA-256, architecture and exact config.
 - Added an environment dependency factory contract for face/pose extractors, tenant-bound canonical identity reference loading, profile registry and optional temporal pose loader.
