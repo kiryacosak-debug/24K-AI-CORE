@@ -35,14 +35,15 @@ class ImageSanitizer:
         max_dimension: int = 10_000,
         max_pixels: int = 40_000_000,
     ) -> None:
-        if min(max_bytes, max_dimension, max_pixels) <= 0:
-            raise ValueError("image limits must be positive")
+        if (any(type(value) is not int or value <= 0 for value in (max_bytes, max_dimension, max_pixels))
+                or max_bytes > 64 * 1024 * 1024 or max_dimension > 12_000 or max_pixels > 100_000_000):
+            raise ValueError("image limits must be positive integers within absolute safety ceilings")
         self.max_bytes = max_bytes
         self.max_dimension = max_dimension
         self.max_pixels = max_pixels
 
     def sanitize(self, content: bytes) -> SanitizedImage:
-        if not isinstance(content, bytes) or not content:
+        if type(content) is not bytes or not content:
             raise ImageValidationError("image content must be non-empty bytes")
         if len(content) > self.max_bytes:
             raise ImageValidationError("image exceeds the upload byte limit")
