@@ -101,7 +101,7 @@ def _metrics(rows: Sequence[tuple[tuple[int, ...], tuple[int, ...]]]) -> Retriev
         relevant = {index for index, value in enumerate(relevance) if value > 0}
         top1 = order[:1]
         top5 = order[:5]
-        recall1 += float(bool(relevant.intersection(top1)))
+        recall1 += len(relevant.intersection(top1)) / len(relevant)
         recall5 += len(relevant.intersection(top5)) / len(relevant)
         first = next((rank for rank, index in enumerate(order, 1) if index in relevant), None)
         reciprocal += 0.0 if first is None else 1.0 / first
