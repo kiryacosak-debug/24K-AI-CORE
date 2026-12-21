@@ -109,3 +109,7 @@ Tenant-bound image/video conditioning now bounds tenant and reference payload id
 
 ## Canonical identity and native image engine hardening
 Character identity profiles now enforce bounded identifiers, exact version types and bounded string attributes. Canonical reference registration validates reference types, canonical versions, view-angle enums, quality scores and rights provenance before immutable insertion. The native image engine enforces absolute pixel/byte/step ceilings, authenticated tenant/principal agreement, bounded dimensions aligned to model stride and finite decoded output within the supported VAE range.
+
+
+## Canonical reference rights enforcement
+Image and video conditioning now require both face and pose references to exist in the canonical reference bank, carry explicit verified rights provenance and belong to the selected character profile before tenant-bound asset loading. Previously only the face reference was guaranteed to be checked against the canonical bank; pose references now pass the same governance gate.
