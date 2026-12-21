@@ -1,3 +1,7 @@
+## Native image output contract (2026-12-21)
+- The native image adapter now checks tensor type, exact `[1,3,H,W]` output dimensions against the request, and finite pixel values before any quality evaluation or artifact write.
+- Trained model weights and live Generate/Edit acceptance remain external/unverified. No tests, CI or deployment were run.
+
 ## PostgreSQL migration runner (2026-12-21)
 - Added an explicit CLI that prints a plan without connecting by default and requires `--apply` plus deployment-supplied privileged migration credentials to change a database.
 - Applies migrations in order under an advisory lock, records SHA-256 checksums atomically, rejects historical checksum drift and makes optional pose-sequence migration 0040 explicit.
