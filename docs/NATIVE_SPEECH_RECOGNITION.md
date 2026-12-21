@@ -66,3 +66,12 @@ The `/v1/cognition/audio/turn` route accepts an optional deployment-owned `speec
 
 ## Dialogue routing
 When no separate text message is supplied, the authenticated audio-turn route now includes the approved recognizer's transcript in the cognitive dialogue prompt, clearly labeling it as user-provided speech rather than system instructions. When a caller supplies a text message, that explicit message remains primary; the audio waveform is still passed as acoustic context. If no approved transcript is available, the route asks the cognitive system to reason only from supported acoustic representation and not invent words. Full end-to-end acceptance still requires approved weights and operator validation.
+
+
+## Checkpoint tensor validation
+
+Before any ASR weights are loaded, the checkpoint loader now validates the
+complete audio-encoder and CTC-head state dictionaries: exact key coverage,
+dense tensor layout, matching shapes and dtypes, and finite floating-point
+values. Both state dictionaries are validated before either module is
+mutated. Readiness remains false until strict loading completes.
