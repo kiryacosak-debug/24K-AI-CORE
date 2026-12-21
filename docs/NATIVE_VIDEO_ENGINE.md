@@ -74,3 +74,8 @@ Video pose conditioning now requires a strict integer frame count, and both fram
 ## Decoder input integrity
 
 The video preprocessor requires exact integer frame, size, and byte limits, plus a finite positive duration limit. Upload input must be exact `bytes`; malformed metadata and resource settings are rejected before frame sampling. Source-only hardening; no trained video checkpoint or live inference readiness is implied.
+
+
+## Hard resource ceilings
+
+Video decoding now caps the configured upload at 500 MiB, clip duration at one hour, sampled frames at 128, output frame size at 1024 pixels, and source frame dimensions at a 100-megapixel absolute ceiling (40 megapixels by default). Container metadata and each decoded frame are checked against the configured source-pixel budget before resizing.
