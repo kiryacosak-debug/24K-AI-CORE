@@ -1,0 +1,12 @@
+# Native speech synthesis — tenant-scoped deployment contract
+
+The authenticated endpoint `POST /v1/cognition/speech/generate` can use either:
+
+- `speech_synthesis_service_factory(context, profile)`: preferred for multi-tenant deployments. It is called only after the requested profile has been resolved through the authenticated profile repository. It must return a native `NativeSpeechSynthesisService` (or compatible object exposing `synthesize_wav` and an approved checkpoint identifier) whose checkpoint, speaker authorization and consent scope are bound to that tenant/profile.
+- `speech_synthesis_service`: explicit compatibility path for a single-tenant deployment only. Do not share a static service across tenants or profiles.
+
+The route never accepts model paths, checkpoint identifiers, speaker authorization lists, or Python import targets from the request. The factory is deployment-owned code. Missing service configuration returns unavailable; a missing/unauthorized profile or speaker fails closed.
+
+The native service itself requires synthesis-ready acoustic and vocoder modules, a matching 24K tokenizer, an explicit allowlist of speaker IDs, and checkpoint/approval record identifiers. The route returns WAV with private/no-store caching and a checkpoint response header.
+
+This is source integration only. It does not create ASR/TTS weights, certify voice consent, configure a deployment factory, or establish that a speech model is trained. Configure approved native acoustic/vocoder checkpoints and verify the full audio flow only after explicit acceptance approval. No tests, CI or deployment are performed as part of this change.
