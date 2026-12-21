@@ -50,6 +50,7 @@ class NativeFlowImageEngine:
         conditioning_resolver: ImageConditioningResolver | None = None,
         body_geometry_evaluator: Any | None = None,
         max_pixels: int = 16_777_216,
+        max_encoded_bytes: int = 128 * 1024 * 1024,
         max_steps: int = 100,
     ) -> None:
         if not callable(getattr(pipeline, "generate", None)):
@@ -58,8 +59,9 @@ class NativeFlowImageEngine:
             raise TypeError("an image ModelInfo manifest is required")
         if not callable(getattr(artifact_store, "put", None)):
             raise TypeError("artifact_store must provide put()")
-        if max_pixels < 1 or max_steps < 1:
-            raise ValueError("image engine limits must be positive")
+        limits = (max_pixels, max_encoded_bytes, max_steps)
+        if any(type(value) is not int or value < 1 for value in limits):
+            raise ValueError("image engine limits must be positive integers")
         self.pipeline = pipeline
         self._info = info
         self.artifact_store = artifact_store
@@ -71,6 +73,7 @@ class NativeFlowImageEngine:
             raise TypeError("body_geometry_evaluator must provide evaluate() or for_request()")
         self.body_geometry_evaluator = body_geometry_evaluator
         self.max_pixels = max_pixels
+        self.max_encoded_bytes = max_encoded_bytes
         self.max_steps = max_steps
         self._capabilities = EngineCapabilities(
             implementation_id="core24k.native-flow-image.v1",
@@ -94,7 +97,11 @@ class NativeFlowImageEngine:
         return task in self._capabilities.tasks
 
     @staticmethod
-    def _encode_png(image: Any, *, input_range: str) -> bytes:
+    def _encode_png(
+        image: Any, *, input_range: str, max_encoded_bytes: int,
+    ) -> bytes:
+        if type(max_encoded_bytes) is not int or max_encoded_bytes < 1:
+            raise ValueError("encoded image byte limit must be a positive integer")
         try:
             import numpy as np
             from PIL import Image
@@ -112,6 +119,8 @@ class NativeFlowImageEngine:
         pixels = np.rint(np.clip(np.transpose(values, (1, 2, 0)), 0.0, 1.0) * 255.0)
         buffer = BytesIO()
         Image.fromarray(pixels.astype(np.uint8), mode="RGB").save(buffer, format="PNG", optimize=True)
+        if buffer.getbuffer().nbytes > max_encoded_bytes:
+            raise ValueError("encoded image exceeds the configured artifact size limit")
         return buffer.getvalue()
 
     def generate(self, request: GenerationRequest, *, tenant_id: str | None = None, principal_context: Any | None = None) -> GenerationResult:
@@ -124,6 +133,8 @@ class NativeFlowImageEngine:
             raise ValueError(
                 "negative prompts are not supported by this native text-encoder contract"
             )
+        if type(request.width) is not int or type(request.height) is not int:
+            raise ValueError("image width and height must be integers")
         if request.width * request.height > self.max_pixels:
             raise ValueError("requested image exceeds configured pixel limit")
         steps = request.parameters.get("steps", 30)
@@ -198,7 +209,9 @@ class NativeFlowImageEngine:
                     },
                 )
         encoded = self._encode_png(
-            result.images[0], input_range=self.pipeline.autoencoder.spec.input_range,
+            result.images[0],
+            input_range=self.pipeline.autoencoder.spec.input_range,
+            max_encoded_bytes=self.max_encoded_bytes,
         )
         digest = sha256(encoded).hexdigest()
         store_kwargs = {}
