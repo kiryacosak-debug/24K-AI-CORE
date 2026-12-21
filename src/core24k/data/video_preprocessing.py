@@ -39,19 +39,23 @@ class VideoPreprocessor:
         frame_size: int = 256,
         max_bytes: int = 100 * 1024 * 1024,
         max_duration_seconds: float = 120.0,
+        max_source_pixels: int = 40_000_000,
     ) -> None:
-        if type(frame_count) is not int or frame_count <= 0 or frame_count % 2:
+        if type(frame_count) is not int or frame_count <= 0 or frame_count > 128 or frame_count % 2:
             raise ValueError("frame_count must be a positive even integer")
-        if type(frame_size) is not int or frame_size <= 0 or frame_size % 16:
+        if type(frame_size) is not int or frame_size <= 0 or frame_size > 1024 or frame_size % 16:
             raise ValueError("frame_size must be a positive multiple of 16")
-        if type(max_bytes) is not int or max_bytes <= 0:
-            raise ValueError("max_bytes must be a positive integer")
+        if type(max_bytes) is not int or max_bytes <= 0 or max_bytes > 500 * 1024 * 1024:
+            raise ValueError("max_bytes must be an integer within the 500 MiB hard limit")
+        if type(max_source_pixels) is not int or max_source_pixels <= 0 or max_source_pixels > 100_000_000:
+            raise ValueError("max_source_pixels must be an integer within the 100 MP hard limit")
         if (type(max_duration_seconds) not in (int, float)
                 or not math.isfinite(max_duration_seconds) or max_duration_seconds <= 0):
             raise ValueError("max_duration_seconds must be a finite positive number")
         self.frame_count = frame_count
         self.frame_size = frame_size
         self.max_bytes = max_bytes
+        self.max_source_pixels = max_source_pixels
         self.max_duration_seconds = float(max_duration_seconds)
 
     def normalize(self, data: bytes) -> NormalizedVideo:
@@ -75,8 +79,13 @@ class VideoPreprocessor:
                 raise VideoPreprocessingError("video container could not be opened")
             fps = float(capture.get(cv2.CAP_PROP_FPS))
             total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+            source_width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+            source_height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
             if not np.isfinite(fps) or fps <= 0 or total <= 0:
                 raise VideoPreprocessingError("video has invalid frame timing metadata")
+            if (source_width <= 0 or source_height <= 0
+                    or source_width * source_height > self.max_source_pixels):
+                raise VideoPreprocessingError("video dimensions exceed the source pixel budget")
             duration = total / fps
             if duration > self.max_duration_seconds:
                 raise VideoPreprocessingError("video duration exceeds the configured limit")
@@ -91,8 +100,10 @@ class VideoPreprocessor:
                     raise VideoPreprocessingError("video frame decoding failed")
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 height, width = rgb.shape[:2]
-                if height <= 0 or width <= 0:
-                    raise VideoPreprocessingError("video contains an invalid frame")
+                if (height <= 0 or width <= 0
+                        or height * width > self.max_source_pixels
+                        or rgb.ndim != 3 or rgb.shape[2] != 3):
+                    raise VideoPreprocessingError("video contains an invalid or oversized frame")
                 scale = self.frame_size / max(height, width)
                 resized_w = max(1, round(width * scale))
                 resized_h = max(1, round(height * scale))
