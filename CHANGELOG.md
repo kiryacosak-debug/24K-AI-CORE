@@ -1,3 +1,7 @@
+## 2026-12-21 — Private asset storage infrastructure template
+- Added a Terraform AWS S3 bucket module with all public-access blocks, bucket-owner-enforced ownership, versioning, AES256 server-side encryption, TLS-only bucket policy and deletion protection.
+- The module creates no IAM users or static credentials and has not been applied to any cloud account.
+
 ## 2026-12-21 — ASR/TTS checkpoint load integrity
 - ASR and TTS loaders now validate complete state-dictionary key coverage, tensor layout, exact shape/dtype and finite floating-point values before loading; both paired module states are validated before model mutation.
 - Checkpoint metadata rejects non-finite numeric values. No tests, CI, merge or deployment were run.
