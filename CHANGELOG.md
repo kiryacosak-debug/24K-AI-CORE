@@ -1,3 +1,8 @@
+## 2026-12-21 — Checkpoint-gated native WAV transcription facade
+- Added `models/speech_recognition_service.py` to connect bounded PCM-WAV normalization with the native CTC greedy decoder.
+- Serving requires an explicitly ready recognizer, tokenizer, blank ID, checkpoint ID and approval record; output includes audio digest, duration, sample-rate/channel metadata and checkpoint provenance. Invalid or non-finite logits fail closed.
+- This is source integration only: no trained ASR checkpoint, API ownership enforcement, private persistence or live acceptance is claimed. No tests, CI, merge or deployment run.
+
 ## 2026-12-20 — Bounded native identity/pose training runner
 - Added `training/native_reference_runner.py` to compose validated rights-attested batches, guarded optimizer steps, bounded epochs, gradient clipping, patience-based stopping, best-training-loss state restore and held-out evaluation.
 - Returns epoch/component-loss history, held-out report and selected in-memory state digest. It explicitly does not create a checkpoint, sign weights, promote a model or mark runtime inference ready.
