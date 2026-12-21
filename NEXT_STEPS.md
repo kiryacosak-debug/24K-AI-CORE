@@ -134,3 +134,4 @@ Continue exclusively with section A until its remaining eight items are closed o
 - [x] Enforce native video frame/FPS types and exact finite output tensor dimensions before quality evaluation and encoding.
 
 - [x] Bound native video inference and MP4 artifact resources: aggregate frame-pixel budget before inference, even yuv420p dimensions, encoder FPS validation and configurable artifact-size ceiling.
+- [x] Bound native PNG artifact size before private storage (128 MiB default) and validate image request dimensions and resource-limit types.
