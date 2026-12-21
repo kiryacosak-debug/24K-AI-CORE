@@ -54,3 +54,8 @@ and refuses edited historical migrations. By default it omits optional
 `0040_pose_sequence_assets.sql`; pass `--include-pose-sequences` when the
 temporal pose-sequence feature is being enabled. The runner does not provision
 OIDC, S3 buckets, relay/scheduler roles, model artifacts or GPU capacity.
+
+
+The append-only trigger function definitions in migrations 0002 and 0039 use
+valid PostgreSQL dollar-quoted bodies. These source corrections are included
+in the current migration checksums; do not apply earlier copies of those files.
