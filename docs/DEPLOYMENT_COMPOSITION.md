@@ -324,3 +324,15 @@ This closes the reusable CORE-side builder contract. It does not supply the
 deployment's actual secrets, approved checkpoint artifacts, trained retrieval
 models, tool policy, or learning scheduler; those remain explicit deployment
 inputs and are not represented as runtime-ready here.
+
+
+## Ordered PostgreSQL schema installation
+
+The repository includes an explicit migration CLI, `24k-core-migrate`.
+Running it without arguments prints the migration plan and opens no database
+connection. Applying requires the operator to set `CORE_DATABASE_URL` to a
+dedicated privileged migration-role DSN and pass `--apply`. The runner uses a
+PostgreSQL advisory lock, applies each SQL migration with its checksum ledger
+record in one transaction, detects historical checksum drift, and excludes
+optional migration 0040 unless `--include-pose-sequences` is requested.
+Never use the web application's non-BYPASSRLS runtime role for migrations.
