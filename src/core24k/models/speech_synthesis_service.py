@@ -43,8 +43,12 @@ class NativeSpeechSynthesisService:
             raise ValueError("native tokenizer vocabulary does not match acoustic checkpoint")
         if getattr(tokenizer, "PAD_ID", None) != getattr(acoustic_model, "pad_token_id", None):
             raise ValueError("native tokenizer PAD ID does not match acoustic checkpoint")
-        acoustic_device = next(acoustic_model.parameters()).device
-        vocoder_device = next(vocoder.parameters()).device
+        acoustic_parameter = next(acoustic_model.parameters(), None)
+        vocoder_parameter = next(vocoder.parameters(), None)
+        if acoustic_parameter is None or vocoder_parameter is None:
+            raise ValueError("acoustic model and vocoder must contain parameters")
+        acoustic_device = acoustic_parameter.device
+        vocoder_device = vocoder_parameter.device
         if acoustic_device != vocoder_device:
             raise ValueError("acoustic model and vocoder must be loaded on the same device")
         acoustic_model.eval()
@@ -75,7 +79,10 @@ class NativeSpeechSynthesisService:
             raise ValueError("text produced no native tokenizer tokens")
         if any(type(token_id) is not int or token_id < 0 for token_id in ids):
             raise ValueError("tokenizer returned invalid token IDs")
-        if len(ids) > self.acoustic_model.max_text_tokens:
+        if any(token_id >= self.acoustic_model.vocab_size for token_id in ids):
+            raise ValueError("tokenizer returned an ID outside the acoustic vocabulary")
+        max_text_tokens = getattr(self.acoustic_model, "max_text_tokens", None)
+        if type(max_text_tokens) is not int or max_text_tokens <= 0 or len(ids) > max_text_tokens:
             raise ValueError("text exceeds the acoustic model token limit")
         parameter = next(self.acoustic_model.parameters())
         token_ids = torch.tensor([ids], dtype=torch.long, device=parameter.device)
@@ -84,11 +91,17 @@ class NativeSpeechSynthesisService:
             token_ids, speaker_ids, duration_scale=duration_scale,
             pitch_scale=pitch_scale, energy_scale=energy_scale,
         )
+        if not isinstance(mel, torch.Tensor) or mel.ndim != 3 or mel.shape[0] != 1 or mel.shape[1] != self.acoustic_model.mel_bins or mel.shape[2] == 0:
+            raise RuntimeError("acoustic model must return non-empty [1, mel_bins, frames] features")
+        if not bool(torch.isfinite(mel).all()):
+            raise RuntimeError("acoustic model returned non-finite mel features")
         waveform = self.vocoder.synthesize(mel)
         if not isinstance(waveform, torch.Tensor) or waveform.ndim != 2 or waveform.shape[0] != 1 or waveform.shape[1] == 0:
             raise RuntimeError("vocoder must return non-empty [1, samples] audio")
         if not bool(torch.isfinite(waveform).all()):
             raise RuntimeError("vocoder returned non-finite audio samples")
+        if waveform.shape[1] > self.sample_rate * 600:
+            raise RuntimeError("vocoder output exceeds the ten-minute hard duration limit")
         waveform = waveform.squeeze(0).float().clamp(-1.0, 1.0)
         pcm = (waveform * 32767.0).round().to(torch.int16).cpu().numpy().tobytes()
         buffer = BytesIO()
