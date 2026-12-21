@@ -41,6 +41,8 @@ class IdentityReferenceBank:
             raise ValueError("canonical_version must be a positive integer")
         if type(reference.rights_verified) is not bool:
             raise ValueError("rights_verified must be boolean")
+        if not isinstance(reference.rights_provenance, str) or len(reference.rights_provenance) > 2048:
+            raise ValueError("rights_provenance must be a bounded string")
         if reference.rights_verified and not reference.rights_provenance.strip():
             raise PermissionError("verified reference rights require provenance")
         if reference.quality_score is not None and (type(reference.quality_score) not in (int, float) or not 0 <= reference.quality_score <= 1):
