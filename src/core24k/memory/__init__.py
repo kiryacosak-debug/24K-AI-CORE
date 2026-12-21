@@ -7,6 +7,7 @@ from .episodic import Episode, EpisodicMemory
 from .episodic_postgres import PostgresEpisodicMemoryStore
 from .dense_postgres import PostgresDenseMemoryRetriever, TextEmbeddingEncoder
 from .native_retrieval_models import NativeDenseTextEncoder, NativeMemoryReranker, NativeMemoryRerankerAdapter
+from .native_retrieval_checkpoint import save_native_retrieval_checkpoint, load_approved_native_retrieval_checkpoint
 from .experience_consolidation import (ConsolidatedExperience, ConsolidatedOutcome, ExperienceConsolidation, ExperienceConsolidator)
 from .experience_postgres import PostgresExperienceConsolidationStore, PersistedExperienceConsolidation
 from .neural import NeuralMemoryBatch, NeuralMemoryEntry, TenantNeuralMemoryStore
@@ -21,7 +22,7 @@ from .conversation_persistence import SQLiteConversationStore
 from .conversation_postgres import PostgresConversationStore
 
 __all__ = [
-    "Concept", "CognitiveContext", "CognitiveMemory", "DenseMemoryCandidate", "DenseMemoryRetriever", "DenseMemoryIndexWriter", "PostgresDenseMemoryRetriever", "TextEmbeddingEncoder", "NativeDenseTextEncoder", "NativeMemoryReranker", "NativeMemoryRerankerAdapter", "MemoryRerankScore", "MemoryReranker", "Episode", "EpisodicMemory",
+    "Concept", "CognitiveContext", "CognitiveMemory", "DenseMemoryCandidate", "DenseMemoryRetriever", "DenseMemoryIndexWriter", "PostgresDenseMemoryRetriever", "TextEmbeddingEncoder", "NativeDenseTextEncoder", "NativeMemoryReranker", "NativeMemoryRerankerAdapter", "save_native_retrieval_checkpoint", "load_approved_native_retrieval_checkpoint", "MemoryRerankScore", "MemoryReranker", "Episode", "EpisodicMemory",
     "ConsolidatedExperience", "ConsolidatedOutcome", "ExperienceConsolidation", "ExperienceConsolidator",
     "PostgresExperienceConsolidationStore", "PersistedExperienceConsolidation", "PostgresEpisodicMemoryStore",
     "ErrorObservation", "ErrorPattern", "MemoryRecord", "NeuralMemoryBatch",
