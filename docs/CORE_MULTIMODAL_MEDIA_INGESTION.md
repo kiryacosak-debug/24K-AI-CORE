@@ -72,3 +72,7 @@ Added local in-memory extraction for UTF-8 text/Markdown, PDF and DOCX. The pars
 
 ## Synchronized audio/video timeline contracts
 Added immutable timestamped audio chunk and video frame records plus a synchronized timeline validator. It enforces ten-minute track bounds, ordered/non-overlapping audio, ordered unique video frames, bounded sync tolerance and explicit gaps; nearest-frame lookup returns no match outside tolerance. This is a timing/alignment contract, not an audio/video decoder or trained audiovisual model.
+
+
+## Document-to-memory route
+`NativeCognitiveSystem.ingest_document_experience` now applies the local bounded text/PDF/DOCX extractor and forwards extracted text into the existing authorized, rights-verified tenant memory ingestion path. The caller must provide source, license and explicit rights confirmation. Oversized content can still be rejected by the active language model's context limit; scanned PDFs require a separate OCR capability.
