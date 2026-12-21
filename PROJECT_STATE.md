@@ -537,3 +537,8 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 - Added strict tenant/principal checks and bounded feature/reference inputs to image/video conditioning; tightened edit source/mask rights, private profile and tensor contracts; strengthened protected-region and temporal signal validation.
 - Rights-cleared multimodal training records and collation now have explicit sample, tensor, frame, pixel, batch, seed and shuffle limits.
 - No tests, inference, CI or deployment were run.
+
+## Canonical identity and native image engine hardening (2026-12-22)
+- Character profiles and canonical references now validate bounded identifiers, immutable version sequence inputs, metadata shape, view-angle enum, quality score and rights provenance.
+- Native image generation now enforces absolute resource ceilings, authenticated tenant/principal agreement, stride-aligned dimensions and finite supported-range decoded output. Hand-pose evaluation rejects boolean threshold values.
+- No tests, model inference, CI or deployment were run.
