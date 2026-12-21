@@ -405,3 +405,8 @@ The authenticated native speech generation route now supports a deployment-owned
 
 
 The audio-turn gateway now routes an approved ASR transcript into the cognitive dialogue prompt when no separate text message is supplied. Explicit caller text remains primary, and the original waveform continues through the acoustic perception path. This closes a source-level transcript-to-dialogue wiring gap; it does not validate trained ASR quality or replace live acceptance.
+
+
+### Native retrieval lifecycle (source implemented)
+
+Native dense encoder/reranker training now has a bounded epoch runner, best-state restoration and reproducible state digests. Held-out evaluator reports Recall@1/5, MRR and NDCG@5 with dataset separation and rights/provenance checks. This is source architecture only: trained artifacts, signed promotion, production vector storage and runtime injection remain unprovisioned. No tests, CI or deployment have been run.
