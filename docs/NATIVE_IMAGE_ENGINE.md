@@ -43,3 +43,13 @@ locally supplied, checksum-verified and rights-cleared. The deployment must
 implement tenant-aware reference and artifact stores and register only models
 whose code, weights and dependencies have been reviewed. No tests were run
 during this construction step.
+
+
+## Output integrity gate
+
+The native image adapter now requires an actual tensor with the exact
+`[1, 3, requested_height, requested_width]` shape and finite values before
+geometry evaluation, PNG encoding or private artifact storage. A malformed
+batch, wrong spatial resolution or NaN/Inf output is rejected before an
+artifact can be persisted. This is a source-level output contract; it does not
+replace trained model weights or live worker acceptance.
