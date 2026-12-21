@@ -10,3 +10,11 @@ The route never accepts model paths, checkpoint identifiers, speaker authorizati
 The native service itself requires synthesis-ready acoustic and vocoder modules, a matching 24K tokenizer, an explicit allowlist of speaker IDs, and checkpoint/approval record identifiers. The route returns WAV with private/no-store caching and a checkpoint response header.
 
 This is source integration only. It does not create ASR/TTS weights, certify voice consent, configure a deployment factory, or establish that a speech model is trained. Configure approved native acoustic/vocoder checkpoints and verify the full audio flow only after explicit acceptance approval. No tests, CI or deployment are performed as part of this change.
+
+
+## Checkpoint tensor validation
+
+The TTS loader validates both acoustic-model and vocoder state dictionaries
+before mutating either module. It requires exact key coverage, dense tensors,
+matching shapes and dtypes, and finite floating-point values. The acoustic
+model and vocoder remain unavailable until both strict loads complete.
