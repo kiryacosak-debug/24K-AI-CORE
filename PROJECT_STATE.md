@@ -553,3 +553,7 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 ## Bounded document text extraction (2026-12-22)
 - Added local in-memory extraction for text/Markdown, PDF and DOCX with strict upload, page, ZIP archive, XML and text budgets; no URL/path resolution or document execution. PDF requires optional pypdf.
 - Scanned-document OCR and semantic parsing remain separate capabilities. No tests, OCR, CI or deployment were run.
+
+## Document extraction and synchronized media contracts (2026-12-22)
+- Added bounded local text/PDF/DOCX extraction and timestamped audio/video timeline records with strict ordering, overlap, duration and sync-tolerance validation.
+- OCR, actual AV decoding/synchronization and semantic perception remain open. No tests, OCR, decoding, CI or deployment were run.
