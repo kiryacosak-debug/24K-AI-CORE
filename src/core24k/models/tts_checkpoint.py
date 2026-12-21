@@ -100,6 +100,27 @@ def _validate_model_match(
         raise ValueError("authorized speaker ID is outside model speaker table")
 
 
+
+
+def _validated_state(state: Any, module: torch.nn.Module, label: str) -> dict[str, torch.Tensor]:
+    if not isinstance(state, Mapping) or not state:
+        raise ValueError(f"{label} checkpoint state is missing")
+    expected = module.state_dict()
+    if set(state) != set(expected):
+        raise ValueError(f"{label} checkpoint keys do not match the model")
+    clean: dict[str, torch.Tensor] = {}
+    for name, reference in expected.items():
+        value = state[name]
+        if not isinstance(value, torch.Tensor) or value.layout != torch.strided:
+            raise ValueError(f"{label} checkpoint tensor is invalid: {name}")
+        if value.shape != reference.shape or value.dtype != reference.dtype:
+            raise ValueError(f"{label} checkpoint tensor shape or dtype mismatch: {name}")
+        if value.is_floating_point() and not bool(torch.isfinite(value).all()):
+            raise ValueError(f"{label} checkpoint tensor contains non-finite values: {name}")
+        clean[name] = value
+    return clean
+
+
 def save_tts_checkpoint(
     path: str | Path, acoustic_model: NativeTextToMel, vocoder: NativeMelVocoder,
     *, metadata: Mapping[str, Any],
@@ -154,12 +175,12 @@ def load_approved_tts_checkpoint(
     _validate_model_match(metadata, acoustic_model, vocoder)
     if payload.get("architecture") != _architecture(acoustic_model, vocoder):
         raise ValueError("checkpoint architecture does not match instantiated TTS models")
-    if not isinstance(payload.get("acoustic_state"), dict) or not isinstance(payload.get("vocoder_state"), dict):
-        raise ValueError("checkpoint state dictionaries are missing")
+    acoustic_state = _validated_state(payload.get("acoustic_state"), acoustic_model, "acoustic model")
+    vocoder_state = _validated_state(payload.get("vocoder_state"), vocoder, "vocoder")
     acoustic_model.synthesis_ready = False
     vocoder.vocoder_ready = False
-    acoustic_model.load_state_dict(payload["acoustic_state"], strict=True)
-    vocoder.load_state_dict(payload["vocoder_state"], strict=True)
+    acoustic_model.load_state_dict(acoustic_state, strict=True)
+    vocoder.load_state_dict(vocoder_state, strict=True)
     acoustic_model.eval()
     vocoder.eval()
     acoustic_model.synthesis_ready = True
