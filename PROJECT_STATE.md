@@ -1,3 +1,8 @@
+## Native image artifact bounds (2026-12-21)
+- The native image adapter now validates integer dimensions and positive-integer resource limits, then enforces a configurable PNG byte ceiling (128 MiB default) before private artifact storage.
+- The check uses the encoded buffer size without creating an additional copy. Trained image weights and live Generate/Edit acceptance remain external.
+- No tests, inference, image encoding, CI or deployment were run.
+
 ## Native video resource and artifact bounds (2026-12-21)
 - The video adapter now caps aggregate frame-pixels before inference, requires even dimensions for yuv420p, validates FPS at the encoder boundary and enforces a configurable MP4 artifact-size ceiling during encoding and before loading bytes into memory.
 - Defaults are 67,108,864 total frame-pixels and 512 MiB encoded output. These guardrails do not provide trained checkpoints, GPU capacity or live acceptance.
