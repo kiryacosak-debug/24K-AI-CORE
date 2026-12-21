@@ -62,6 +62,8 @@ class NativeFlowImageEngine:
         limits = (max_pixels, max_encoded_bytes, max_steps)
         if any(type(value) is not int or value < 1 for value in limits):
             raise ValueError("image engine limits must be positive integers")
+        if max_pixels > 16_777_216 or max_encoded_bytes > 128 * 1024 * 1024 or max_steps > 100:
+            raise ValueError("image engine limits exceed absolute safety ceilings")
         self.pipeline = pipeline
         self._info = info
         self.artifact_store = artifact_store
@@ -136,14 +138,18 @@ class NativeFlowImageEngine:
         request.validate()
         if not self.supports(request.task):
             raise ValueError(f"image engine does not support task: {request.task.value}")
-        if not tenant_id or not tenant_id.strip():
-            raise PermissionError("authenticated tenant scope is required for image artifacts")
+        if not isinstance(tenant_id, str) or not tenant_id.strip() or len(tenant_id) > 256:
+            raise PermissionError("bounded authenticated tenant scope is required for image artifacts")
+        if principal_context is not None and principal_context.tenant.tenant_id != tenant_id:
+            raise PermissionError("image generation tenant does not match verified principal context")
         if request.negative_prompt.strip():
             raise ValueError(
                 "negative prompts are not supported by this native text-encoder contract"
             )
         if type(request.width) is not int or type(request.height) is not int:
             raise ValueError("image width and height must be integers")
+        if request.width <= 0 or request.height <= 0 or request.width % 8 or request.height % 8:
+            raise ValueError("image dimensions must be positive multiples of eight")
         if request.width * request.height > self.max_pixels:
             raise ValueError("requested image exceeds configured pixel limit")
         steps = request.parameters.get("steps", 30)
@@ -182,6 +188,8 @@ class NativeFlowImageEngine:
             )
         if not bool(torch.isfinite(result.images).all()):
             raise RuntimeError("native image pipeline returned non-finite pixel values")
+        if bool((result.images < -1.001).any()) or bool((result.images > 1.001).any()):
+            raise RuntimeError("native image pipeline returned pixels outside the supported VAE range")
         geometry_quality = None
         geometry_evaluator = self.body_geometry_evaluator
         if geometry_evaluator is not None and callable(getattr(geometry_evaluator, "for_request", None)):
