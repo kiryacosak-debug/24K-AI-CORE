@@ -492,6 +492,42 @@ class NativeCognitiveSystem:
             protected=protected,
         )
 
+    def ingest_document_experience(
+        self,
+        *,
+        context: PrincipalContext,
+        entry_id: str,
+        document_bytes: bytes,
+        mime_type: str,
+        source: str,
+        license_id: str,
+        rights_verified: bool,
+        salience: float = 0.8,
+        confidence: float = 1.0,
+        occurred_at: datetime | None = None,
+    ) -> Any:
+        """Extract a bounded local document and route its text through governed memory ingestion.
+
+        Rights/provenance are explicit caller assertions. The parser never resolves
+        paths or URLs, executes document content, or performs OCR on scanned pages.
+        """
+        self._authorize(context)
+        if rights_verified is not True:
+            raise PermissionError("document ingestion requires verified usage rights")
+        from core24k.data.document_preprocessing import extract_document
+        extracted = extract_document(document_bytes, mime_type)
+        return self.ingest_experience(
+            context=context,
+            entry_id=entry_id,
+            content=extracted.text,
+            source=source,
+            license_id=license_id,
+            rights_verified=True,
+            salience=salience,
+            confidence=confidence,
+            occurred_at=occurred_at,
+        )
+
     def ingest_image_experience(
         self,
         *,
