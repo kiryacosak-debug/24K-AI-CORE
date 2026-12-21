@@ -32,3 +32,8 @@ speaker identification, speech synthesis, or reliable sound-event recognition.
 Those capabilities require appropriate objectives, labeled/paired audio data,
 and training. Resampling and decoding source media remain the caller's
 responsibility.
+
+
+## Decoder input integrity
+
+The WAV preprocessor accepts exact `bytes` input and requires a finite positive duration limit. This prevents boolean, NaN, and infinite configuration values from bypassing resource bounds. Source-only hardening; no audio checkpoint or live transcription readiness is implied.
