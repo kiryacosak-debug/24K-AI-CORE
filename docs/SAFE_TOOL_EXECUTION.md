@@ -103,3 +103,7 @@ rejected rather than interpreted as approval.
 These checks harden dependency-injection boundaries. They do not replace
 correct tenant authorization, one-use token storage, durable audit provisioning
 or operator review of registered handlers.
+
+
+## Sandbox request and policy hardening
+The sandbox worker now rejects unknown request fields and validates resource limits without coercing strings or booleans. Principal claims are passed through their original types for the auth models to validate. Bubblewrap execution rejects non-finite timeout values and bounds argument counts. The tool registry requires tuple-based unique scopes and exact approval booleans; executor argument/result byte ceilings cannot be configured above hard maxima, and malformed authorizer results are audited as denials.
