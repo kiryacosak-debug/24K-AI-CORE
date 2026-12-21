@@ -477,3 +477,8 @@ Held-out reranker evaluation now validates the adapter result as a bounded seque
 ### Native image encoder memory bound
 
 PNG preprocessing now performs normalization, clipping, scaling and rounding in the CPU float32 image buffer in place, followed by one RGB uint8 conversion. This reduces transient full-resolution allocations during encoding; it does not reduce model-output tensor memory or prove production inference readiness. No tests, CI or deployment were run.
+
+
+### Native image conditioning input gate
+
+The shared image pipeline now validates finite floating-point values across visual context tokens, masks and visual input tensors before inference, and strictly validates integer dimensions, seed and steps even for direct callers. This is a source-level integrity gate, not a semantic conditioning evaluator or live acceptance. No tests, CI or deployment were run.
