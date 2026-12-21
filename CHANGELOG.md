@@ -656,3 +656,8 @@
 ## 2026-12-22 — Bounded document text extraction
 - Added local-only UTF-8 text/Markdown, PDF and DOCX extraction with upload/page/archive/XML/text budgets and malformed/encrypted/unsafe container rejection. Exported the extraction contract from the data package.
 - No OCR, tests, document execution, CI or deployment were run.
+
+## 2026-12-22 — Document extraction and synchronized media contracts
+- Added bounded local document extraction for UTF-8 text/Markdown, PDF and DOCX; exported its API.
+- Added immutable timestamped audio/video track contracts, overlap/order validation, bounded synchronization tolerance and lookup helpers; exported the API.
+- No OCR, media decoding, tests, CI or deployment were run.
