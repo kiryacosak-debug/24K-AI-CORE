@@ -52,10 +52,17 @@ $$;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO core_runtime;
 -- Re-run this role bootstrap after adding migrations so new RLS tables are
 -- granted only after both RLS flags and policies have been installed.
-REVOKE ALL ON TABLE public.core_schema_migrations FROM core_runtime;
-
--- Cross-tenant relay is intentionally isolated to this one outbox table.
-GRANT SELECT, UPDATE ON TABLE public.generation_resource_outbox TO core_outbox_relay;
+DO $
+BEGIN
+    IF to_regclass('public.core_schema_migrations') IS NOT NULL THEN
+        REVOKE ALL ON TABLE public.core_schema_migrations FROM core_runtime;
+    END IF;
+    -- Cross-tenant relay is intentionally isolated to this one outbox table.
+    IF to_regclass('public.generation_resource_outbox') IS NOT NULL THEN
+        GRANT SELECT, UPDATE ON TABLE public.generation_resource_outbox TO core_outbox_relay;
+    END IF;
+END
+$;
 
 -- The resource scheduler owns a separate schema and creates its own tables there.
 CREATE SCHEMA IF NOT EXISTS core_scheduler AUTHORIZATION core_scheduler;
