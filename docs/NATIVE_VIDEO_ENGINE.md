@@ -59,3 +59,8 @@ frame rate, and checks the temporary artifact size while encoding and before
 reading it into memory. The default encoded artifact ceiling is 512 MiB and can
 be lowered by the deployment constructor. These are source-level guardrails;
 they do not establish GPU capacity, codec availability or live video readiness.
+
+
+### Bounded host-memory encoding
+
+MP4 encoding converts, validates, appends and releases one RGB frame at a time. It no longer materializes both a full-clip float32 CPU copy and a second full-clip uint8 copy. This reduces encoder-side peak host-memory overhead for long/high-resolution clips. It does not reduce the model output tensor or establish production GPU capacity. Validation errors (including non-finite frames and artifact-size limits) remain distinguishable from codec/runtime failures.
