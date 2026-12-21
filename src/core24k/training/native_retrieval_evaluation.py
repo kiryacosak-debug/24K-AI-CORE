@@ -205,14 +205,19 @@ def evaluate_native_retrieval(
                 item.query, hits, context_ref=context_ref,
                 tenant_id=tenant_id, context=context,
             )
+            if not isinstance(scores, Sequence) or isinstance(scores, (str, bytes)):
+                raise TypeError("reranker must return a sequence of candidate scores")
+            if len(scores) != len(hits):
+                raise ValueError("reranker must score every held-out candidate exactly once")
             by_index = {}
             for score in scores:
                 index = getattr(score, "candidate_index", None)
                 value = getattr(score, "score", None)
                 if type(index) is not int or not 0 <= index < len(hits):
                     raise ValueError("reranker returned an invalid candidate index")
-                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
-                    raise ValueError("reranker returned an invalid score")
+                if (isinstance(value, bool) or not isinstance(value, (int, float))
+                        or not math.isfinite(float(value)) or not 0.0 <= float(value) <= 1.0):
+                    raise ValueError("reranker score must be finite and in [0, 1]")
                 if index in by_index:
                     raise ValueError("reranker returned duplicate candidate scores")
                 by_index[index] = float(value)
