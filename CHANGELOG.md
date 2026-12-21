@@ -652,3 +652,7 @@
 ## 2026-12-22 — Private media storage boundary hardening
 - Image sanitizer now enforces exact integer resource limits within absolute ceilings and exact byte input. Native artifact storage validates payload bytes, media type and bounded string metadata before persistence.
 - Source-only. No uploads, tests, CI or deployment were run.
+
+## 2026-12-22 — Bounded document text extraction
+- Added local-only UTF-8 text/Markdown, PDF and DOCX extraction with upload/page/archive/XML/text budgets and malformed/encrypted/unsafe container rejection. Exported the extraction contract from the data package.
+- No OCR, tests, document execution, CI or deployment were run.
