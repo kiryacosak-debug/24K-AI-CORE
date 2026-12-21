@@ -13,3 +13,6 @@ The evaluator reports true item-level Recall@1 and Recall@5 (relevant items retr
 - checkpoint fingerprints and promotion-report digests for the evaluated encoder and reranker.
 
 The report digest is deterministic over the dataset identifiers, evaluated checkpoint identities, metrics and query IDs. The evaluator does not train, alter, approve or promote weights. The operator must independently review dataset provenance, thresholds and report results before deployment. This module is source-only; no model checkpoint, vector database or production evaluation has been supplied or run.
+
+
+Held-out reranker evaluation now validates the adapter result as a bounded sequence, requires exactly one score per candidate, and rejects non-finite or out-of-range scores before ranking. This keeps evaluation behavior aligned with the production reranker contract.
