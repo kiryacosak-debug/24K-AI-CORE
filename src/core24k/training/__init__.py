@@ -19,6 +19,8 @@ from .image_batch_training import NativeImageBatchStep, train_native_image_batch
 from .native_reference import (NativeReferenceTrainingRecord, NativeReferenceTrainingBatch, NativeReferenceTrainingLoss, prepare_native_reference_training_batch, native_reference_training_loss, train_native_reference_step)
 from .native_reference_evaluation import NativeReferenceEvaluationReport, evaluate_native_reference
 from .native_reference_runner import NativeReferenceEpoch, NativeReferenceTrainingRun, train_native_reference
+from .native_retrieval_runner import NativeRetrievalEpoch, NativeRetrievalTrainingRun, train_native_retrieval
+from .native_retrieval_evaluation import (RetrievalEvaluationCandidate, RetrievalEvaluationQuery, RetrievalMetricSet, NativeRetrievalEvaluationReport, evaluate_native_retrieval)
 from core24k.memory.native_retrieval_models import (DenseContrastiveRecord, DenseContrastiveBatch, RerankerTrainingRecord, RerankerTrainingBatch, NativeMemoryReranker, prepare_dense_contrastive_batch, dense_contrastive_loss, train_dense_encoder_step, prepare_reranker_batch, reranker_training_loss, train_reranker_step)
 
 __all__ = [
@@ -43,6 +45,9 @@ __all__ = [
     "prepare_native_reference_training_batch", "native_reference_training_loss", "train_native_reference_step",
     "NativeReferenceEvaluationReport", "evaluate_native_reference",
     "NativeReferenceEpoch", "NativeReferenceTrainingRun", "train_native_reference",
+    "NativeRetrievalEpoch", "NativeRetrievalTrainingRun", "train_native_retrieval",
+    "RetrievalEvaluationCandidate", "RetrievalEvaluationQuery", "RetrievalMetricSet",
+    "NativeRetrievalEvaluationReport", "evaluate_native_retrieval",
     "DenseContrastiveRecord", "DenseContrastiveBatch", "RerankerTrainingRecord", "RerankerTrainingBatch",
     "NativeMemoryReranker", "prepare_dense_contrastive_batch", "dense_contrastive_loss",
     "train_dense_encoder_step", "prepare_reranker_batch", "reranker_training_loss", "train_reranker_step",
