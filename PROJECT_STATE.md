@@ -1,3 +1,7 @@
+## Private asset bucket infrastructure template (2026-12-21)
+- Added Terraform source for a private AWS S3 bucket with public access blocked, enforced bucket ownership, versioning, server-side encryption, TLS-only access and deletion protection.
+- The template is not deployed; cloud IAM role assignment and actual bucket creation remain operator actions. No Terraform apply was run.
+
 ## Speech checkpoint loading integrity (2026-12-21)
 - ASR and TTS checkpoint loaders validate both paired module state dictionaries before mutating model weights: exact keys, dense tensor layout, matching shape/dtype and finite floating-point values.
 - Checkpoint metadata rejects non-finite floats. This does not supply trained ASR/TTS weights, voice consent or runtime deployment. No tests or deployment were run.
