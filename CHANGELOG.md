@@ -1,3 +1,7 @@
+## 2026-12-21 — PostgreSQL migration SQL corrections
+- Corrected malformed PL/pgSQL dollar-quote delimiters in migrations 0002 and 0039. These migrations define append-only audit and dense-memory triggers; without the fixes, a clean ordered migration run would stop on SQL syntax errors.
+- No migration was executed and no database was changed.
+
 ## 2026-12-21 — PostgreSQL role bootstrap template
 - Added a no-secret role bootstrap for migration, runtime, outbox relay and scheduler identities. Runtime DML grants are limited to tables with both enabled and forced RLS; the cross-tenant relay is limited to the resource outbox; scheduler owns a separate schema.
 - The script has not been executed. Passwords and database role creation remain operator-owned.
