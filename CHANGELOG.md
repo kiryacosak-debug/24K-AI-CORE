@@ -510,3 +510,5 @@
 - No tests, CI or deployment were run.
 
 - Corrected Recall@1 to use item-level recall (relevant items retrieved divided by all relevant items), consistent with Recall@5 rather than hit-rate semantics.
+
+- Hardened held-out reranker evaluation: exact score coverage, sequence shape, and finite [0,1] score bounds are checked before metrics are computed.
