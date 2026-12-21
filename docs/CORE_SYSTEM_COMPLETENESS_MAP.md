@@ -61,3 +61,7 @@ These are preprocessing and routing integrations, not proof of trained semantic 
 ## Shared envelope validation increment
 
 The canonical multimodal message envelope now strictly validates image dimensions, audio sample/channel/duration metadata, video duration/FPS, timezone-aware message timestamps, segment instance types, metadata container shape and exact integer schema versions. This closes type-coercion and non-finite metadata gaps at the message boundary. It does not complete document parsing, audio/video synchronization or schema compatibility negotiation.
+
+
+## Identity, pose and image engine integrity increment
+Canonical character profile/reference registration, hand-pose evaluation thresholds and native image engine resource/tenant/output contracts have been hardened. These are source-level reliability controls; they do not supply pretrained weights, prove visual quality or mark the image/video engines production-ready.
