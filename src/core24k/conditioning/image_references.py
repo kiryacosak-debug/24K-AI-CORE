@@ -25,7 +25,7 @@ class ReferenceAsset:
     def validate(self) -> None:
         if not isinstance(self.reference_id, str) or not self.reference_id.strip():
             raise ValueError("reference asset ID is required")
-        if not isinstance(self.content, bytes) or not self.content:
+        if type(self.content) is not bytes or not self.content or len(self.content) > 50 * 1024 * 1024:
             raise ValueError("reference asset content must be non-empty bytes")
         if type(self.rights_verified) is not bool or not self.rights_verified:
             raise PermissionError("reference asset rights are not verified")
@@ -69,8 +69,8 @@ class CharacterReferenceConditioning:
         self.profile_registry = profile_registry
 
     def resolve(self, request: GenerationRequest, *, tenant_id: str, principal_context: PrincipalContext | None = None) -> ImageConditioning:
-        if not isinstance(tenant_id, str) or not tenant_id.strip():
-            raise PermissionError("tenant scope is required")
+        if not isinstance(tenant_id, str) or not tenant_id.strip() or len(tenant_id) > 256:
+            raise PermissionError("bounded tenant scope is required")
         if principal_context is not None and principal_context.tenant.tenant_id != tenant_id:
             raise PermissionError("conditioning tenant does not match verified principal context")
         reference_bank = self.reference_bank
@@ -109,7 +109,9 @@ class CharacterReferenceConditioning:
                 raise ValueError("identity extractor must return a [1,512] tensor")
             if not torch.is_floating_point(embedding) or not torch.isfinite(embedding).all():
                 raise ValueError("identity embedding must contain finite floating-point values")
-            visual_inputs[self.identity_branch] = embedding.unsqueeze(1)
+            if embedding.device.type != "cpu" and not embedding.is_cuda:
+                raise ValueError("identity embedding must use a supported tensor device")
+            visual_inputs[self.identity_branch] = embedding.detach().contiguous().unsqueeze(1)
         if pose_reference_id:
             asset = self.asset_loader.load(pose_reference_id, tenant_id=tenant_id, principal_context=principal_context)
             asset.validate()
@@ -121,6 +123,8 @@ class CharacterReferenceConditioning:
                 raise ValueError("pose extractor must return a [1,keypoints,3] tensor")
             if not torch.is_floating_point(keypoints) or not torch.isfinite(keypoints).all():
                 raise ValueError("pose keypoints must contain finite floating-point values")
-            visual_inputs[self.pose_branch] = keypoints
+            if keypoints.shape[1] > 512:
+                raise ValueError("pose extractor exceeded the 512-keypoint safety limit")
+            visual_inputs[self.pose_branch] = keypoints.detach().contiguous()
         return ImageConditioning(visual_inputs=visual_inputs)
 
