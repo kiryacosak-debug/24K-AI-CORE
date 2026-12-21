@@ -56,6 +56,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Add optional tenant/profile-scoped native speech synthesis factory injection to the authenticated WAV generation route; retain the static service only as an explicit single-tenant compatibility path.
 - [ ] Configure approved ASR/TTS checkpoints and speech services; keep them native and optional until trained.
 - [ ] Confirm full audio ingest, retrieval, transcription and speech-output paths after approval.
+- [x] Feed the approved ASR transcript into the cognitive dialogue prompt when the caller provides no separate text message; preserve explicit caller text as the primary instruction and retain the original waveform as acoustic context.
 
 ## B. Cognitive architecture integration
 
