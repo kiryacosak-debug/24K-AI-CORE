@@ -1,3 +1,7 @@
+## 2026-12-21 — PostgreSQL role bootstrap template
+- Added a no-secret role bootstrap for migration, runtime, outbox relay and scheduler identities. Runtime DML grants are limited to tables with both enabled and forced RLS; the cross-tenant relay is limited to the resource outbox; scheduler owns a separate schema.
+- The script has not been executed. Passwords and database role creation remain operator-owned.
+
 ## 2026-12-21 — Private asset storage infrastructure template
 - Added a Terraform AWS S3 bucket module with all public-access blocks, bucket-owner-enforced ownership, versioning, AES256 server-side encryption, TLS-only bucket policy and deletion protection.
 - The module creates no IAM users or static credentials and has not been applied to any cloud account.
