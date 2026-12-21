@@ -111,16 +111,13 @@ class NativeVideoEngine:
             import imageio.v2 as imageio
         except ImportError as exc:
             raise RuntimeError("video encoding requires numpy and imageio with ffmpeg") from exc
-        values = frames.detach().to(device="cpu", dtype=__import__("torch").float32).numpy()
-        if values.ndim != 4 or values.shape[1] != 3 or not np.isfinite(values).all():
-            raise ValueError("decoded video must be finite [T,3,H,W] RGB")
-        if values.shape[0] < 2 or values.shape[2] < 2 or values.shape[3] < 2:
-            raise ValueError("video requires at least two frames and non-empty dimensions")
-        if values.shape[2] % 2 or values.shape[3] % 2:
+        if not callable(getattr(frames, "detach", None)) or len(getattr(frames, "shape", ())) != 4:
+            raise ValueError("decoded video must be a tensor with shape [T,3,H,W]")
+        frame_count, channels, height, width = (int(value) for value in frames.shape)
+        if channels != 3 or frame_count < 2 or height < 2 or width < 2:
+            raise ValueError("decoded video must contain at least two RGB frames")
+        if height % 2 or width % 2:
             raise ValueError("MP4 yuv420p encoding requires even frame width and height")
-        pixels = np.rint(
-            np.clip(np.transpose(values, (0, 2, 3, 1)), 0.0, 1.0) * 255.0
-        ).astype(np.uint8)
         path = None
         try:
             with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as handle:
@@ -129,8 +126,20 @@ class NativeVideoEngine:
                 path, format="FFMPEG", mode="I", fps=fps, codec="libx264",
                 pixelformat="yuv420p", macro_block_size=1,
             ) as writer:
-                for frame in pixels:
+                # Convert and release one frame at a time. Materializing the
+                # complete float clip and a second uint8 clip would multiply peak
+                # host RAM by several times for long/high-resolution generations.
+                for index in range(frame_count):
+                    values = frames[index].detach().to(
+                        device="cpu", dtype=__import__("torch").float32,
+                    ).numpy()
+                    if values.shape != (3, height, width) or not np.isfinite(values).all():
+                        raise ValueError("decoded video contains an invalid or non-finite RGB frame")
+                    frame = np.rint(
+                        np.clip(np.transpose(values, (1, 2, 0)), 0.0, 1.0) * 255.0
+                    ).astype(np.uint8)
                     writer.append_data(frame)
+                    del frame, values
                     if os.path.getsize(path) > max_encoded_bytes:
                         raise ValueError("encoded video exceeds the configured artifact size limit")
             encoded_size = os.path.getsize(path)
@@ -141,6 +150,8 @@ class NativeVideoEngine:
             if len(content) != encoded_size:
                 raise RuntimeError("encoded video changed while being read")
             return content
+        except ValueError:
+            raise
         except Exception as exc:
             raise RuntimeError("MP4 encoding failed; verify the approved ffmpeg runtime") from exc
         finally:
