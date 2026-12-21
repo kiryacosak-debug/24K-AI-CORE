@@ -75,3 +75,8 @@ complete audio-encoder and CTC-head state dictionaries: exact key coverage,
 dense tensor layout, matching shapes and dtypes, and finite floating-point
 values. Both state dictionaries are validated before either module is
 mutated. Readiness remains false until strict loading completes.
+
+
+## Recognition output integrity
+
+The native recognition facade requires bounded checkpoint and approval identifiers, floating-point logits with a non-empty time axis and a valid CTC vocabulary dimension, and exactly one decoded string for the single input waveform. Invalid model or decoder outputs fail closed before a transcription record is returned. This is source-level validation, not evidence of trained checkpoint availability or speech accuracy.
