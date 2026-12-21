@@ -20,3 +20,4 @@ __all__ = [
 ]
 
 from .document_preprocessing import ExtractedDocument, extract_document
+from .media_timeline import AudioChunk, VideoFrameStamp, SynchronizedMediaTimeline
