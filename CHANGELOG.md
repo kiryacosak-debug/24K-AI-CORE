@@ -572,3 +572,9 @@
 - Added strict positive-integer validation for image pixel, encoded-byte and inference-step limits.
 - Added integer request-dimension checks and a configurable PNG artifact-size ceiling (128 MiB by default), checked before private storage without copying the buffer to measure it.
 - No tests, model inference, image encoding or deployment were run.
+
+
+## 2026-12-21 — Native image encoder memory reduction
+
+- Changed PNG preprocessing to normalize and quantize the CPU float32 image buffer in place before a single RGB uint8 conversion, avoiding multiple full-resolution float intermediates.
+- No tests, CI, model inference, image encoding or deployment were run.
