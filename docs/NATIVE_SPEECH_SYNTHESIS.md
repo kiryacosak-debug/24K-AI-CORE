@@ -23,3 +23,8 @@ model and vocoder remain unavailable until both strict loads complete.
 ## Synthesis output and control validation
 
 Synthesis controls must be finite positive values within the bounded range. Tokenizer output must contain non-negative integer IDs, and the vocoder must return a finite, non-empty mono waveform with the expected batch shape before PCM encoding. This does not supply or validate production speech checkpoints.
+
+
+## Synthesis model-output integrity
+
+The service now requires parameterized acoustic/vocoder modules on the same device, bounds tokenizer IDs to the acoustic vocabulary, validates finite non-empty mel features with the expected batch/channel shape, and caps serialized audio at ten minutes. Invalid intermediate model outputs fail closed before WAV encoding.
