@@ -592,6 +592,7 @@ def create_environment_app() -> Any:
 
 
 def build_environment_tenant_cognitive_builder(
+    context: Any,
     environ: Mapping[str, str] | None = None,
 ):
     """Compose the trusted tenant builder from operator-owned model factories.
@@ -600,6 +601,9 @@ def build_environment_tenant_cognitive_builder(
     optional audited tool injection. The operator factory supplies only the
     verified model runtime, matching tokenizer/ontology and trained encoders.
     """
+    from core24k.auth.session import PrincipalContext
+    if not isinstance(context, PrincipalContext):
+        raise TypeError("authenticated PrincipalContext is required")
     env = os.environ if environ is None else environ
     target = _required(env, "CORE_COGNITIVE_DEPENDENCIES_FACTORY")
     if target.count(":") != 1:
@@ -667,7 +671,7 @@ def build_environment_tenant_cognitive_builder(
         ontology_factory=supplied["ontology_factory"],
         **options,
     )
-    return builder.as_tenant_factory()
+    return builder.build(context)
 
 
 def build_environment_tool_authorizer(
