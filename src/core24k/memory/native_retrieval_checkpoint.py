@@ -25,11 +25,21 @@ def _metadata(value: Mapping[str, Any]) -> dict[str, Any]:
         "checkpoint_id", "approval_record_id", "tokenizer_id",
         "tokenizer_vocab_size", "pad_token_id", "training_dataset_id",
         "evaluation_dataset_id", "evaluation_report_sha256",
-        "quality_gate_passed", "consent_record_ids",
+        "quality_gate_passed", "consent_record_ids", "reranker_included",
     )
     if not isinstance(value, Mapping):
         raise TypeError("retrieval checkpoint metadata must be a mapping")
     clean = dict(value)
+    def primitive(item: Any) -> bool:
+        if item is None or type(item) in (str, int, float, bool):
+            return True
+        if isinstance(item, list):
+            return all(primitive(child) for child in item)
+        if isinstance(item, dict):
+            return all(isinstance(key, str) and primitive(child) for key, child in item.items())
+        return False
+    if not primitive(clean):
+        raise ValueError("retrieval checkpoint metadata must contain JSON-like primitive values only")
     for key in required:
         if key not in clean:
             raise ValueError(f"retrieval checkpoint metadata missing {key}")
@@ -49,6 +59,8 @@ def _metadata(value: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("evaluation_report_sha256 must be a lowercase SHA-256 digest")
     if clean["quality_gate_passed"] is not True:
         raise PermissionError("retrieval checkpoint has not passed its independent quality gate")
+    if type(clean["reranker_included"]) is not bool:
+        raise ValueError("reranker_included must be an explicit boolean")
     consents = clean["consent_record_ids"]
     if not isinstance(consents, list) or not consents or any(not isinstance(x, str) or not x.strip() for x in consents):
         raise ValueError("retrieval checkpoint requires explicit consent/provenance references")
@@ -133,6 +145,8 @@ def save_native_retrieval_checkpoint(
         raise TypeError("dense_model must be NativeTextEncoder")
     if meta["tokenizer_vocab_size"] != dense_model.vocab_size or meta["pad_token_id"] != dense_model.pad_token_id:
         raise ValueError("tokenizer metadata does not match dense encoder")
+    if (reranker_model is not None) is not meta["reranker_included"]:
+        raise ValueError("metadata reranker_included does not match supplied reranker")
     if reranker_model is not None:
         if not isinstance(reranker_model, NativeMemoryReranker):
             raise TypeError("reranker_model must be NativeMemoryReranker")
@@ -188,7 +202,7 @@ def load_approved_native_retrieval_checkpoint(
         raise ValueError("tokenizer vocabulary or PAD ID does not match retrieval checkpoint")
     if expected["tokenizer_vocab_size"] != dense_model.vocab_size or expected["pad_token_id"] != dense_model.pad_token_id:
         raise ValueError("dense model tokenizer configuration mismatch")
-    if (reranker_model is None) != (expected.get("reranker_state_expected", reranker_model is None)):
+    if (reranker_model is not None) is not expected["reranker_included"]:
         raise ValueError("reranker deployment configuration mismatch")
     try:
         payload = torch.load(path, map_location=map_location, weights_only=True)
