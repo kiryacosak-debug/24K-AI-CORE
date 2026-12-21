@@ -1,6 +1,7 @@
 """Backend-neutral worker runner for claimed generation jobs."""
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from typing import Mapping, Protocol
@@ -56,6 +57,8 @@ class WorkerExecutionContext:
         return self._principal_context
 
     def heartbeat(self, now: float) -> GenerationJob:
+        if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+            raise ValueError("heartbeat time must be finite")
         if self._job.lease_token is None:
             raise LeaseLost("job has no active lease token")
         updated = self._repository.heartbeat(
@@ -66,6 +69,8 @@ class WorkerExecutionContext:
         return updated
 
     def report_progress(self, step: int, total: int, now: float) -> None:
+        if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+            raise ValueError("progress time must be finite")
         if type(step) is not int or type(total) is not int or total < 1 or not 0 <= step <= total:
             raise ValueError("progress step must be within a positive total")
         progress = min(99, (step * 100) // total)
@@ -89,8 +94,8 @@ class GenerationWorker:
         backends: Mapping[JobOperation, GenerationBackend],
         *, lease_seconds: int = 120,
     ) -> None:
-        if not 1 <= lease_seconds <= 3600:
-            raise ValueError("lease_seconds must be between 1 and 3600")
+        if type(lease_seconds) is not int or not 1 <= lease_seconds <= 3600:
+            raise ValueError("lease_seconds must be an integer between 1 and 3600")
         self.repository = repository
         self.backends = dict(backends)
         self.lease_seconds = lease_seconds
@@ -99,6 +104,14 @@ class GenerationWorker:
         self, context: PrincipalContext, worker_id: str, *, now: float,
         job_id: str | None = None,
     ) -> WorkerOutcome | None:
+        if not isinstance(worker_id, str) or not worker_id.strip() or len(worker_id) > 128:
+            raise ValueError("worker_id must contain 1..128 characters")
+        if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+            raise ValueError("worker time must be finite")
+        if job_id is not None and (
+            not isinstance(job_id, str) or not job_id.strip() or len(job_id) > 128
+        ):
+            raise ValueError("job_id must be a non-empty string of at most 128 characters")
         job = self.repository.claim_next(context, worker_id, now, self.lease_seconds, job_id=job_id)
         if job is None:
             return None
@@ -119,6 +132,8 @@ class GenerationWorker:
             return WorkerOutcome(job.job_id, failed.status, failed.error_code)
         try:
             result_ref = backend.execute(job, execution)
+            if not isinstance(result_ref, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", result_ref):
+                raise BackendFailure("invalid_result_reference", retryable=False)
         except BackendFailure as exc:
             event_time = max(now, execution.last_seen_at)
             current = self.repository.get(job.job_id, context)
