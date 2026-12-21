@@ -53,3 +53,8 @@ linguistic review, accent/noise/domain coverage, bias review, privacy review,
 or approval by the trusted checkpoint registry. The evaluator does not train,
 promote, or mark a checkpoint ready. The data owner must ensure the declared
 evaluation dataset is genuinely held out and not duplicated in training.
+
+
+## Checkpoint-gated WAV serving facade
+
+`models/speech_recognition_service.py` joins the bounded PCM-WAV preprocessor to the native CTC greedy decoder. Construction requires an explicitly ready recognizer, tokenizer, blank ID, checkpoint ID and approval-record ID. The service normalizes caller-supplied WAV to mono 16 kHz, rejects invalid/non-finite recognizer output, and returns the transcript with the source audio digest and checkpoint provenance. It does not create readiness, persist audio, establish upload ownership or attest dataset rights; those remain the authenticated API and deployment responsibilities. No trained ASR weights are included.
