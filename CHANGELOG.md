@@ -638,3 +638,8 @@
 ## 2026-12-22 — Identity, edit, temporal and dataset boundary hardening
 - Hardened tenant-scoped image/video reference conditioning, private edit asset validation, protected-pixel preservation contracts, temporal signal input validation and rights-cleared multimodal training record/batch budgets.
 - Source-only changes. No tests, model inference, CI or deployment were run.
+
+## 2026-12-22 — Canonical identity and native image engine hardening
+- Tightened immutable character profile and reference registration validation, including bounded IDs, exact version types, view enums, quality scores and rights provenance.
+- Added native image engine absolute resource ceilings, principal/tenant binding, stride-aligned dimensions and decoded VAE output range validation; hand-pose evaluator thresholds reject non-numeric coercions.
+- Source-only. No tests, model inference, CI or deployment were run.
