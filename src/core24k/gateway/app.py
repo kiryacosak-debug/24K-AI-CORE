@@ -246,6 +246,7 @@ def create_app(
     cognitive_system: object | None = None,
     cognitive_system_factory: Callable[[PrincipalContext], object] | None = None,
     speech_synthesis_service: object | None = None,
+    speech_synthesis_service_factory: Callable[[PrincipalContext, object], object] | None = None,
     speech_recognition_service_factory: Callable[[PrincipalContext, object], object] | None = None,
     image_model_registry: ModelRegistry | None = None,
     image_runtime_manager: RuntimeManager | None = None,
@@ -490,6 +491,8 @@ def create_app(
         raise TypeError("cognitive_system_factory must be callable")
     if speech_recognition_service_factory is not None and not callable(speech_recognition_service_factory):
         raise TypeError("speech_recognition_service_factory must be callable")
+    if speech_synthesis_service_factory is not None and not callable(speech_synthesis_service_factory):
+        raise TypeError("speech_synthesis_service_factory must be callable")
     app.state.cognitive_enabled = cognitive_system is not None or cognitive_system_factory is not None
     app.state.native_image_generation_enabled = image_model_registry is not None
     app.state.native_video_generation_enabled = video_model_registry is not None
@@ -645,13 +648,20 @@ def create_app(
         context: PrincipalContext = Depends(principal),
     ) -> Response:
         """Return private WAV audio from an explicitly approved native voice checkpoint."""
-        if speech_synthesis_service is None:
+        if speech_synthesis_service is None and speech_synthesis_service_factory is None:
             raise HTTPException(status_code=503, detail="native speech synthesis is not configured")
         if profiles is None:
             raise HTTPException(status_code=503, detail="private profile authorization is not configured")
         try:
-            profiles.get(body.profile_id, context)
-            audio = speech_synthesis_service.synthesize_wav(
+            profile = profiles.get(body.profile_id, context)
+            service = (
+                speech_synthesis_service_factory(context, profile)
+                if speech_synthesis_service_factory is not None
+                else speech_synthesis_service
+            )
+            if not callable(getattr(service, "synthesize_wav", None)):
+                raise RuntimeError("tenant speech synthesis service is unavailable")
+            audio = service.synthesize_wav(
                 body.text, speaker_id=body.speaker_id,
                 duration_scale=body.duration_scale, pitch_scale=body.pitch_scale,
                 energy_scale=body.energy_scale,
@@ -661,7 +671,7 @@ def create_app(
                 headers={
                     "Cache-Control": "private, no-store",
                     "X-Content-Type-Options": "nosniff",
-                    "X-24K-Voice-Checkpoint": str(speech_synthesis_service.checkpoint_id),
+                    "X-24K-Voice-Checkpoint": str(getattr(service, "checkpoint_id", "approved-native")),
                 },
             )
         except (KeyError, PermissionError) as exc:
