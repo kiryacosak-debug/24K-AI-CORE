@@ -1,3 +1,7 @@
+## Speech checkpoint loading integrity (2026-12-21)
+- ASR and TTS checkpoint loaders validate both paired module state dictionaries before mutating model weights: exact keys, dense tensor layout, matching shape/dtype and finite floating-point values.
+- Checkpoint metadata rejects non-finite floats. This does not supply trained ASR/TTS weights, voice consent or runtime deployment. No tests or deployment were run.
+
 ## Native image output contract (2026-12-21)
 - The native image adapter now checks tensor type, exact `[1,3,H,W]` output dimensions against the request, and finite pixel values before any quality evaluation or artifact write.
 - Trained model weights and live Generate/Edit acceptance remain external/unverified. No tests, CI or deployment were run.
