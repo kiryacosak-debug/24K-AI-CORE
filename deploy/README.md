@@ -36,17 +36,19 @@ repository has not run Terraform or created any cloud resource.
 
 ## PostgreSQL role bootstrap
 
-After the database exists and the required schema migrations have been applied,
-a PostgreSQL administrator can run `postgres/bootstrap_roles.sql`. It creates
-separate `core_migrator`, `core_runtime`, `core_outbox_relay` and
-`core_scheduler` roles without embedding passwords. It grants runtime DML
+After the database exists, a PostgreSQL administrator runs
+`postgres/bootstrap_roles.sql` once to create separate `core_migrator`,
+`core_runtime`, `core_outbox_relay` and `core_scheduler` roles without
+embedding passwords. Set each role's password through the secret manager or
+interactive `psql \\password role_name` before using its DSN. Run the migration
+CLI with `CORE_DATABASE_URL` pointing to `core_migrator`, then rerun the role
+bootstrap after migrations so runtime grants include the newly created tables.
+ It grants runtime DML
 only on public tables that have both RLS enabled and forced, excludes the
 migration ledger, and limits the BYPASSRLS relay to SELECT/UPDATE on
 `generation_resource_outbox`. The scheduler owns its isolated
 `core_scheduler` schema.
 
-Set passwords separately through the managed secret store or interactive
-`psql \\password role_name` commands. Run the bootstrap again after adding
-migrations so newly created tables are considered only after their RLS
-policies are installed. Review the grants against the exact enabled modules
+Run the bootstrap again after adding migrations so newly created tables are
+considered only after their RLS policies are installed. Review the grants against the exact enabled modules
 before production use. This script has not been executed against a database.
