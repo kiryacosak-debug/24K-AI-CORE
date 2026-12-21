@@ -12,6 +12,9 @@ license = { text = "MIT" }
 authors = [{ name = "24K AI CORE" }]
 dependencies = ["numpy>=1.26"]
 
+[project.scripts]
+24k-core-migrate = "core24k.migrations:main"
+
 [project.optional-dependencies]
 api = ["fastapi>=0.110", "uvicorn[standard]>=0.27", "pydantic>=2.6", "python-multipart>=0.0.9"]
 training = ["torch>=2.4"]
