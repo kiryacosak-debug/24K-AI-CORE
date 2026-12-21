@@ -501,3 +501,10 @@
 - Added bounded dense-encoder and optional reranker training orchestration with train/held-out record separation, best in-memory state restoration and state digests.
 - Added held-out ranking metrics (Recall@1/5, MRR, NDCG@5) with rights/provenance checks and tenant-scoped reranker evaluation.
 - Exported both APIs from `core24k.training`. No checkpoint was written or promoted; no tests, CI or deployment were run.
+
+
+## Retrieval integration hardening
+
+- Capped unified cognitive reranking batches at 128, matching the native adapter's accepted candidate bound and preventing an integration-time rejection.
+- Hardened native retrieval training so optimizer parameter ownership is checked for dense-only and joint runs, dense/reranker training records cannot overlap, and dense/reranker models cannot share trainable parameters in one run.
+- No tests, CI or deployment were run.
