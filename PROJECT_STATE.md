@@ -565,3 +565,7 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 ## Canonical face/pose rights gate (2026-12-22)
 - Both image and video reference conditioning now enforce canonical-bank membership, rights provenance and character ownership for face and pose references.
 - No tests, inference, CI or deployment were run.
+
+## Multimodal envelope tool/media metadata hardening (2026-12-22)
+- Tightened video/audio/document segment metadata and required tool-call proposal arguments to be finite JSON objects; proposal records remain non-executable and untrusted.
+- No tests, tool execution, CI or deployment were run.
