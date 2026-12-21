@@ -40,3 +40,7 @@ Deletion currently removes the object and then its metadata. A production adapte
 ## Important boundaries
 
 The in-memory object store and metadata repository are test adapters only. They are not durable, encrypted, or suitable for deployment. No cloud bucket, PostgreSQL connection, credentials, or signed-URL provider is configured by these commits.
+
+
+## Decoder and native artifact bounds
+Image sanitization now rejects coerced/non-integer limits and enforces absolute upload, dimension and pixel ceilings. Native artifact persistence validates exact byte payloads, supported media types and bounded string-only metadata before handing content to the private asset service.
