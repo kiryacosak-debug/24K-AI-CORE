@@ -336,3 +336,24 @@ PostgreSQL advisory lock, applies each SQL migration with its checksum ledger
 record in one transaction, detects historical checksum drift, and excludes
 optional migration 0040 unless `--include-pose-sequences` is requested.
 Never use the web application's non-BYPASSRLS runtime role for migrations.
+
+
+## Built-in tenant cognitive composition
+
+Set `CORE_TENANT_COGNITIVE_BUILDER=core24k.providers.environment:build_environment_tenant_cognitive_builder` to use CORE's built-in PostgreSQL/tenant composition path. Supply
+`CORE_COGNITIVE_DEPENDENCIES_FACTORY=your_package.cognitive:build_dependencies`
+and `CORE_COGNITIVE_MODEL_ID`. The operator-owned zero-argument factory
+returns a mapping containing `runtime_factory`, `tokenizer_factory` and
+`ontology_factory`, plus optional tenant-aware factories for trained dense
+encoders, rerankers and individual persistence stores. CORE constructs the
+tenant-bound PostgreSQL cognitive system and verifies the active checkpoint
+and tokenizer before serving a turn.
+
+Set `CORE_ENABLE_SAFE_TOOLS=true` to inject the built-in PostgreSQL scope and
+one-use approval authorizer, the operator-owned closed registry from
+`CORE_TOOL_REGISTRY_FACTORY`, and the audited Bubblewrap executor. This
+requires migrations 0034, 0041 and 0042, a reviewed tool registry and the
+sandbox runtime. Dense retrieval additionally requires exact encoder ID,
+fingerprint and dimension configuration plus an operator-supplied trained
+encoder factory. The operator factory still owns actual model artifacts and
+architecture-specific loading; no synthetic checkpoint or encoder is created.
