@@ -532,3 +532,8 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 - Hardened shared message contracts against boolean-as-integer media metadata, non-finite video FPS, malformed timestamps, unsupported segment objects, invalid metadata containers and non-exact schema version types.
 - Remaining envelope scope includes document parser integration, timestamped audio segments, synchronized audio/video and schema compatibility negotiation.
 - Source-only. No tests, CI or deployment were run.
+
+## Identity/edit/training boundary hardening (2026-12-22)
+- Added strict tenant/principal checks and bounded feature/reference inputs to image/video conditioning; tightened edit source/mask rights, private profile and tensor contracts; strengthened protected-region and temporal signal validation.
+- Rights-cleared multimodal training records and collation now have explicit sample, tensor, frame, pixel, batch, seed and shuffle limits.
+- No tests, inference, CI or deployment were run.
