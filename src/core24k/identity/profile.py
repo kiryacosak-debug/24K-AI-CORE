@@ -22,17 +22,24 @@ class CharacterIdentityProfile:
     attributes: Mapping[str, str] | None = None
 
     def validate(self, reference_bank: IdentityReferenceBank) -> None:
-        if not self.character_id.strip() or self.version < 1:
+        if not isinstance(self.character_id, str) or not self.character_id.strip() or len(self.character_id) > 256 or type(self.version) is not int or self.version < 1:
             raise ValueError("character ID and positive identity profile version are required")
-        if not self.canonical_face_reference_id.strip():
+        if not isinstance(self.canonical_face_reference_id, str) or not self.canonical_face_reference_id.strip() or len(self.canonical_face_reference_id) > 512:
             raise ValueError("canonical face reference is required")
         face = reference_bank.get(self.canonical_face_reference_id)
         if face.character_id != self.character_id:
             raise ValueError("canonical face reference belongs to another character")
+        if self.canonical_pose_reference_id is not None and (not isinstance(self.canonical_pose_reference_id, str) or not self.canonical_pose_reference_id.strip() or len(self.canonical_pose_reference_id) > 512):
+            raise ValueError("canonical pose reference ID must be a bounded non-empty string")
         if self.canonical_pose_reference_id:
             pose = reference_bank.get(self.canonical_pose_reference_id)
             if pose.character_id != self.character_id:
                 raise ValueError("canonical pose reference belongs to another character")
+        if self.attributes is not None:
+            if not isinstance(self.attributes, Mapping) or len(self.attributes) > 64:
+                raise ValueError("identity attributes must be a mapping with at most 64 entries")
+            if any(not isinstance(key, str) or not key.strip() or len(key) > 64 or not isinstance(value, str) or len(value) > 512 for key, value in self.attributes.items()):
+                raise ValueError("identity attributes must contain bounded string keys and values")
         if self.body_geometry is not None:
             self.body_geometry.validate()
             if self.body_geometry.character_id != self.character_id:
@@ -59,7 +66,7 @@ class CharacterIdentityProfileRegistry:
         self._latest[profile.character_id] = profile.version
 
     def get(self, character_id: str, version: int | None = None) -> CharacterIdentityProfile:
-        if not character_id.strip():
+        if not isinstance(character_id, str) or not character_id.strip() or len(character_id) > 256:
             raise ValueError("character ID is required")
         selected = self._latest.get(character_id) if version is None else version
         if selected is None:
