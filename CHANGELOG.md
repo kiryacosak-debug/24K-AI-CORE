@@ -578,3 +578,10 @@
 
 - Changed PNG preprocessing to normalize and quantize the CPU float32 image buffer in place before a single RGB uint8 conversion, avoiding multiple full-resolution float intermediates.
 - No tests, CI, model inference, image encoding or deployment were run.
+
+
+## 2026-12-21 — Native image conditioning validation
+
+- Reject non-finite floating-point values in visual context, visual masks and visual input tensors before model inference.
+- Enforce strict integer types for direct pipeline calls' dimensions, seed and sampling steps.
+- No tests, CI, model inference or deployment were run.
