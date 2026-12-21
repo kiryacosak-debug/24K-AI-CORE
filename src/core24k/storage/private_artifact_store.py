@@ -30,7 +30,13 @@ class PrivateAssetArtifactStore:
         principal_context: PrincipalContext,
     ) -> str:
         require_same_tenant(tenant_id, principal_context)
-        profile_id = str(metadata.get("profile_id", "")).strip()
+        if type(content) is not bytes or not content or len(content) > 512 * 1024 * 1024:
+            raise ValueError("native artifact content must be non-empty bytes within 512 MiB")
+        if not isinstance(media_type, str) or media_type not in {"image/png", "video/mp4"}:
+            raise ValueError("native artifact media type is not supported")
+        if not isinstance(metadata, Mapping) or len(metadata) > 32 or any(not isinstance(k, str) or not isinstance(v, str) or len(k) > 128 or len(v) > 2048 for k, v in metadata.items()):
+            raise ValueError("native artifact metadata must contain bounded string fields")
+        profile_id = metadata.get("profile_id", "").strip()
         if not profile_id:
             raise ValueError("private native artifact storage requires profile_id")
         if media_type == "image/png":
