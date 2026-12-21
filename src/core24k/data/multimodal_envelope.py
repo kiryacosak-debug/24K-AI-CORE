@@ -134,6 +134,8 @@ class AudioSegment:
         _mime(self.mime_type, "audio/", "mime_type")
         if not _SHA256.fullmatch(self.sha256):
             raise ValueError("audio sha256 must be a lowercase SHA-256 digest")
+        if not isinstance(self.task, AudioTask):
+            raise ValueError("audio task must be an AudioTask")
         if self.sample_rate_hz is not None and (type(self.sample_rate_hz) is not int or self.sample_rate_hz <= 0):
             raise ValueError("audio sample rate must be positive")
         if self.channels is not None and (type(self.channels) is not int or self.channels not in {1, 2, 4, 6, 8}):
@@ -152,7 +154,7 @@ class DocumentSegment:
 
     def __post_init__(self) -> None:
         _required_id(self.asset_id, "asset_id")
-        if self.mime_type not in {
+        if not isinstance(self.mime_type, str) or self.mime_type not in {
             "application/pdf", "text/plain", "text/markdown",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         }:
@@ -162,7 +164,7 @@ class DocumentSegment:
         if type(self.size_bytes) is not int or not 0 < self.size_bytes <= _MAX_DOCUMENT_BYTES:
             raise ValueError("document size must be between 1 byte and 100 MiB")
         if self.filename is not None:
-            if not isinstance(self.filename, str) or not self.filename.strip():
+            if not isinstance(self.filename, str) or not self.filename.strip() or len(self.filename) > 255:
                 raise ValueError("filename must be a non-empty display name")
             if "/" in self.filename or "\\" in self.filename:
                 raise ValueError("filename must not contain path separators")
