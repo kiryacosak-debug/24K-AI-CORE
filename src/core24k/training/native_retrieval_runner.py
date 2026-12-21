@@ -123,6 +123,15 @@ def train_native_retrieval(
     if dense_ids.intersection(held_out):
         raise PermissionError("held-out retrieval records overlap with dense training records")
 
+    dense_parameter_ids = {id(parameter) for parameter in dense_model.parameters()}
+    dense_optimizer_ids = {
+        id(parameter)
+        for group in dense_optimizer.param_groups
+        for parameter in group["params"]
+    }
+    if not dense_optimizer_ids or not dense_optimizer_ids.issubset(dense_parameter_ids):
+        raise ValueError("dense optimizer must contain only dense encoder parameters")
+
     has_reranker = reranker_model is not None or reranker_optimizer is not None or reranker_training_batches is not None
     reranker_ids: set[str] = set()
     if has_reranker:
@@ -138,25 +147,16 @@ def train_native_retrieval(
         if dense_ids.intersection(reranker_ids):
             raise PermissionError("dense and reranker training records must be disjoint")
 
-        dense_parameter_ids = {id(parameter) for parameter in dense_model.parameters()}
-        dense_optimizer_ids = {
+        reranker_parameter_ids = {id(parameter) for parameter in reranker_model.parameters()}
+        reranker_optimizer_ids = {
             id(parameter)
-            for group in dense_optimizer.param_groups
+            for group in reranker_optimizer.param_groups
             for parameter in group["params"]
         }
-        if not dense_optimizer_ids or not dense_optimizer_ids.issubset(dense_parameter_ids):
-            raise ValueError("dense optimizer must contain only dense encoder parameters")
-        if has_reranker:
-            reranker_parameter_ids = {id(parameter) for parameter in reranker_model.parameters()}
-            reranker_optimizer_ids = {
-                id(parameter)
-                for group in reranker_optimizer.param_groups
-                for parameter in group["params"]
-            }
-            if not reranker_optimizer_ids or not reranker_optimizer_ids.issubset(reranker_parameter_ids):
-                raise ValueError("reranker optimizer must contain only reranker parameters")
-            if dense_parameter_ids.intersection(reranker_parameter_ids):
-                raise ValueError("dense encoder and reranker must not share trainable parameters in one run")
+        if not reranker_optimizer_ids or not reranker_optimizer_ids.issubset(reranker_parameter_ids):
+            raise ValueError("reranker optimizer must contain only reranker parameters")
+        if dense_parameter_ids.intersection(reranker_parameter_ids):
+            raise ValueError("dense encoder and reranker must not share trainable parameters in one run")
 
     history: list[NativeRetrievalEpoch] = []
     best_loss = float("inf")
