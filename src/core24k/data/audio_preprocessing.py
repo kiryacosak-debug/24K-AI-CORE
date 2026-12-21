@@ -38,13 +38,13 @@ class AudioPreprocessor:
         max_bytes: int = 32 * 1024 * 1024,
         max_duration_seconds: float = 300.0,
     ) -> None:
-        if type(target_sample_rate) is not int or target_sample_rate <= 0:
+        if type(target_sample_rate) is not int or not 8_000 <= target_sample_rate <= 48_000:
             raise ValueError("target_sample_rate must be a positive integer")
-        if type(max_bytes) is not int or max_bytes <= 0:
-            raise ValueError("max_bytes must be a positive integer")
+        if type(max_bytes) is not int or max_bytes <= 0 or max_bytes > 256 * 1024 * 1024:
+            raise ValueError("max_bytes must be an integer within the 256 MiB hard limit")
         if (type(max_duration_seconds) not in (int, float)
-                or not math.isfinite(max_duration_seconds) or max_duration_seconds <= 0):
-            raise ValueError("max_duration_seconds must be a finite positive number")
+                or not math.isfinite(max_duration_seconds) or not 0 < max_duration_seconds <= 3600):
+            raise ValueError("max_duration_seconds must be finite and at most one hour")
         self.target_sample_rate = target_sample_rate
         self.max_bytes = max_bytes
         self.max_duration_seconds = float(max_duration_seconds)
