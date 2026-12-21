@@ -417,3 +417,6 @@ Native dense encoder/reranker training now has a bounded epoch runner, best-stat
 Unified memory reranking now respects the native adapter's 128-candidate maximum. Native retrieval training validates optimizer ownership even in dense-only mode and rejects overlapping dense/reranker datasets or shared trainable parameters in a joint run. Source changes only; not validated by tests or production execution.
 
 The held-out retrieval evaluator's Recall@1 now uses item-level recall semantics, matching Recall@5; it no longer reports binary hit rate under a recall label.
+
+
+Held-out reranker evaluation now validates the adapter result as a bounded sequence, requires exactly one score per candidate, and rejects non-finite or out-of-range scores before ranking. This keeps evaluation behavior aligned with the production reranker contract.
