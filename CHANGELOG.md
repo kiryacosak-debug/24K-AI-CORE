@@ -1,3 +1,7 @@
+## 2026-12-21 — Safe-tool authorization contract hardening
+- Enforced exact boolean authorization and approval decisions, bounded reason strings, and validated scope-provider output. Non-boolean truthy values can no longer be interpreted as permission or approval at the injected adapter boundary.
+- Source-only hardening. No tests, CI, merge or deployment were run.
+
 ## 2026-12-21 — Streaming native video frame encoding
 - Reworked MP4 encoding to transfer, validate, convert and release one frame at a time rather than allocating full-clip CPU float and uint8 copies. This reduces peak host-memory overhead for long/high-resolution clips while retaining total-pixel and artifact-byte ceilings.
 - Preserve explicit validation errors instead of masking them as generic FFmpeg failures.
