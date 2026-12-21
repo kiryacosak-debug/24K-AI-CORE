@@ -178,8 +178,13 @@ class NativeVideoEngine:
                     conditioning.pose_keypoints if conditioning is not None else None
                 ),
             )
-        if output.ndim != 5 or output.shape[:2] != (1, frames):
-            raise RuntimeError("native video model returned an invalid frame batch")
+        expected_shape = (1, frames, 3, request.height, request.width)
+        if tuple(output.shape) != expected_shape:
+            raise RuntimeError(
+                "native video model returned an invalid frame batch or spatial resolution"
+            )
+        if not bool(torch.isfinite(output).all()):
+            raise RuntimeError("native video model returned non-finite frame values")
         quality = None
         temporal_metadata = {"status": "not_configured"}
         temporal_evaluator = self.temporal_evaluator
