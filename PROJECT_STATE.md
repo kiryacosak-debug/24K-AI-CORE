@@ -1,3 +1,8 @@
+## Generation resource outbox input integrity (2026-12-21)
+- The dispatcher now requires the exact persisted resource-request field set and validates field types before constructing a scheduler request. It rejects coercion of string/float limits and truthy non-boolean GPU flags.
+- Dispatch batch/lease settings and clock values are bounded. Invalid envelopes enter the existing sanitized retry path.
+- No tests, queue execution, database checks, CI or deployment were run.
+
 ## Generation worker boundary hardening (2026-12-21)
 - Worker claims now validate identity, optional job ID, finite time and exact lease-duration type. Heartbeat and progress timestamps reject non-finite values.
 - Backend result references are checked before completion and invalid references are converted into a non-retryable sanitized failure. This avoids an exception escaping after inference while the job remains leased.
