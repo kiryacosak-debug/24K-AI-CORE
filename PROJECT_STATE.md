@@ -386,3 +386,9 @@ At the start of every work session:
 - Both training paths require explicit rights/provenance metadata. Runtime adapters enforce exact tokenizer/model vocabulary and bounded tenant/context constraints; adapters require checkpoint and promotion-report SHA-256 identities.
 - This is source-level training/inference integration only. No trained weights, approved corpus, independent relevance judgments, evaluation report, or production readiness are claimed. Builder factories must load approved checkpoints and provide the adapters.
 - No tests, CI, merge, or deployment were run.
+
+
+## Native WAV-to-transcript serving integration (2026-12-21)
+- Added a checkpoint/approval-gated speech recognition facade joining the existing bounded WAV normalizer and native CTC decoder.
+- The service reports source digest and audio metadata with the transcript and fails closed unless the recognizer explicitly advertises approved readiness. Upload ownership, rights attestation, durable private storage and actual trained ASR weights remain external requirements.
+- Source-only construction; no tests, CI, merge or deployment run.
