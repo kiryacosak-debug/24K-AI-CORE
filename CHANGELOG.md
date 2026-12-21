@@ -494,3 +494,10 @@
 - Added a rights/provenance-aware native identity/pose projection training batch, supervised alignment objective, guarded optimizer step, and checkpoint promotion contract. This is training infrastructure only; no trained weights or dataset rights are claimed.
 
 - Added native text dense-encoder and memory-reranker adapters, rights/provenance-aware contrastive and supervised training batches, guarded optimizer steps, and checkpoint/evaluation promotion requirements.
+
+
+## Native retrieval lifecycle
+
+- Added bounded dense-encoder and optional reranker training orchestration with train/held-out record separation, best in-memory state restoration and state digests.
+- Added held-out ranking metrics (Recall@1/5, MRR, NDCG@5) with rights/provenance checks and tenant-scoped reranker evaluation.
+- Exported both APIs from `core24k.training`. No checkpoint was written or promoted; no tests, CI or deployment were run.
