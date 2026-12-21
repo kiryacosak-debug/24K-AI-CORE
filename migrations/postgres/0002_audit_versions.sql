@@ -47,11 +47,11 @@ CREATE TABLE IF NOT EXISTS core_resource_versions (
 CREATE OR REPLACE FUNCTION core_reject_audit_event_mutation()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $$
 BEGIN
     RAISE EXCEPTION 'core_audit_events is append-only';
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS core_audit_events_immutable ON core_audit_events;
 CREATE TRIGGER core_audit_events_immutable
