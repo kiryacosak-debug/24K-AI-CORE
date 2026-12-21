@@ -1,6 +1,7 @@
 """Safe provenance-bound checkpoint lifecycle for native 24K CTC recognition."""
 from __future__ import annotations
 
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -14,8 +15,10 @@ SCHEMA = "24k-ctc-speech-checkpoint-v1"
 
 
 def _primitive(value: Any) -> bool:
-    if value is None or type(value) in (str, int, float, bool):
+    if value is None or type(value) in (str, int, bool):
         return True
+    if type(value) is float:
+        return math.isfinite(value)
     if isinstance(value, list):
         return all(_primitive(item) for item in value)
     if isinstance(value, dict):
