@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from hashlib import sha256
+import math
 import os
 import tempfile
 
@@ -39,19 +40,22 @@ class VideoPreprocessor:
         max_bytes: int = 100 * 1024 * 1024,
         max_duration_seconds: float = 120.0,
     ) -> None:
-        if frame_count <= 0 or frame_count % 2:
+        if type(frame_count) is not int or frame_count <= 0 or frame_count % 2:
             raise ValueError("frame_count must be a positive even integer")
-        if frame_size <= 0 or frame_size % 16:
+        if type(frame_size) is not int or frame_size <= 0 or frame_size % 16:
             raise ValueError("frame_size must be a positive multiple of 16")
-        if max_bytes <= 0 or max_duration_seconds <= 0:
-            raise ValueError("video resource limits must be positive")
+        if type(max_bytes) is not int or max_bytes <= 0:
+            raise ValueError("max_bytes must be a positive integer")
+        if (type(max_duration_seconds) not in (int, float)
+                or not math.isfinite(max_duration_seconds) or max_duration_seconds <= 0):
+            raise ValueError("max_duration_seconds must be a finite positive number")
         self.frame_count = frame_count
         self.frame_size = frame_size
         self.max_bytes = max_bytes
         self.max_duration_seconds = float(max_duration_seconds)
 
     def normalize(self, data: bytes) -> NormalizedVideo:
-        if not isinstance(data, bytes) or not data:
+        if type(data) is not bytes or not data:
             raise VideoPreprocessingError("video upload must contain bytes")
         if len(data) > self.max_bytes:
             raise VideoPreprocessingError("video upload exceeds the byte limit")
