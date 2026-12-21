@@ -7,6 +7,7 @@ web process environment or host credentials.
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -132,11 +133,13 @@ class BubblewrapToolExecutionBoundary:
     ) -> Any:
         if not isinstance(context, PrincipalContext):
             raise TypeError("authenticated PrincipalContext is required")
+        if not isinstance(arguments, Mapping) or len(arguments) > 256:
+            raise TypeError("sandbox arguments must be a mapping with at most 256 entries")
         if not all(type(value) is bool for value in (allow_network, allow_filesystem)):
             raise TypeError("sandbox network/filesystem policies must be booleans")
         if (
             isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
-            or not 0 < float(timeout_seconds) <= 300
+            or not math.isfinite(float(timeout_seconds)) or not 0 < float(timeout_seconds) <= 300
             or type(max_cpu_seconds) is not int or not 1 <= max_cpu_seconds <= 300
             or type(max_memory_mb) is not int or not 16 <= max_memory_mb <= 4096
             or type(max_result_bytes) is not int or not 1 <= max_result_bytes <= 256 * 1024
