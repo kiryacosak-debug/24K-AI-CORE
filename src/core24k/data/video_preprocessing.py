@@ -50,8 +50,8 @@ class VideoPreprocessor:
         if type(max_source_pixels) is not int or max_source_pixels <= 0 or max_source_pixels > 100_000_000:
             raise ValueError("max_source_pixels must be an integer within the 100 MP hard limit")
         if (type(max_duration_seconds) not in (int, float)
-                or not math.isfinite(max_duration_seconds) or max_duration_seconds <= 0):
-            raise ValueError("max_duration_seconds must be a finite positive number")
+                or not math.isfinite(max_duration_seconds) or not 0 < max_duration_seconds <= 600):
+            raise ValueError("max_duration_seconds must be finite and at most ten minutes")
         self.frame_count = frame_count
         self.frame_size = frame_size
         self.max_bytes = max_bytes
@@ -87,7 +87,7 @@ class VideoPreprocessor:
                     or source_width * source_height > self.max_source_pixels):
                 raise VideoPreprocessingError("video dimensions exceed the source pixel budget")
             duration = total / fps
-            if duration > self.max_duration_seconds:
+            if duration > self.max_duration_seconds or duration > 600:
                 raise VideoPreprocessingError("video duration exceeds the configured limit")
 
             # Evenly spaced indices retain the clip's temporal coverage.
