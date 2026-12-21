@@ -12,22 +12,6 @@ provider "aws" {
   region = var.aws_region
 }
 
-variable "aws_region" {
-  description = "AWS region for the private 24K CORE asset bucket."
-  type        = string
-}
-
-variable "bucket_name" {
-  description = "Globally unique private asset bucket name."
-  type        = string
-}
-
-variable "force_destroy" {
-  description = "Must remain false for production; true is only for disposable development buckets."
-  type        = bool
-  default     = false
-}
-
 resource "aws_s3_bucket" "core_private_assets" {
   bucket        = var.bucket_name
   force_destroy = var.force_destroy
@@ -71,7 +55,6 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "core_private_asse
     apply_server_side_encryption_by_default {
       sse_algorithm = "AES256"
     }
-    bucket_key_enabled = true
   }
 }
 
