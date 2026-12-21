@@ -1,3 +1,8 @@
+## Native video host-memory bound (2026-12-21)
+- MP4 encoding now converts one frame at a time and releases temporary CPU arrays after each append. The prior full-clip float32 conversion plus full-clip uint8 allocation has been removed.
+- Explicit validation errors remain distinguishable from codec/runtime failures. This reduces encoder-side peak RAM but does not reduce the model's generated output tensor or establish production GPU capacity.
+- No tests, codec execution, inference, CI or deployment run.
+
 ## Native image artifact bounds (2026-12-21)
 - The native image adapter now validates integer dimensions and positive-integer resource limits, then enforces a configurable PNG byte ceiling (128 MiB default) before private artifact storage.
 - The check uses the encoded buffer size without creating an additional copy. Trained image weights and live Generate/Edit acceptance remain external.
