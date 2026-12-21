@@ -56,3 +56,8 @@ The `build/multimodal-media-ingestion` branch adds:
 - explicit rights/provenance checks at each public ingestion entry point, with all modalities routed through the existing tenant-scoped `ingest_experience` memory path.
 
 These are preprocessing and routing integrations, not proof of trained semantic perception. The audio path is not ASR, and the video path currently samples visual frames without extracting or synchronizing the audio track. No tests were run for this increment, per the current build instruction.
+
+
+## Shared envelope validation increment
+
+The canonical multimodal message envelope now strictly validates image dimensions, audio sample/channel/duration metadata, video duration/FPS, timezone-aware message timestamps, segment instance types, metadata container shape and exact integer schema versions. This closes type-coercion and non-finite metadata gaps at the message boundary. It does not complete document parsing, audio/video synchronization or schema compatibility negotiation.
