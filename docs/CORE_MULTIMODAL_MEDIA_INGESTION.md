@@ -55,3 +55,8 @@ the video's audio track.
 - The active model must expose the corresponding native encoder.
 - This change connects media preprocessing to the existing memory path; it does
   not claim production deployment or validated perceptual quality.
+
+
+## Envelope contract hardening
+
+The canonical message envelope now rejects boolean-as-integer dimensions and media limits, non-finite video frame rates, malformed timezone values, unsupported segment instances, and non-mapping metadata. Conversation schema versions must be exact integers. This strengthens the shared protocol boundary; document parsing, timestamped audio segments, synchronized audio/video tracks and compatibility negotiation remain separate integration work.
