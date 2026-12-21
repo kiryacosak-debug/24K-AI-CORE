@@ -176,7 +176,11 @@ def evaluate_native_retrieval(
         document_vectors = dense_encoder.encode_documents(documents)
         if len(query_vector) == 0 or len(document_vectors) != len(documents):
             raise ValueError("dense encoder returned incompatible embedding dimensions")
+        if any(not math.isfinite(value) for value in query_vector):
+            raise ValueError("dense encoder returned non-finite query embedding values")
         qnorm = math.sqrt(sum(x * x for x in query_vector))
+        if not math.isfinite(qnorm) or qnorm == 0:
+            raise ValueError("dense encoder returned a zero or invalid query embedding")
         dense_scores = []
         for vector in document_vectors:
             values = tuple(float(x) for x in vector)
