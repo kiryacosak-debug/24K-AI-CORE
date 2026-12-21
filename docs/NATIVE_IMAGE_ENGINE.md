@@ -63,3 +63,6 @@ private storage. The limit is checked against the in-memory PNG buffer without
 creating an additional copy. Pixel and inference-step ceilings remain enforced
 independently. These source-level limits do not imply trained checkpoint or
 live inference readiness.
+## Bounded-memory PNG conversion
+
+PNG preparation now normalizes, clamps, scales and rounds the CPU float32 image buffer in place, then performs one RGB uint8 conversion before encoding. This avoids additional full-size float intermediates during image export. The generated tensor and encoded artifact still consume memory, and the change does not establish trained-checkpoint or live inference readiness.
