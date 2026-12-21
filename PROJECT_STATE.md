@@ -523,3 +523,7 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 ## Native media absolute duration ceilings (2026-12-21)
 - Audio and video decoding now enforce a hard ten-minute duration ceiling independent of configuration; audio verifies the resampled sample budget before interpolation allocation.
 - No tests, decoding, CI, or deployment were run.
+
+## Native video engine contract hardening (2026-12-21)
+- The video engine now bounds configurable limits to absolute ceilings and validates tenant scope, tokenizer tensor/mask types, and model output shape, finiteness and normalized RGB range before evaluation/encoding.
+- No generation, tests, CI or deployment were run.
