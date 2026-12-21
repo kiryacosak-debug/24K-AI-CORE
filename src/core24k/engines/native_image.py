@@ -113,12 +113,21 @@ class NativeFlowImageEngine:
         if not np.isfinite(values).all():
             raise ValueError("decoded image contains non-finite values")
         if input_range == "minus_one_to_one":
-            values = (values + 1.0) / 2.0
+            # Normalize in place: avoid allocating a second float32 image.
+            np.add(values, 1.0, out=values)
+            np.multiply(values, 0.5, out=values)
         elif input_range != "zero_to_one":
             raise ValueError("unsupported VAE output range")
-        pixels = np.rint(np.clip(np.transpose(values, (1, 2, 0)), 0.0, 1.0) * 255.0)
+        # Keep the working float buffer bounded to one image and perform all
+        # channel-wise arithmetic in place before the single uint8 conversion.
+        np.clip(values, 0.0, 1.0, out=values)
+        np.multiply(values, 255.0, out=values)
+        np.rint(values, out=values)
+        pixels = np.transpose(values, (1, 2, 0)).astype(np.uint8, copy=True)
+        del values
         buffer = BytesIO()
-        Image.fromarray(pixels.astype(np.uint8), mode="RGB").save(buffer, format="PNG", optimize=True)
+        Image.fromarray(pixels, mode="RGB").save(buffer, format="PNG", optimize=True)
+        del pixels
         if buffer.getbuffer().nbytes > max_encoded_bytes:
             raise ValueError("encoded image exceeds the configured artifact size limit")
         return buffer.getvalue()
