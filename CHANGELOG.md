@@ -612,3 +612,7 @@
 - Audio/video preprocessing now rejects invalid resource-limit types and non-finite duration bounds; upload payloads require exact byte buffers.
 - Native TTS validates finite bounded synthesis controls, tokenizer token IDs, and finite non-empty mono vocoder output before WAV encoding.
 - Source-only changes. No tests, model inference, CI, or deployment were run.
+
+## 2026-12-21 — Native speech recognition output contract
+- Recognition now rejects malformed/non-floating logits, empty time dimensions, unbounded checkpoint/approval identifiers, and decoder outputs that do not contain exactly one transcript string.
+- Source-only hardening; no checkpoint inference, tests, CI, or deployment were run.
