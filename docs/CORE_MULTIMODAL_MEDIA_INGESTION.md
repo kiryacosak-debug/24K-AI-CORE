@@ -68,3 +68,7 @@ Visual feature records now enforce bounded IDs and tensor element budgets; video
 
 ## Bounded document text extraction
 Added local in-memory extraction for UTF-8 text/Markdown, PDF and DOCX. The parser enforces upload, page, archive-entry, decompressed-size, XML and extracted-character budgets; rejects encrypted PDFs/DOCX entries, unsafe ZIP paths, duplicate entries and XML entity/doctype declarations; it never fetches URLs or opens caller-supplied paths. PDF extraction requires the optional pypdf dependency. This produces text, not OCR for scanned pages or semantic understanding.
+
+
+## Synchronized audio/video timeline contracts
+Added immutable timestamped audio chunk and video frame records plus a synchronized timeline validator. It enforces ten-minute track bounds, ordered/non-overlapping audio, ordered unique video frames, bounded sync tolerance and explicit gaps; nearest-frame lookup returns no match outside tolerance. This is a timing/alignment contract, not an audio/video decoder or trained audiovisual model.
