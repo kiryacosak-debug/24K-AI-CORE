@@ -669,3 +669,7 @@
 ## 2026-12-22 — Canonical face/pose rights gate
 - Image and video conditioning now require canonical-bank membership, verified rights provenance and matching character ownership for both face and pose references before private asset loading.
 - Source-only. No tests, model inference, CI or deployment were run.
+
+## 2026-12-22 — Multimodal envelope tool and media type validation
+- Enforced immutable typed video frame tuples, explicit audio task enums, bounded document metadata and finite JSON-object validation for untrusted assistant tool-call proposals.
+- Source-only. No tests, tool execution, CI or deployment were run.
