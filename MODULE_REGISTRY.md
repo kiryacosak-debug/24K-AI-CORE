@@ -40,3 +40,6 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 | Cognitive dense/reranker fusion integration | `core24k.memory.CognitiveMemory.retrieve_unified` | Candidate batch is capped at the native reranker adapter's 128-item limit, preventing runtime mismatch when hybrid retrieval produces larger candidate pools | Learned reranking remains opt-in and requires promoted deployment weights |
 
 - Native video execution now rejects boolean/non-integer frame and FPS values, and verifies the generated tensor exactly matches `[1, frames, 3, height, width]` with finite values before temporal evaluation or MP4 encoding.
+
+
+- **Native video output resource guardrails** — `engines/native_video.py` applies a bounded aggregate frame-pixel budget before inference, requires even MP4 frame dimensions for yuv420p, validates FPS and enforces a configurable encoded-artifact byte ceiling during temporary-file encoding and before loading the artifact into memory. Defaults: 67,108,864 total frame-pixels and 512 MiB encoded output. No inference or codec validation was run.
