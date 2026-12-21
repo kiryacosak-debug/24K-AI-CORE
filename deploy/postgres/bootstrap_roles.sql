@@ -26,16 +26,20 @@ ALTER ROLE core_scheduler NOSUPERUSER NOBYPASSRLS;
 GRANT USAGE ON SCHEMA public TO core_runtime, core_migrator, core_outbox_relay;
 GRANT CREATE ON SCHEMA public TO core_migrator;
 
--- Existing application tables: RLS policies and immutable-ledger triggers remain
--- the row-level security boundary. Do not grant the migration ledger to runtime.
+-- Grant runtime DML only on tables with both enabled and forced RLS.
+-- Tables without a verified tenant-RLS boundary are deliberately excluded.
 DO $$
 DECLARE item RECORD;
 BEGIN
     FOR item IN
-        SELECT schemaname, tablename
-          FROM pg_tables
-         WHERE schemaname = 'public'
-           AND tablename <> 'core_schema_migrations'
+        SELECT namespace.nspname AS schemaname, relation.relname AS tablename
+          FROM pg_class AS relation
+          JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+         WHERE namespace.nspname = 'public'
+           AND relation.relkind = 'r'
+           AND relation.relname <> 'core_schema_migrations'
+           AND relation.relrowsecurity
+           AND relation.relforcerowsecurity
     LOOP
         EXECUTE format(
             'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE %I.%I TO core_runtime',
@@ -46,11 +50,8 @@ END
 $$;
 
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO core_runtime;
-ALTER DEFAULT PRIVILEGES FOR ROLE core_migrator IN SCHEMA public
-    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO core_runtime;
-ALTER DEFAULT PRIVILEGES FOR ROLE core_migrator IN SCHEMA public
-    GRANT USAGE, SELECT ON SEQUENCES TO core_runtime;
-
+-- Re-run this role bootstrap after adding migrations so new RLS tables are
+-- granted only after both RLS flags and policies have been installed.
 REVOKE ALL ON TABLE public.core_schema_migrations FROM core_runtime;
 
 -- Cross-tenant relay is intentionally isolated to this one outbox table.
