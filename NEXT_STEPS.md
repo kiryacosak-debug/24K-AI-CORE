@@ -129,3 +129,5 @@ This file is the single active checklist. Completed work is checked once; obsole
 Continue exclusively with section A until its remaining eight items are closed or explicitly identified as blocked by deployment-owned inputs. Do not start section B. The trusted tenant cognitive builder source contract is now present; actual environment secrets, migrations, approved model files, trained retrieval artifacts, tool policy, learning schedule and hardware remain deployment inputs. Do not run tests, CI or deployment until explicit approval. No tests, CI, merge or deployment have been run without explicit approval.
 
 - [x] Align held-out reranker output validation with production adapter contract (exact candidate coverage and finite [0,1] scores).
+
+- [x] Enforce native video frame/FPS types and exact finite output tensor dimensions before quality evaluation and encoding.
