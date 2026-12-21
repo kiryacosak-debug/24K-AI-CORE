@@ -621,3 +621,8 @@
 - Audio: cap configurable upload size, duration, and sample-rate range to explicit hard limits.
 - Video: cap upload size, duration, frame count, output frame size, and source pixel budget; validate dimensions from metadata and decoded frames.
 - Source-only changes. No tests, decoding runs, CI, or deployment were performed.
+
+## 2026-12-21 — Native speech synthesis model-output integrity
+- Require parameterized acoustic and vocoder modules on the same device; validate token IDs against the acoustic vocabulary.
+- Validate finite, non-empty mel features and finite waveform output, with a ten-minute hard output duration cap before WAV serialization.
+- Source-only hardening. No tests, model inference, CI, or deployment were run.
