@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+import math
 import wave
 import torch
 from torch import nn
@@ -18,11 +19,12 @@ class NativeSpeechSynthesisService:
         sample_rate: int = 24000, authorized_speaker_ids: frozenset[int],
         checkpoint_id: str, approval_record_id: str,
     ) -> None:
-        if not 8000 <= sample_rate <= 48000:
-            raise ValueError("sample_rate must be between 8 kHz and 48 kHz")
+        if type(sample_rate) is not int or not 8000 <= sample_rate <= 48000:
+            raise ValueError("sample_rate must be an integer between 8 kHz and 48 kHz")
         if not authorized_speaker_ids or any(type(x) is not int or x < 0 for x in authorized_speaker_ids):
             raise ValueError("at least one authorized speaker ID is required")
-        if not checkpoint_id.strip() or not approval_record_id.strip():
+        if (not isinstance(checkpoint_id, str) or not checkpoint_id.strip()
+                or not isinstance(approval_record_id, str) or not approval_record_id.strip()):
             raise ValueError("checkpoint and approval record identifiers are required")
         if getattr(acoustic_model, "synthesis_ready", False) is not True:
             raise ValueError("acoustic checkpoint is not marked synthesis-ready")
@@ -33,6 +35,8 @@ class NativeSpeechSynthesisService:
             raise ValueError("authorized speaker IDs must exist in the acoustic checkpoint speaker table")
         if not callable(getattr(tokenizer, "encode", None)):
             raise TypeError("tokenizer must provide encode(text)")
+        if not callable(getattr(acoustic_model, "synthesize_mel", None)) or not callable(getattr(vocoder, "synthesize", None)):
+            raise TypeError("acoustic model and vocoder must expose native synthesis methods")
         if getattr(tokenizer, "TOKENIZER_ID", None) != "24k-byte-bpe-v1":
             raise ValueError("unsupported native tokenizer identity")
         if getattr(tokenizer, "vocab_size", None) != getattr(acoustic_model, "vocab_size", None):
@@ -61,11 +65,16 @@ class NativeSpeechSynthesisService:
     ) -> bytes:
         if not isinstance(text, str) or not text.strip() or len(text) > 4000:
             raise ValueError("text must contain between 1 and 4000 characters")
+        for name, value in (("duration_scale", duration_scale), ("pitch_scale", pitch_scale), ("energy_scale", energy_scale)):
+            if type(value) not in (int, float) or not math.isfinite(value) or value <= 0 or value > 4:
+                raise ValueError(f"{name} must be finite and between 0 and 4")
         if type(speaker_id) is not int or speaker_id not in self.authorized_speaker_ids:
             raise PermissionError("speaker is not authorized by this voice checkpoint")
         ids = self.tokenizer.encode(text.strip(), add_bos=True, add_eos=True)
-        if not ids:
+        if not isinstance(ids, (list, tuple)) or not ids:
             raise ValueError("text produced no native tokenizer tokens")
+        if any(type(token_id) is not int or token_id < 0 for token_id in ids):
+            raise ValueError("tokenizer returned invalid token IDs")
         if len(ids) > self.acoustic_model.max_text_tokens:
             raise ValueError("text exceeds the acoustic model token limit")
         parameter = next(self.acoustic_model.parameters())
@@ -75,7 +84,12 @@ class NativeSpeechSynthesisService:
             token_ids, speaker_ids, duration_scale=duration_scale,
             pitch_scale=pitch_scale, energy_scale=energy_scale,
         )
-        waveform = self.vocoder.synthesize(mel).squeeze(0).float().clamp(-1.0, 1.0)
+        waveform = self.vocoder.synthesize(mel)
+        if not isinstance(waveform, torch.Tensor) or waveform.ndim != 2 or waveform.shape[0] != 1 or waveform.shape[1] == 0:
+            raise RuntimeError("vocoder must return non-empty [1, samples] audio")
+        if not bool(torch.isfinite(waveform).all()):
+            raise RuntimeError("vocoder returned non-finite audio samples")
+        waveform = waveform.squeeze(0).float().clamp(-1.0, 1.0)
         pcm = (waveform * 32767.0).round().to(torch.int16).cpu().numpy().tobytes()
         buffer = BytesIO()
         with wave.open(buffer, "wb") as output:
