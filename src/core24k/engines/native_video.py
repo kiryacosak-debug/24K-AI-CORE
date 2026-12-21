@@ -4,6 +4,8 @@ from __future__ import annotations
 from hashlib import sha256
 import os
 import tempfile
+
+import torch
 from typing import Any, Mapping, Protocol
 from inspect import signature
 
