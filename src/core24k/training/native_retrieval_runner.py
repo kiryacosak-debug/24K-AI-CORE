@@ -113,7 +113,7 @@ def train_native_retrieval(
     dense_ids = _validate_batches(
         dense_training_batches, DenseContrastiveBatch, "dense training",
     )
-    if not isinstance(held_out_record_ids, Sequence) or not held_out_record_ids:
+    if isinstance(held_out_record_ids, (str, bytes)) or not isinstance(held_out_record_ids, Sequence) or not held_out_record_ids:
         raise ValueError("held_out_record_ids must be a non-empty sequence")
     held_out = tuple(held_out_record_ids)
     if any(not isinstance(value, str) or not value.strip() for value in held_out):
