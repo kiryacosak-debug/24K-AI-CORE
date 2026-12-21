@@ -89,3 +89,17 @@ is not exposed to HTTP requests or model arguments. Risky handlers must be
 importable module-level server functions so the isolated runner can resolve
 them in its child process. The provider fails closed if migration 0042's
 `arguments_sha256` column is absent.
+
+## Authorization adapter output integrity
+
+The authorization boundary accepts only exact boolean decisions. A custom
+`ToolAuthorizer` must return a `ToolAuthorization` whose `allowed` and
+`approved` fields are booleans (not truthy strings or integers), and whose
+reason is a bounded string. The built-in scope provider contract likewise
+requires a frozen set containing only bounded, non-empty scope strings.
+Approval verifiers must return an exact boolean; truthy non-boolean values are
+rejected rather than interpreted as approval.
+
+These checks harden dependency-injection boundaries. They do not replace
+correct tenant authorization, one-use token storage, durable audit provisioning
+or operator review of registered handlers.
