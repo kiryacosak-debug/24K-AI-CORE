@@ -1,3 +1,8 @@
+## 2026-12-21 — Native retrieval checkpoint persistence
+- Added atomic save/load for dense retrieval and optional independent reranker states, with exact architecture/tokenizer binding, distinct training/evaluation dataset IDs, provenance/consent references, held-out report digest and explicit quality-gate metadata.
+- Restricted weights-only loading validates tensor keys, shapes, dtypes, finiteness and a combined state digest before invoking the trusted operator approval verifier and strict model loading. Reranker presence is explicitly bound in metadata.
+- This does not create trained weights, sign or attest operator approvals, certify rights, or configure tenant serving. No tests, CI, merge or deployment run.
+
 ## 2026-12-21 — Authenticated native ASR route integration
 - Added optional `speech_recognition_service_factory(context, system)` injection to the authenticated audio-turn route. When configured, the route delegates WAV transcription to the checkpoint-gated service and marks the result approved only after a transcript is returned; the existing checkpoint-gated in-runtime path remains the fallback.
 - Deployment must provide a tenant-bound factory that selects the active approved checkpoint; no cross-tenant service reuse or trained weights are supplied by this change.
