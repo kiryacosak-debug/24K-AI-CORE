@@ -18,3 +18,5 @@ __all__ = [
     "VideoPreprocessingError",
     "VideoPreprocessor",
 ]
+
+from .document_preprocessing import ExtractedDocument, extract_document
