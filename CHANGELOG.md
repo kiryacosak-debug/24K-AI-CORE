@@ -665,3 +665,7 @@
 ## 2026-12-22 — Document ingestion connected to CORE memory
 - Added `NativeCognitiveSystem.ingest_document_experience`: bounded local text/PDF/DOCX extraction is routed through existing tenant authorization, provenance/rights validation, tokenizer and durable experience memory flow.
 - No OCR, tests, inference, CI or deployment were run.
+
+## 2026-12-22 — Canonical face/pose rights gate
+- Image and video conditioning now require canonical-bank membership, verified rights provenance and matching character ownership for both face and pose references before private asset loading.
+- Source-only. No tests, model inference, CI or deployment were run.
