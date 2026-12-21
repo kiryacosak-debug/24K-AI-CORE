@@ -1,3 +1,8 @@
+## 2026-12-21 — Strict generation resource outbox decoding
+- Added exact-schema decoding for persisted resource dispatch payloads. Integer limits and GPU flags are no longer permissively coerced; identifiers, finite timestamps, list contents and parameter-object shape are validated before scheduler submission.
+- Bounded dispatcher batch/lease settings and clock values. Invalid dispatch envelopes follow the sanitized retry path.
+- Source-only. No tests, scheduler execution, CI or deployment were run.
+
 ## 2026-12-21 — Generation worker contract hardening
 - Validate worker identity, targeted job identifiers, finite clock values and exact integer lease duration before claiming work. Heartbeat/progress timestamps are also checked.
 - Validate backend result references before the success transition; malformed or URL-like references now become a sanitized non-retryable job failure instead of leaving a claimed job running after a completion exception.
