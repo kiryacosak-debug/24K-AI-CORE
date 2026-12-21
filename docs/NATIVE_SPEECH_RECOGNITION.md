@@ -58,3 +58,7 @@ evaluation dataset is genuinely held out and not duplicated in training.
 ## Checkpoint-gated WAV serving facade
 
 `models/speech_recognition_service.py` joins the bounded PCM-WAV preprocessor to the native CTC greedy decoder. Construction requires an explicitly ready recognizer, tokenizer, blank ID, checkpoint ID and approval-record ID. The service normalizes caller-supplied WAV to mono 16 kHz, rejects invalid/non-finite recognizer output, and returns the transcript with the source audio digest and checkpoint provenance. It does not create readiness, persist audio, establish upload ownership or attest dataset rights; those remain the authenticated API and deployment responsibilities. No trained ASR weights are included.
+
+## Authenticated gateway integration
+
+The `/v1/cognition/audio/turn` route accepts an optional deployment-owned `speech_recognition_service_factory(context, system)`. When supplied, it delegates the uploaded WAV to the checkpoint-gated `NativeSpeechRecognitionService` and uses only its returned transcript string. The factory must resolve a tenant-bound service using that request's cognitive system and an approved checkpoint; do not share a privileged recognizer across tenants. If no factory is supplied, the existing active cognitive model's explicitly checkpoint-gated CTC path remains in use. The route does not create model readiness or supply weights.
