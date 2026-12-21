@@ -24,7 +24,7 @@ class VisualFeatureRecord:
     def __post_init__(self) -> None:
         for name in ("example_id", "source", "license_id"):
             value = getattr(self, name)
-            if not isinstance(value, str) or not value.strip():
+            if not isinstance(value, str) or not value.strip() or len(value) > 512:
                 raise ValueError(f"{name} must be a non-empty string")
             object.__setattr__(self, name, value.strip())
         if not isinstance(self.features, Mapping) or not self.features:
@@ -40,7 +40,7 @@ class VisualFeatureRecord:
             if not isinstance(value, Tensor) or not value.is_floating_point():
                 raise TypeError(f"{name} visual features must be a floating point tensor")
             tensor = value.detach().to(device="cpu", dtype=torch.float32).contiguous().clone()
-            if tensor.numel() == 0 or not bool(torch.isfinite(tensor).all()):
+            if tensor.numel() == 0 or tensor.numel() > 16_777_216 or not bool(torch.isfinite(tensor).all()):
                 raise ValueError(f"{name} visual features must be non-empty and finite")
             if name == "image" and (tensor.ndim != 3 or tensor.shape[0] != 3):
                 raise ValueError("image features must be raw RGB pixels with shape [3,H,W]")
@@ -71,7 +71,7 @@ class VideoFeatureRecord:
             object.__setattr__(self, name, value.strip())
         if type(self.rights_verified) is not bool or not self.rights_verified:
             raise PermissionError("video feature record requires verified usage rights")
-        if not isinstance(self.clip, Tensor) or self.clip.ndim != 4 or self.clip.shape[0] != 3:
+        if not isinstance(self.clip, Tensor) or self.clip.ndim != 4 or self.clip.shape[0] != 3 or self.clip.shape[1] > 128 or self.clip.shape[2] * self.clip.shape[3] > 4_194_304 or self.clip.numel() > 536_870_912:
             raise ValueError("video clip must have shape [3,T,H,W]")
         clip = self.clip.detach().to(device="cpu", dtype=torch.float32).contiguous().clone()
         if clip.numel() == 0 or not bool(torch.isfinite(clip).all()):
@@ -87,8 +87,8 @@ class NativeCognitiveMultimodalDataset(Dataset[dict[str, Tensor]]):
                  tokenizer: NativeBPETokenizer, ontology: ActionOntology, *,
                  max_length: int, visual_input_dims: Mapping[str, int] | None,
                  video_records: Sequence[VideoFeatureRecord] | None = None) -> None:
-        if not examples:
-            raise ValueError("multimodal dataset requires examples")
+        if not examples or len(examples) > 1_000_000:
+            raise ValueError("multimodal dataset requires between 1 and 1,000,000 examples")
         if visual_input_dims is not None and (not visual_input_dims or set(visual_input_dims) - _VISUAL_KEYS):
             raise ValueError("visual_input_dims must configure supported visual branches")
         if visual_input_dims is not None and any(type(size) is not int or size <= 0 for size in visual_input_dims.values()):
@@ -157,8 +157,10 @@ class NativeCognitiveMultimodalDataset(Dataset[dict[str, Tensor]]):
 
 def collate_cognitive_multimodal(rows: Sequence[dict[str, Tensor]], *,
                                  pad_token_id: int) -> dict[str, Tensor]:
-    if not rows:
-        raise ValueError("cannot collate an empty multimodal batch")
+    if not rows or len(rows) > 256:
+        raise ValueError("multimodal batch must contain between 1 and 256 rows")
+    if any(not isinstance(row, dict) or any(not isinstance(value, Tensor) for value in row.values()) for row in rows):
+        raise TypeError("multimodal rows must be dictionaries containing only tensors")
     visual_names = sorted(key for key in rows[0] if key.startswith("visual_"))
     video_present = "video_clip" in rows[0]
     expected = {
@@ -176,12 +178,12 @@ def collate_cognitive_multimodal(rows: Sequence[dict[str, Tensor]], *,
     batch = collate_cognitive_examples(text_rows, pad_token_id=pad_token_id)
     for name in visual_names:
         tensors = [row[name] for row in rows]
-        if any(item.shape != tensors[0].shape for item in tensors):
+        if any(item.shape != tensors[0].shape or item.dtype != tensors[0].dtype for item in tensors):
             raise ValueError("visual tensors in a batch must have identical shapes")
         batch[name] = torch.stack(tensors)
     if video_present:
         clips = [row["video_clip"] for row in rows]
-        if any(item.shape != clips[0].shape for item in clips):
+        if any(item.shape != clips[0].shape or item.dtype != clips[0].dtype for item in clips):
             raise ValueError("video clips in a batch must have identical shapes")
         batch["video_clip"] = torch.stack(clips)
     return batch
@@ -196,8 +198,10 @@ def build_cognitive_multimodal_dataloader(
 ) -> DataLoader[dict[str, Tensor]]:
     if type(batch_size) is not int or batch_size < 1:
         raise ValueError("batch_size must be a positive integer")
-    if type(seed) is not int:
-        raise ValueError("seed must be an integer")
+    if type(seed) is not int or not -(2**63) <= seed < 2**63:
+        raise ValueError("seed must be a signed 64-bit integer")
+    if type(shuffle) is not bool:
+        raise ValueError("shuffle must be boolean")
     dataset = NativeCognitiveMultimodalDataset(
         examples, visual_records, tokenizer, ontology,
         max_length=max_length, visual_input_dims=visual_input_dims,
