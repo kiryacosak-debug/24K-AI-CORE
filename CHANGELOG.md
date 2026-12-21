@@ -1,3 +1,8 @@
+## 2026-12-21 — Streaming native video frame encoding
+- Reworked MP4 encoding to transfer, validate, convert and release one frame at a time rather than allocating full-clip CPU float and uint8 copies. This reduces peak host-memory overhead for long/high-resolution clips while retaining total-pixel and artifact-byte ceilings.
+- Preserve explicit validation errors instead of masking them as generic FFmpeg failures.
+- Source change only; no tests, codec execution, inference, CI or deployment run.
+
 ## 2026-12-21 — Built-in tenant cognitive deployment wiring
 - Added `build_environment_tenant_cognitive_builder` to compose the trusted tenant cognitive system from an operator-owned runtime/tokenizer/ontology factory, PostgreSQL persistence, optional trained dense/reranker factories and optional audited tool executor.
 - `CORE_ENABLE_SAFE_TOOLS=true` now has a first-party wiring path for the PostgreSQL scope/approval provider, operator-owned registry and Bubblewrap audit executor. Actual model factories, artifacts, DB schema and sandbox remain deployment-owned.
