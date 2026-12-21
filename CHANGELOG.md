@@ -1,3 +1,8 @@
+## 2026-12-21 — Built-in tenant cognitive deployment wiring
+- Added `build_environment_tenant_cognitive_builder` to compose the trusted tenant cognitive system from an operator-owned runtime/tokenizer/ontology factory, PostgreSQL persistence, optional trained dense/reranker factories and optional audited tool executor.
+- `CORE_ENABLE_SAFE_TOOLS=true` now has a first-party wiring path for the PostgreSQL scope/approval provider, operator-owned registry and Bubblewrap audit executor. Actual model factories, artifacts, DB schema and sandbox remain deployment-owned.
+- No tests, CI, merge or deployment were run.
+
 ## 2026-12-21 — PostgreSQL migration SQL corrections
 - Corrected malformed PL/pgSQL dollar-quote delimiters in migrations 0002 and 0039. These migrations define append-only audit and dense-memory triggers; without the fixes, a clean ordered migration run would stop on SQL syntax errors.
 - No migration was executed and no database was changed.
