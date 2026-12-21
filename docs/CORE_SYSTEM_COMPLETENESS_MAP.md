@@ -65,3 +65,7 @@ The canonical multimodal message envelope now strictly validates image dimension
 
 ## Identity, pose and image engine integrity increment
 Canonical character profile/reference registration, hand-pose evaluation thresholds and native image engine resource/tenant/output contracts have been hardened. These are source-level reliability controls; they do not supply pretrained weights, prove visual quality or mark the image/video engines production-ready.
+
+
+## Document and synchronized-media ingestion increment
+Added bounded local text/PDF/DOCX extraction and explicit synchronized audio/video timeline contracts. The parser does not OCR scanned pages or execute embedded content; the timeline establishes timestamp alignment semantics but does not decode/synchronize media tracks itself. These are source capabilities pending integration and acceptance.
