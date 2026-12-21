@@ -62,3 +62,7 @@ evaluation dataset is genuinely held out and not duplicated in training.
 ## Authenticated gateway integration
 
 The `/v1/cognition/audio/turn` route accepts an optional deployment-owned `speech_recognition_service_factory(context, system)`. When supplied, it delegates the uploaded WAV to the checkpoint-gated `NativeSpeechRecognitionService` and uses only its returned transcript string. The factory must resolve a tenant-bound service using that request's cognitive system and an approved checkpoint; do not share a privileged recognizer across tenants. If no factory is supplied, the existing active cognitive model's explicitly checkpoint-gated CTC path remains in use. The route does not create model readiness or supply weights.
+
+
+## Dialogue routing
+When no separate text message is supplied, the authenticated audio-turn route now includes the approved recognizer's transcript in the cognitive dialogue prompt, clearly labeling it as user-provided speech rather than system instructions. When a caller supplies a text message, that explicit message remains primary; the audio waveform is still passed as acoustic context. If no approved transcript is available, the route asks the cognitive system to reason only from supported acoustic representation and not invent words. Full end-to-end acceptance still requires approved weights and operator validation.
