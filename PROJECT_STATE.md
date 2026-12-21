@@ -482,3 +482,8 @@ PNG preprocessing now performs normalization, clipping, scaling and rounding in 
 ### Native image conditioning input gate
 
 The shared image pipeline now validates finite floating-point values across visual context tokens, masks and visual input tensors before inference, and strictly validates integer dimensions, seed and steps even for direct callers. This is a source-level integrity gate, not a semantic conditioning evaluator or live acceptance. No tests, CI or deployment were run.
+
+
+### Identity and pose reference input gates
+
+Image and video conditioning now reject malformed asset metadata, invalid rights flags, non-tensor or non-floating feature outputs, incorrect feature shapes and non-finite face/pose values before model inference. Video pose-sequence frame counts are strictly typed. These checks do not prove source-rights claims, extractor accuracy, or runtime readiness. No tests, CI or deployment were run.
