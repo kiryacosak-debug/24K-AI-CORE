@@ -398,3 +398,7 @@ At the start of every work session:
 - The audio-turn gateway now accepts an optional tenant/system-scoped speech recognition service factory and delegates transcription to its checkpoint-gated WAV facade when configured.
 - The existing active-model CTC route remains available as fallback. Deployment must supply a tenant-bound factory and approved trained checkpoint; no trained weights or runtime readiness are claimed.
 - No tests, CI, merge or deployment run.
+
+
+## Native speech synthesis isolation update
+The authenticated native speech generation route now supports a deployment-owned factory receiving the authenticated principal and resolved private profile. Multi-tenant deployments can construct a separate approved native voice service per tenant/profile rather than sharing a process-global service. The static service remains only as an explicit single-tenant compatibility option. This is source-level wiring; approved acoustic/vocoder weights and deployment factory remain external dependencies. No tests, CI, or deployment were run.
