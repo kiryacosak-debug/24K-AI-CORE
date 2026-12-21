@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from hashlib import sha256
 from io import BytesIO
+import math
 import wave
 
 import numpy as np
@@ -41,14 +42,15 @@ class AudioPreprocessor:
             raise ValueError("target_sample_rate must be a positive integer")
         if type(max_bytes) is not int or max_bytes <= 0:
             raise ValueError("max_bytes must be a positive integer")
-        if max_duration_seconds <= 0:
-            raise ValueError("max_duration_seconds must be positive")
+        if (type(max_duration_seconds) not in (int, float)
+                or not math.isfinite(max_duration_seconds) or max_duration_seconds <= 0):
+            raise ValueError("max_duration_seconds must be a finite positive number")
         self.target_sample_rate = target_sample_rate
         self.max_bytes = max_bytes
         self.max_duration_seconds = float(max_duration_seconds)
 
     def normalize(self, data: bytes) -> NormalizedAudio:
-        if not isinstance(data, bytes) or not data:
+        if type(data) is not bytes or not data:
             raise AudioPreprocessingError("audio upload must contain bytes")
         if len(data) > self.max_bytes:
             raise AudioPreprocessingError("audio upload exceeds the byte limit")
