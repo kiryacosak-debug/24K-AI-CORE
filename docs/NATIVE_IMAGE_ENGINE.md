@@ -66,3 +66,8 @@ live inference readiness.
 ## Bounded-memory PNG conversion
 
 PNG preparation now normalizes, clamps, scales and rounds the CPU float32 image buffer in place, then performs one RGB uint8 conversion before encoding. This avoids additional full-size float intermediates during image export. The generated tensor and encoded artifact still consume memory, and the change does not establish trained-checkpoint or live inference readiness.
+
+
+## Conditioning tensor integrity
+
+The image pipeline now rejects non-finite floating-point values in visual context tokens, visual masks and visual input tensors before inference. It also enforces exact integer types for sampling steps, seed and requested dimensions at the pipeline boundary, including direct callers that bypass the gateway adapter. This is input validation only; it does not certify the semantic quality of supplied conditioning or replace runtime acceptance.
