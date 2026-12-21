@@ -95,9 +95,13 @@ class CharacterVideoConditioning:
             raise PermissionError("pose reference conflicts with the selected canonical identity profile")
         if face_reference_id:
             try:
-                reference_bank.get(face_reference_id)
+                face_record = reference_bank.get(face_reference_id)
             except LookupError as exc:
                 raise PermissionError("face reference is not canonical and approved") from exc
+            if not face_record.rights_verified or not face_record.rights_provenance.strip():
+                raise PermissionError("canonical face reference lacks verified usage rights")
+            if profile and face_record.character_id != profile.character_id:
+                raise PermissionError("face reference belongs to a different character profile")
             asset = self.asset_loader.load(face_reference_id, tenant_id=tenant_id, principal_context=principal_context)
             asset.validate()
             if asset.reference_id != face_reference_id:
@@ -123,6 +127,14 @@ class CharacterVideoConditioning:
             if not torch.is_floating_point(pose) or not torch.isfinite(pose).all():
                 raise ValueError("pose sequence must contain finite floating-point keypoints")
         elif pose_reference_id:
+            try:
+                pose_record = reference_bank.get(pose_reference_id)
+            except LookupError as exc:
+                raise PermissionError("pose reference is not canonical and approved") from exc
+            if not pose_record.rights_verified or not pose_record.rights_provenance.strip():
+                raise PermissionError("canonical pose reference lacks verified usage rights")
+            if profile and pose_record.character_id != profile.character_id:
+                raise PermissionError("pose reference belongs to a different character profile")
             asset = self.asset_loader.load(pose_reference_id, tenant_id=tenant_id, principal_context=principal_context)
             asset.validate()
             if asset.reference_id != pose_reference_id:
