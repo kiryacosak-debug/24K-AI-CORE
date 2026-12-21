@@ -105,3 +105,7 @@ required before production identity fidelity can be claimed.
 
 ## Reference and edit boundary hardening
 Tenant-bound image/video conditioning now bounds tenant and reference payload identifiers, detaches validated features before model handoff, and caps extracted pose keypoints. Precision editing verifies principal/tenant agreement, explicit rights-bearing source assets, matching private profile scope, tensor types and bounded dimensions. Protected-region validation now requires immutable byte buffers, exact integer dimensions/tolerance and bounded channel counts. Temporal evaluation rejects malformed frame records and non-integer frame indices.
+
+
+## Canonical identity and native image engine hardening
+Character identity profiles now enforce bounded identifiers, exact version types and bounded string attributes. Canonical reference registration validates reference types, canonical versions, view-angle enums, quality scores and rights provenance before immutable insertion. The native image engine enforces absolute pixel/byte/step ceilings, authenticated tenant/principal agreement, bounded dimensions aligned to model stride and finite decoded output within the supported VAE range.
