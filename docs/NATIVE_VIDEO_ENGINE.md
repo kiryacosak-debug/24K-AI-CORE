@@ -83,3 +83,8 @@ Video decoding now caps the configured upload at 500 MiB, clip duration at one h
 
 ### Absolute duration ceiling
 The decoder now enforces a ten-minute absolute duration ceiling regardless of caller configuration, in addition to the byte, frame-count, output-size and source-pixel budgets.
+
+
+## Native engine boundary integrity
+
+The engine enforces absolute ceilings for frame count, per-frame and total pixel budgets, encoded artifact bytes, and inference steps. Tenant IDs are bounded; tokenizer IDs and masks are validated before inference; model output must be a finite tensor with the exact requested shape and normalized RGB values in [0,1] before temporal evaluation and encoding.
