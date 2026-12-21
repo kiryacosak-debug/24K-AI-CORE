@@ -7,6 +7,7 @@ requires a trusted operator approval callback before enabling inference.
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -31,8 +32,10 @@ def _metadata(value: Mapping[str, Any]) -> dict[str, Any]:
         raise TypeError("retrieval checkpoint metadata must be a mapping")
     clean = dict(value)
     def primitive(item: Any) -> bool:
-        if item is None or type(item) in (str, int, float, bool):
+        if item is None or type(item) in (str, int, bool):
             return True
+        if type(item) is float:
+            return math.isfinite(item)
         if isinstance(item, list):
             return all(primitive(child) for child in item)
         if isinstance(item, dict):
