@@ -643,3 +643,8 @@
 - Tightened immutable character profile and reference registration validation, including bounded IDs, exact version types, view enums, quality scores and rights provenance.
 - Added native image engine absolute resource ceilings, principal/tenant binding, stride-aligned dimensions and decoded VAE output range validation; hand-pose evaluator thresholds reject non-numeric coercions.
 - Source-only. No tests, model inference, CI or deployment were run.
+
+## 2026-12-22 — Safe tool sandbox boundary hardening
+- Removed coercive sandbox resource and principal parsing; enforce exact request schema and bounded argument count. Bubblewrap now rejects non-finite timeout values and malformed argument mappings.
+- Tool specs require tuple scopes and exact approval booleans; executor byte limits have absolute ceilings and malformed authorization responses are recorded as denials.
+- Source-only. No sandbox execution, tests, CI or deployment were run.
