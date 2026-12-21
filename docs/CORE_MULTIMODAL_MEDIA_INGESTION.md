@@ -60,3 +60,7 @@ the video's audio track.
 ## Envelope contract hardening
 
 The canonical message envelope now rejects boolean-as-integer dimensions and media limits, non-finite video frame rates, malformed timezone values, unsupported segment instances, and non-mapping metadata. Conversation schema versions must be exact integers. This strengthens the shared protocol boundary; document parsing, timestamped audio segments, synchronized audio/video tracks and compatibility negotiation remain separate integration work.
+
+
+## Rights-cleared dataset and batch hardening
+Visual feature records now enforce bounded IDs and tensor element budgets; video records enforce bounded frame, pixel and tensor budgets. Multimodal datasets cap record counts, and collation rejects oversized batches, non-tensor fields and inconsistent shape/dtype combinations. DataLoader configuration requires exact boolean shuffle and a signed 64-bit seed.
