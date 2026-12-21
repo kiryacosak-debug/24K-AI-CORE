@@ -79,3 +79,7 @@ The video preprocessor requires exact integer frame, size, and byte limits, plus
 ## Hard resource ceilings
 
 Video decoding now caps the configured upload at 500 MiB, clip duration at one hour, sampled frames at 128, output frame size at 1024 pixels, and source frame dimensions at a 100-megapixel absolute ceiling (40 megapixels by default). Container metadata and each decoded frame are checked against the configured source-pixel budget before resizing.
+
+
+### Absolute duration ceiling
+The decoder now enforces a ten-minute absolute duration ceiling regardless of caller configuration, in addition to the byte, frame-count, output-size and source-pixel budgets.
