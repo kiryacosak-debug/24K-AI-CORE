@@ -31,11 +31,11 @@ CREATE POLICY core_dense_memory_vectors_tenant ON core_dense_memory_vectors
     USING (tenant_id = current_setting('app.tenant_id', true))
     WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
 CREATE OR REPLACE FUNCTION core_reject_dense_memory_mutation()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     RAISE EXCEPTION 'core_dense_memory_vectors is append-only';
 END;
-$;
+$$;
 DROP TRIGGER IF EXISTS core_dense_memory_vectors_immutable ON core_dense_memory_vectors;
 CREATE TRIGGER core_dense_memory_vectors_immutable
     BEFORE UPDATE OR DELETE ON core_dense_memory_vectors
