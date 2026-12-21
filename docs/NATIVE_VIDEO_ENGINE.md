@@ -69,3 +69,8 @@ MP4 encoding converts, validates, appends and releases one RGB frame at a time. 
 ## Pose conditioning tensor integrity
 
 Video pose conditioning now requires a strict integer frame count, and both frame-aligned pose sequences and static pose anchors must be floating-point tensors with the expected shapes and finite values. Invalid loader output is rejected before it reaches the video generator. This is a tensor contract, not a motion-quality or trained-checkpoint validation.
+
+
+## Decoder input integrity
+
+The video preprocessor requires exact integer frame, size, and byte limits, plus a finite positive duration limit. Upload input must be exact `bytes`; malformed metadata and resource settings are rejected before frame sampling. Source-only hardening; no trained video checkpoint or live inference readiness is implied.
