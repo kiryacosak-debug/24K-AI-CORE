@@ -64,3 +64,7 @@ The canonical message envelope now rejects boolean-as-integer dimensions and med
 
 ## Rights-cleared dataset and batch hardening
 Visual feature records now enforce bounded IDs and tensor element budgets; video records enforce bounded frame, pixel and tensor budgets. Multimodal datasets cap record counts, and collation rejects oversized batches, non-tensor fields and inconsistent shape/dtype combinations. DataLoader configuration requires exact boolean shuffle and a signed 64-bit seed.
+
+
+## Bounded document text extraction
+Added local in-memory extraction for UTF-8 text/Markdown, PDF and DOCX. The parser enforces upload, page, archive-entry, decompressed-size, XML and extracted-character budgets; rejects encrypted PDFs/DOCX entries, unsafe ZIP paths, duplicate entries and XML entity/doctype declarations; it never fetches URLs or opens caller-supplied paths. PDF extraction requires the optional pypdf dependency. This produces text, not OCR for scanned pages or semantic understanding.
