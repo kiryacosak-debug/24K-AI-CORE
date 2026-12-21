@@ -59,7 +59,7 @@ class PrecisionEditConditioning:
             getattr(asset_loader, "load_mask", None)
         ):
             raise TypeError("asset loader must implement source and mask loading")
-        if max_pixels < 1:
+        if type(max_pixels) is not int or not 1 <= max_pixels <= 16_777_216:
             raise ValueError("max_pixels must be positive")
         self.asset_loader = asset_loader
         self.reference_conditioning = reference_conditioning
@@ -69,8 +69,10 @@ class PrecisionEditConditioning:
         self.input_range = input_range
 
     def resolve(self, request: GenerationRequest, *, tenant_id: str, principal_context: PrincipalContext | None = None) -> ImageConditioning:
-        if not tenant_id.strip():
-            raise PermissionError("tenant scope is required")
+        if not isinstance(tenant_id, str) or not tenant_id.strip() or len(tenant_id) > 256:
+            raise PermissionError("bounded tenant scope is required")
+        if principal_context is not None and principal_context.tenant.tenant_id != tenant_id:
+            raise PermissionError("edit conditioning tenant does not match verified principal context")
         if self.reference_conditioning is None and (
             request.face_reference_id or request.pose_reference_id or request.character_id
         ):
@@ -91,6 +93,8 @@ class PrecisionEditConditioning:
         mask = self.asset_loader.load_mask(mask_id, tenant_id=tenant_id, principal_context=principal_context)
         if source.reference_id != source_id or mask.reference_id != mask_id:
             raise PermissionError("edit asset loader returned a different reference")
+        if bool(source.profile_id) != bool(mask.profile_id):
+            raise PermissionError("source image and edit mask must both declare the private profile scope")
         if source.profile_id and mask.profile_id and source.profile_id != mask.profile_id:
             raise PermissionError("source image and edit mask must belong to the same private profile")
         rights_verified = request.parameters.get("source_rights_verified") is True
@@ -99,6 +103,13 @@ class PrecisionEditConditioning:
             raise PermissionError("explicit source image rights confirmation and provenance are required")
         if not source.provenance.strip():
             raise PermissionError("source image asset provenance is unavailable")
+        if (type(source.width) is not int or type(source.height) is not int
+                or type(source.channels) is not int or source.width <= 0 or source.height <= 0):
+            raise ValueError("source dimensions and channel count must be positive integers")
+        if type(source.rights_verified) is not bool or not source.rights_verified:
+            raise PermissionError("edit source asset must carry verified usage rights")
+        if not isinstance(source.pixels, torch.Tensor) or not isinstance(mask.values, torch.Tensor):
+            raise TypeError("source pixels and edit mask must be tensors")
         if source.width != request.width or source.height != request.height:
             raise ValueError("source image dimensions must match requested output dimensions")
         if source.width * source.height > self.max_pixels:
