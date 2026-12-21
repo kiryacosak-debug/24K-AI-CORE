@@ -67,7 +67,7 @@ class CharacterVideoConditioning:
         self, request: GenerationRequest, *, tenant_id: str, frames: int,
         principal_context: PrincipalContext | None = None,
     ) -> VideoConditioning:
-        if not tenant_id.strip():
+        if not isinstance(tenant_id, str) or not tenant_id.strip():
             raise PermissionError("tenant scope is required")
         if principal_context is not None and principal_context.tenant.tenant_id != tenant_id:
             raise PermissionError("conditioning tenant does not match verified principal context")
@@ -78,8 +78,8 @@ class CharacterVideoConditioning:
                 reference_bank = reference_bank.for_context(principal_context)
             if profile_registry is not None and callable(getattr(profile_registry, "for_context", None)):
                 profile_registry = profile_registry.for_context(principal_context)
-        if frames < 2:
-            raise ValueError("video conditioning requires at least two frames")
+        if type(frames) is not int or frames < 2:
+            raise ValueError("video conditioning requires an integer frame count of at least two")
         identity = None
         pose = None
         profile = None
@@ -116,20 +116,20 @@ class CharacterVideoConditioning:
                 profile_id=str(request.parameters.get("profile_id", "")),
                 frames=frames, principal_context=principal_context,
             )
-            if pose.ndim != 4 or pose.shape[0] != 1 or pose.shape[1] != frames or pose.shape[-1] != 3:
-                raise ValueError("pose sequence loader must return [1,T,K,3]")
-            if not torch.isfinite(pose).all():
-                raise ValueError("pose sequence contains non-finite keypoints")
+            if not isinstance(pose, torch.Tensor) or pose.ndim != 4 or pose.shape[0] != 1 or pose.shape[1] != frames or pose.shape[-1] != 3:
+                raise ValueError("pose sequence loader must return a [1,T,K,3] tensor")
+            if not torch.is_floating_point(pose) or not torch.isfinite(pose).all():
+                raise ValueError("pose sequence must contain finite floating-point keypoints")
         elif pose_reference_id:
             asset = self.asset_loader.load(pose_reference_id, tenant_id=tenant_id, principal_context=principal_context)
             asset.validate()
             if asset.reference_id != pose_reference_id:
                 raise PermissionError("pose loader returned a different reference")
             anchor = self.pose_extractor.extract_pose_keypoints(asset.content)
-            if anchor.ndim != 3 or anchor.shape[0] != 1 or anchor.shape[-1] != 3:
-                raise ValueError("pose extractor must return [1,keypoints,3]")
-            if not torch.isfinite(anchor).all():
-                raise ValueError("pose anchor contains non-finite keypoints")
+            if not isinstance(anchor, torch.Tensor) or anchor.ndim != 3 or anchor.shape[0] != 1 or anchor.shape[-1] != 3:
+                raise ValueError("pose extractor must return a [1,keypoints,3] tensor")
+            if not torch.is_floating_point(anchor) or not torch.isfinite(anchor).all():
+                raise ValueError("pose anchor must contain finite floating-point keypoints")
             pose = anchor.unsqueeze(1).expand(-1, frames, -1, -1).contiguous()
         return VideoConditioning(
             identity_features=identity,
