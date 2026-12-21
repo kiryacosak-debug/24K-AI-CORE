@@ -626,3 +626,7 @@
 - Require parameterized acoustic and vocoder modules on the same device; validate token IDs against the acoustic vocabulary.
 - Validate finite, non-empty mel features and finite waveform output, with a ten-minute hard output duration cap before WAV serialization.
 - Source-only hardening. No tests, model inference, CI, or deployment were run.
+
+## 2026-12-21 — Native media absolute duration ceilings
+- Audio and video decoders now enforce an absolute ten-minute duration ceiling independent of caller-supplied settings. Audio also checks the resampled sample budget before interpolation allocation.
+- Source-only changes. No tests, media decoding, CI, or deployment were run.
