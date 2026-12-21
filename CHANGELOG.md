@@ -634,3 +634,7 @@
 ## 2026-12-21 — Native video engine contract hardening
 - Enforced absolute native engine ceilings for frames, per-frame/total pixels, encoded bytes and inference steps. Validated tenant identity, tokenizer tensors/masks, and exact finite normalized RGB model output before evaluation and artifact encoding.
 - Source-only. No tests, generation, CI, or deployment were run.
+
+## 2026-12-22 — Identity, edit, temporal and dataset boundary hardening
+- Hardened tenant-scoped image/video reference conditioning, private edit asset validation, protected-pixel preservation contracts, temporal signal input validation and rights-cleared multimodal training record/batch budgets.
+- Source-only changes. No tests, model inference, CI or deployment were run.
