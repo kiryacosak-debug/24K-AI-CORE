@@ -32,3 +32,25 @@ role; runtime application roles should not own schema objects.
 - Keep schema migration privileges separate from runtime roles.
 - The dense-memory encoder, model fingerprint and dimension must match the values used to index and query vectors.
 - The migrations do not provision authentication, object storage, trained checkpoints, extractors, or sandbox infrastructure.
+
+
+## Managed migration runner
+
+Install the PostgreSQL extra and use the explicit migration command from the
+repository root:
+
+```bash
+pip install -e ".[postgres]"
+24k-core-migrate
+24k-core-migrate --apply
+```
+
+The first invocation prints the ordered plan and does not open a database
+connection. The second requires `CORE_DATABASE_URL` to point to a dedicated
+privileged migration role (never the application runtime role). The runner
+takes a PostgreSQL advisory lock, applies each migration and its SHA-256 ledger
+record atomically, skips already-applied files only when their checksums match,
+and refuses edited historical migrations. By default it omits optional
+`0040_pose_sequence_assets.sql`; pass `--include-pose-sequences` when the
+temporal pose-sequence feature is being enabled. The runner does not provision
+OIDC, S3 buckets, relay/scheduler roles, model artifacts or GPU capacity.
