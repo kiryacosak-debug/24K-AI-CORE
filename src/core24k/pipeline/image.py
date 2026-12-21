@@ -55,8 +55,12 @@ class ImageGenerationPipeline:
 
         if not prompts or any(not isinstance(p, str) or not p.strip() for p in prompts):
             raise ValueError("prompts must contain non-empty strings")
-        if steps < 1:
-            raise ValueError("steps must be positive")
+        if type(steps) is not int or steps < 1:
+            raise ValueError("steps must be a positive integer")
+        if type(seed) is not int:
+            raise ValueError("seed must be an integer")
+        if type(height) is not int or type(width) is not int:
+            raise ValueError("height and width must be integers")
         spec = self.autoencoder.spec
         patch = int(self.model.patch_size)
         divisor = spec.downsample_factor * patch
@@ -89,6 +93,8 @@ class ImageGenerationPipeline:
                     raise ValueError(f"{name} visual context must have shape [batch, tokens, dim]")
                 if values.shape[-1] != self.model.visual_context_dims[name]:
                     raise ValueError(f"{name} visual context dimension mismatch")
+                if values.is_floating_point() and not torch.isfinite(values).all():
+                    raise ValueError(f"{name} visual context must contain only finite values")
                 prepared_visuals[name] = values.to(device=device, dtype=parameter.dtype)
             if visual_masks is not None:
                 if set(visual_masks) - set(prepared_visuals):
@@ -97,6 +103,8 @@ class ImageGenerationPipeline:
                 for name, values in visual_masks.items():
                     if values.shape != prepared_visuals[name].shape[:2]:
                         raise ValueError(f"{name} visual mask must match [batch, tokens]")
+                    if values.is_floating_point() and not torch.isfinite(values).all():
+                        raise ValueError(f"{name} visual mask must contain only finite values")
                     prepared_visual_masks[name] = values.to(device=device, dtype=torch.bool)
         elif visual_masks:
             raise ValueError("visual_masks cannot be supplied without visual_contexts")
@@ -107,8 +115,13 @@ class ImageGenerationPipeline:
             unknown_inputs = set(visual_inputs) - set(self.model.visual_tokenizer.encoders)
             if unknown_inputs:
                 raise ValueError(f"unconfigured visual input branches: {sorted(unknown_inputs)}")
-            prepared_visual_inputs = {name: values.to(device=device, dtype=parameter.dtype)
-                                      for name, values in visual_inputs.items()}
+            prepared_visual_inputs = {}
+            for name, values in visual_inputs.items():
+                if not isinstance(values, torch.Tensor):
+                    raise TypeError(f"{name} visual input must be a tensor")
+                if values.is_floating_point() and not torch.isfinite(values).all():
+                    raise ValueError(f"{name} visual input must contain only finite values")
+                prepared_visual_inputs[name] = values.to(device=device, dtype=parameter.dtype)
         latent_shape = (
             len(prompts), spec.latent_channels,
             height // spec.downsample_factor, width // spec.downsample_factor,
