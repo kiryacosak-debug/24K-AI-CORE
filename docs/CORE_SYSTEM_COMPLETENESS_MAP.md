@@ -69,3 +69,7 @@ Canonical character profile/reference registration, hand-pose evaluation thresho
 
 ## Document and synchronized-media ingestion increment
 Added bounded local text/PDF/DOCX extraction and explicit synchronized audio/video timeline contracts. The parser does not OCR scanned pages or execute embedded content; the timeline establishes timestamp alignment semantics but does not decode/synchronize media tracks itself. These are source capabilities pending integration and acceptance.
+
+
+## Canonical reference governance increment
+Image/video conditioning now consistently gates both face and pose references on canonical-bank membership, verified rights provenance and character-profile ownership before loading private assets. This is a source governance improvement; the reference extractor checkpoints and production asset configuration remain external.
