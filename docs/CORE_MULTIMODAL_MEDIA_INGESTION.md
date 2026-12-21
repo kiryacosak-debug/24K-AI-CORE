@@ -76,3 +76,7 @@ Added immutable timestamped audio chunk and video frame records plus a synchroni
 
 ## Document-to-memory route
 `NativeCognitiveSystem.ingest_document_experience` now applies the local bounded text/PDF/DOCX extractor and forwards extracted text into the existing authorized, rights-verified tenant memory ingestion path. The caller must provide source, license and explicit rights confirmation. Oversized content can still be rejected by the active language model's context limit; scanned PDFs require a separate OCR capability.
+
+
+## Envelope tool/media metadata hardening
+Video segments now require immutable typed frame tuples; audio segments require an explicit AudioTask; document MIME/filename metadata is bounded; assistant tool-call proposals must contain finite valid JSON objects and remain proposals only. Tool proposal payloads are not authorization and are never executed by the envelope layer.
