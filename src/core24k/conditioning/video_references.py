@@ -67,8 +67,8 @@ class CharacterVideoConditioning:
         self, request: GenerationRequest, *, tenant_id: str, frames: int,
         principal_context: PrincipalContext | None = None,
     ) -> VideoConditioning:
-        if not isinstance(tenant_id, str) or not tenant_id.strip():
-            raise PermissionError("tenant scope is required")
+        if not isinstance(tenant_id, str) or not tenant_id.strip() or len(tenant_id) > 256:
+            raise PermissionError("bounded tenant scope is required")
         if principal_context is not None and principal_context.tenant.tenant_id != tenant_id:
             raise PermissionError("conditioning tenant does not match verified principal context")
         reference_bank = self.reference_bank
@@ -103,9 +103,9 @@ class CharacterVideoConditioning:
             if asset.reference_id != face_reference_id:
                 raise PermissionError("face loader returned a different reference")
             identity = self.identity_extractor.extract_identity_features(asset.content)
-            if tuple(identity.shape) != (1, 512) or not torch.isfinite(identity).all():
+            if not isinstance(identity, torch.Tensor) or tuple(identity.shape) != (1, 512) or not torch.is_floating_point(identity) or not torch.isfinite(identity).all():
                 raise ValueError("identity extractor must return finite [1,512] features")
-            identity = identity.unsqueeze(1)
+            identity = identity.detach().contiguous().unsqueeze(1)
         if request.pose_sequence_reference_id:
             if self.pose_sequence_loader is None:
                 raise RuntimeError("pose sequence requested but no sequence loader is configured")
@@ -118,6 +118,8 @@ class CharacterVideoConditioning:
             )
             if not isinstance(pose, torch.Tensor) or pose.ndim != 4 or pose.shape[0] != 1 or pose.shape[1] != frames or pose.shape[-1] != 3:
                 raise ValueError("pose sequence loader must return a [1,T,K,3] tensor")
+            if pose.shape[2] > 512:
+                raise ValueError("pose sequence exceeded the 512-keypoint safety limit")
             if not torch.is_floating_point(pose) or not torch.isfinite(pose).all():
                 raise ValueError("pose sequence must contain finite floating-point keypoints")
         elif pose_reference_id:
@@ -130,7 +132,9 @@ class CharacterVideoConditioning:
                 raise ValueError("pose extractor must return a [1,keypoints,3] tensor")
             if not torch.is_floating_point(anchor) or not torch.isfinite(anchor).all():
                 raise ValueError("pose anchor must contain finite floating-point keypoints")
-            pose = anchor.unsqueeze(1).expand(-1, frames, -1, -1).contiguous()
+            if anchor.shape[1] > 512:
+                raise ValueError("pose extractor exceeded the 512-keypoint safety limit")
+            pose = anchor.detach().unsqueeze(1).expand(-1, frames, -1, -1).contiguous()
         return VideoConditioning(
             identity_features=identity,
             pose_keypoints=pose,
