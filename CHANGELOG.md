@@ -585,3 +585,11 @@
 - Reject non-finite floating-point values in visual context, visual masks and visual input tensors before model inference.
 - Enforce strict integer types for direct pipeline calls' dimensions, seed and sampling steps.
 - No tests, CI, model inference or deployment were run.
+
+
+## 2026-12-21 — Identity and pose reference input hardening
+
+- Validate canonical image-reference asset field types, rights flag and provenance before extraction.
+- Require finite floating-point face embeddings and pose tensors with exact shapes for image and video conditioning.
+- Require strict integer frame counts in the video reference resolver.
+- No tests, CI, extractor inference or deployment were run.
