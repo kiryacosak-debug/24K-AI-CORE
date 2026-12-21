@@ -1,3 +1,8 @@
+## 2026-12-21 — Generation worker contract hardening
+- Validate worker identity, targeted job identifiers, finite clock values and exact integer lease duration before claiming work. Heartbeat/progress timestamps are also checked.
+- Validate backend result references before the success transition; malformed or URL-like references now become a sanitized non-retryable job failure instead of leaving a claimed job running after a completion exception.
+- Source-only. No tests, worker execution, CI or deployment were run.
+
 ## 2026-12-21 — Safe-tool authorization contract hardening
 - Enforced exact boolean authorization and approval decisions, bounded reason strings, and validated scope-provider output. Non-boolean truthy values can no longer be interpreted as permission or approval at the injected adapter boundary.
 - Source-only hardening. No tests, CI, merge or deployment were run.
