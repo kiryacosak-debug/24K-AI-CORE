@@ -420,3 +420,5 @@ The held-out retrieval evaluator's Recall@1 now uses item-level recall semantics
 
 
 Held-out reranker evaluation now validates the adapter result as a bounded sequence, requires exactly one score per candidate, and rejects non-finite or out-of-range scores before ranking. This keeps evaluation behavior aligned with the production reranker contract.
+
+- Native video execution now rejects boolean/non-integer frame and FPS values, and verifies the generated tensor exactly matches `[1, frames, 3, height, width]` with finite values before temporal evaluation or MP4 encoding.
