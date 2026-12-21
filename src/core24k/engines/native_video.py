@@ -134,10 +134,10 @@ class NativeVideoEngine:
             raise PermissionError("authenticated tenant scope is required for video artifacts")
         frames = request.frames
         fps = request.fps
-        if frames is None or frames < 2 or frames > self.max_frames:
-            raise ValueError(f"frames must be between 2 and {self.max_frames}")
-        if fps is None or fps < 1 or fps > 60:
-            raise ValueError("fps must be between 1 and 60")
+        if type(frames) is not int or frames < 2 or frames > self.max_frames:
+            raise ValueError(f"frames must be an integer between 2 and {self.max_frames}")
+        if type(fps) is not int or fps < 1 or fps > 60:
+            raise ValueError("fps must be an integer between 1 and 60")
         if request.width * request.height > self.max_pixels:
             raise ValueError("requested video exceeds configured pixel limit")
         steps = request.parameters.get("steps", 30)
