@@ -42,3 +42,7 @@ The WAV preprocessor accepts exact `bytes` input and requires a finite positive 
 ## Hard resource ceilings
 
 Audio decoding now caps configured uploads at 256 MiB, duration at one hour, and target sample rates to the supported 8–48 kHz range. The duration and byte ceilings cannot be raised beyond these hard limits by configuration.
+
+
+### Absolute duration and allocation ceiling
+The preprocessor now enforces a ten-minute absolute duration ceiling regardless of caller configuration and checks the resampled sample count before allocating interpolation buffers.
