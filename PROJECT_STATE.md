@@ -561,3 +561,7 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 ## Document ingestion connected to CORE memory (2026-12-22)
 - `NativeCognitiveSystem.ingest_document_experience` now extracts bounded text/PDF/DOCX input and submits it to the existing authorized, rights-verified tenant memory pipeline with explicit source/license provenance.
 - Scanned-PDF OCR and long-document chunking against model context limits remain open. No tests, inference, CI or deployment were run.
+
+## Canonical face/pose rights gate (2026-12-22)
+- Both image and video reference conditioning now enforce canonical-bank membership, rights provenance and character ownership for face and pose references.
+- No tests, inference, CI or deployment were run.
