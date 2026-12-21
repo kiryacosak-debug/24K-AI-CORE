@@ -42,13 +42,15 @@ class ToolSpec:
             raise ValueError("tool name must be a bounded non-empty simple identifier")
         if not isinstance(self.version, str) or not self.version.strip() or len(self.version) > 64:
             raise ValueError("tool version must be non-empty and at most 64 characters")
-        if not self.required_scopes or any(
+        if not isinstance(self.required_scopes, tuple) or not self.required_scopes or any(
             not isinstance(item, str) or not item.strip() or len(item) > 128
             for item in self.required_scopes
         ):
             raise ValueError("each tool must declare bounded non-empty permission scopes")
         if len(set(self.required_scopes)) != len(self.required_scopes):
             raise ValueError("tool permission scopes must be unique")
+        if type(self.approval_required) is not bool:
+            raise ValueError("approval_required must be boolean")
         if not isinstance(self.risk, ToolRisk):
             raise TypeError("risk must be a ToolRisk")
         if not callable(self.validate_arguments) or not callable(self.handler):
@@ -309,8 +311,8 @@ class ToolExecutor:
             ("max_argument_bytes", max_argument_bytes),
             ("max_result_bytes", max_result_bytes),
         ):
-            if type(value) is not int or value < 1:
-                raise ValueError(f"{name} must be a positive integer")
+            if type(value) is not int or not 1 <= value <= (1024 * 1024 if name == "max_argument_bytes" else 256 * 1024):
+                raise ValueError(f"{name} exceeds the hard byte ceiling")
         self.registry = registry
         self.authorizer = authorizer
         self.max_argument_bytes = max_argument_bytes
@@ -438,6 +440,7 @@ class ToolExecutor:
             )
             raise
         if not isinstance(authorization, ToolAuthorization):
+            self._audit(invocation=invocation, spec=spec, context=context, phase="denied", arguments_sha256=arguments_sha256, reason_code="invalid_authorization_result")
             raise TypeError("authorizer must return ToolAuthorization")
         if not authorization.allowed or (spec.approval_required and not authorization.approved):
             self._audit(
