@@ -546,3 +546,6 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 ## Safe tool sandbox boundary hardening (2026-12-22)
 - Hardened sandbox worker request schema/resource parsing, Bubblewrap timeout and argument bounds, and tool registry/executor policy types and absolute byte ceilings.
 - No sandbox execution, tests, CI or deployment were run.
+
+## Private media storage boundary hardening (2026-12-22)
+- Hardened image decoder resource configuration and native artifact storage input validation. No real uploads, tests, CI or deployment were run.
