@@ -560,3 +560,10 @@
 - Required even frame dimensions for yuv420p MP4 output and validated FPS at the encoder boundary.
 - Added a configurable encoded-artifact byte ceiling checked during frame writing and before reading the completed temporary file into memory.
 - No tests, CI, model inference, codec execution or deployment were run.
+
+
+## 2026-12-21 — Native image artifact bounds
+
+- Added strict positive-integer validation for image pixel, encoded-byte and inference-step limits.
+- Added integer request-dimension checks and a configurable PNG artifact-size ceiling (128 MiB by default), checked before private storage without copying the buffer to measure it.
+- No tests, model inference, image encoding or deployment were run.
