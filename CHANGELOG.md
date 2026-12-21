@@ -607,3 +607,8 @@
 - Require finite floating-point face embeddings and pose tensors with exact shapes for image and video conditioning.
 - Require strict integer frame counts in the video reference resolver.
 - No tests, CI, extractor inference or deployment were run.
+
+## 2026-12-21 — Native audio/video and speech synthesis boundary hardening
+- Audio/video preprocessing now rejects invalid resource-limit types and non-finite duration bounds; upload payloads require exact byte buffers.
+- Native TTS validates finite bounded synthesis controls, tokenizer token IDs, and finite non-empty mono vocoder output before WAV encoding.
+- Source-only changes. No tests, model inference, CI, or deployment were run.
