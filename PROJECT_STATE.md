@@ -510,3 +510,8 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 ## Native speech recognition output integrity (2026-12-21)
 - The recognition facade now validates bounded approval/checkpoint identifiers, floating-point CTC logits with non-empty temporal dimensions, and exactly one decoded transcript string per input.
 - No trained speech checkpoint or live transcription validation was added. No tests, CI, or deployment were run.
+
+## Native media decoder hard ceilings (2026-12-21)
+- Audio preprocessing now enforces absolute upload, duration, and sample-rate limits.
+- Video preprocessing enforces absolute upload, duration, frame-count, output-size, and source-pixel limits, checking both metadata and decoded frames.
+- No tests, media decoding, CI, or deployment were run.
