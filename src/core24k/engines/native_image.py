@@ -152,8 +152,16 @@ class NativeFlowImageEngine:
             source_images=conditioning.source_images,
             edit_mask=conditioning.edit_mask,
         )
-        if getattr(result.images, "shape", None) is None or result.images.shape[0] != 1:
-            raise RuntimeError("native image pipeline returned an invalid batch")
+        import torch
+        if not isinstance(result.images, torch.Tensor):
+            raise RuntimeError("native image pipeline must return a tensor batch")
+        expected_shape = (1, 3, request.height, request.width)
+        if tuple(result.images.shape) != expected_shape:
+            raise RuntimeError(
+                "native image pipeline returned an invalid batch or spatial resolution"
+            )
+        if not bool(torch.isfinite(result.images).all()):
+            raise RuntimeError("native image pipeline returned non-finite pixel values")
         geometry_quality = None
         geometry_evaluator = self.body_geometry_evaluator
         if geometry_evaluator is not None and callable(getattr(geometry_evaluator, "for_request", None)):
