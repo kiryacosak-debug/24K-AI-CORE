@@ -34,3 +34,5 @@ No row should be promoted to Runtime-ready or Trained without explicit evidence 
 
 
 | Native retrieval evaluation | `core24k.training.native_retrieval_evaluation` | Held-out Recall@1/5, MRR and NDCG@5 for dense encoder and optional tenant-scoped reranker; provenance, rights, dataset separation and checkpoint-report digest validation | Does not train/promote models; trained approved checkpoints, held-out data, operator thresholds and deployment injection remain required |
+
+| Native retrieval training runner | `core24k.training.native_retrieval_runner` | Bounded dense-encoder and optional reranker epochs, train/held-out ID separation, best in-memory state restore and state digests | No checkpoint persistence/promotion or runtime readiness; requires rights-cleared data and operator checkpoint pipeline |
