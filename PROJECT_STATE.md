@@ -501,3 +501,8 @@ The shared image pipeline now validates finite floating-point values across visu
 ### Identity and pose reference input gates
 
 Image and video conditioning now reject malformed asset metadata, invalid rights flags, non-tensor or non-floating feature outputs, incorrect feature shapes and non-finite face/pose values before model inference. Video pose-sequence frame counts are strictly typed. These checks do not prove source-rights claims, extractor accuracy, or runtime readiness. No tests, CI or deployment were run.
+
+## Native media and speech boundary hardening (2026-12-21)
+- Audio and video decoders now enforce exact resource-limit types and finite positive duration limits; upload data must be exact bytes.
+- TTS rejects non-finite/out-of-range synthesis controls, malformed token IDs, and invalid or non-finite vocoder output before WAV serialization.
+- No trained checkpoints were added and no tests, inference, CI, or deployment were run.
