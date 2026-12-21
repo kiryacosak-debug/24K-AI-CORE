@@ -64,3 +64,8 @@ they do not establish GPU capacity, codec availability or live video readiness.
 ### Bounded host-memory encoding
 
 MP4 encoding converts, validates, appends and releases one RGB frame at a time. It no longer materializes both a full-clip float32 CPU copy and a second full-clip uint8 copy. This reduces encoder-side peak host-memory overhead for long/high-resolution clips. It does not reduce the model output tensor or establish production GPU capacity. Validation errors (including non-finite frames and artifact-size limits) remain distinguishable from codec/runtime failures.
+
+
+## Pose conditioning tensor integrity
+
+Video pose conditioning now requires a strict integer frame count, and both frame-aligned pose sequences and static pose anchors must be floating-point tensors with the expected shapes and finite values. Invalid loader output is rejected before it reaches the video generator. This is a tensor contract, not a motion-quality or trained-checkpoint validation.
