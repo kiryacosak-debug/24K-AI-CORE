@@ -1,3 +1,8 @@
+## Generation worker boundary hardening (2026-12-21)
+- Worker claims now validate identity, optional job ID, finite time and exact lease-duration type. Heartbeat and progress timestamps reject non-finite values.
+- Backend result references are checked before completion and invalid references are converted into a non-retryable sanitized failure. This avoids an exception escaping after inference while the job remains leased.
+- No tests, queue execution, database checks, CI or deployment were run.
+
 ## Safe-tool authorization adapter integrity (2026-12-21)
 - `ToolAuthorization` now rejects non-boolean decision fields and unbounded/non-string reasons. Scope resolution accepts only a frozen set of bounded non-empty strings, and approval verification must return an exact boolean.
 - This closes a trust-boundary ambiguity for custom injected authorization adapters; it does not provision scopes, approval services, audit storage or reviewed tools. No tests, CI or deployment were run.
