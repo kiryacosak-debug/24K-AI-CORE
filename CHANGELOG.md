@@ -648,3 +648,7 @@
 - Removed coercive sandbox resource and principal parsing; enforce exact request schema and bounded argument count. Bubblewrap now rejects non-finite timeout values and malformed argument mappings.
 - Tool specs require tuple scopes and exact approval booleans; executor byte limits have absolute ceilings and malformed authorization responses are recorded as denials.
 - Source-only. No sandbox execution, tests, CI or deployment were run.
+
+## 2026-12-22 — Private media storage boundary hardening
+- Image sanitizer now enforces exact integer resource limits within absolute ceilings and exact byte input. Native artifact storage validates payload bytes, media type and bounded string metadata before persistence.
+- Source-only. No uploads, tests, CI or deployment were run.
