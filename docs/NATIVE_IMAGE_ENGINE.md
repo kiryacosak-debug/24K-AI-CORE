@@ -71,3 +71,8 @@ PNG preparation now normalizes, clamps, scales and rounds the CPU float32 image 
 ## Conditioning tensor integrity
 
 The image pipeline now rejects non-finite floating-point values in visual context tokens, visual masks and visual input tensors before inference. It also enforces exact integer types for sampling steps, seed and requested dimensions at the pipeline boundary, including direct callers that bypass the gateway adapter. This is input validation only; it does not certify the semantic quality of supplied conditioning or replace runtime acceptance.
+
+
+## Reference extractor integrity
+
+Canonical image-reference loading now validates the reference ID, non-empty byte payload, explicit rights-verification boolean and provenance before extraction. Face embeddings and pose keypoints must be floating-point tensors with the exact expected batch/feature shapes and finite values before they enter the visual-conditioning branches. This does not independently verify the truth of rights claims or the accuracy of the extractor models.
