@@ -101,3 +101,7 @@ This is an integration contract, not a trained vision encoder: a compatible
 checkpoint-backed reference encoder and its quality/identity evaluation remain
 required before production identity fidelity can be claimed.
 
+
+
+## Reference and edit boundary hardening
+Tenant-bound image/video conditioning now bounds tenant and reference payload identifiers, detaches validated features before model handoff, and caps extracted pose keypoints. Precision editing verifies principal/tenant agreement, explicit rights-bearing source assets, matching private profile scope, tensor types and bounded dimensions. Protected-region validation now requires immutable byte buffers, exact integer dimensions/tolerance and bounded channel counts. Temporal evaluation rejects malformed frame records and non-integer frame indices.
