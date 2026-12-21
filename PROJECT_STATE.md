@@ -1,3 +1,7 @@
+## PostgreSQL role bootstrap template (2026-12-21)
+- Added separate migration/runtime/outbox-relay/scheduler role definitions without passwords. Runtime grants are limited to forced-RLS tables, migration ledger access is excluded, relay access is restricted to the resource outbox and scheduler owns its schema.
+- Database administrator execution and secret-manager password setup remain outstanding. No database changes were made.
+
 ## Private asset bucket infrastructure template (2026-12-21)
 - Added Terraform source for a private AWS S3 bucket with public access blocked, enforced bucket ownership, versioning, server-side encryption, TLS-only access and deletion protection.
 - The template is not deployed; cloud IAM role assignment and actual bucket creation remain operator actions. No Terraform apply was run.
