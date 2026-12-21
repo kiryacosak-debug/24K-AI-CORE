@@ -506,3 +506,7 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 - Audio and video decoders now enforce exact resource-limit types and finite positive duration limits; upload data must be exact bytes.
 - TTS rejects non-finite/out-of-range synthesis controls, malformed token IDs, and invalid or non-finite vocoder output before WAV serialization.
 - No trained checkpoints were added and no tests, inference, CI, or deployment were run.
+
+## Native speech recognition output integrity (2026-12-21)
+- The recognition facade now validates bounded approval/checkpoint identifiers, floating-point CTC logits with non-empty temporal dimensions, and exactly one decoded transcript string per input.
+- No trained speech checkpoint or live transcription validation was added. No tests, CI, or deployment were run.
