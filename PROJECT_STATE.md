@@ -519,3 +519,7 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 ## Native speech synthesis model-output integrity (2026-12-21)
 - The TTS service now validates module parameter/device readiness, tokenizer vocabulary bounds, mel tensor shape and finiteness, and a ten-minute maximum waveform duration.
 - This improves failure containment but does not provide trained speech weights or prove voice quality. No tests, inference, CI, or deployment were run.
+
+## Native media absolute duration ceilings (2026-12-21)
+- Audio and video decoding now enforce a hard ten-minute duration ceiling independent of configuration; audio verifies the resampled sample budget before interpolation allocation.
+- No tests, decoding, CI, or deployment were run.
