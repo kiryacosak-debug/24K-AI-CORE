@@ -121,7 +121,7 @@ def evaluate_hand_pose(
         ("max_mean_joint_error", max_mean_joint_error),
         ("max_segment_relative_error", max_segment_relative_error),
     ):
-        if not isfinite(value) or not 0 <= value <= 1:
+        if type(value) not in (int, float) or not isfinite(value) or not 0 <= value <= 1:
             raise ValueError(f"{name} must be finite and in [0,1]")
     ref, cand = _validate(reference_keypoints), _validate(candidate_keypoints)
     ref_local = _local_coordinates(ref, confidence_threshold)
