@@ -410,3 +410,8 @@ The audio-turn gateway now routes an approved ASR transcript into the cognitive 
 ### Native retrieval lifecycle (source implemented)
 
 Native dense encoder/reranker training now has a bounded epoch runner, best-state restoration and reproducible state digests. Held-out evaluator reports Recall@1/5, MRR and NDCG@5 with dataset separation and rights/provenance checks. This is source architecture only: trained artifacts, signed promotion, production vector storage and runtime injection remain unprovisioned. No tests, CI or deployment have been run.
+
+
+### Retrieval integration hardening
+
+Unified memory reranking now respects the native adapter's 128-candidate maximum. Native retrieval training validates optimizer ownership even in dense-only mode and rejects overlapping dense/reranker datasets or shared trainable parameters in a joint run. Source changes only; not validated by tests or production execution.
