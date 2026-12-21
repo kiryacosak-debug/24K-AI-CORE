@@ -142,3 +142,16 @@ outcome ID as its idempotency key and stores a SHA-256 digest of the canonical
 payload. Replaying the same observation is a no-op; reusing the ID with a
 different payload is rejected. This closes the crash window between durable
 outcome insertion and recording the observation for later reconciliation.
+
+## Worker boundary validation
+
+The worker validates its identity, optional targeted job ID and clock before
+claiming work. Lease heartbeat and progress timestamps must be finite, and
+lease duration is an exact bounded integer. Backend results are checked at
+the worker boundary as opaque private asset identifiers before the completion
+transition. Invalid references become a sanitized non-retryable job failure
+instead of escaping during completion and leaving the job running until lease
+expiry.
+
+This is source-level validation only; worker execution, database behavior,
+backend adapters and recovery still require deployment acceptance.
