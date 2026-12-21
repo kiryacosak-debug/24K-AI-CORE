@@ -18,3 +18,8 @@ The TTS loader validates both acoustic-model and vocoder state dictionaries
 before mutating either module. It requires exact key coverage, dense tensors,
 matching shapes and dtypes, and finite floating-point values. The acoustic
 model and vocoder remain unavailable until both strict loads complete.
+
+
+## Synthesis output and control validation
+
+Synthesis controls must be finite positive values within the bounded range. Tokenizer output must contain non-negative integer IDs, and the vocoder must return a finite, non-empty mono waveform with the expected batch shape before PCM encoding. This does not supply or validate production speech checkpoints.
