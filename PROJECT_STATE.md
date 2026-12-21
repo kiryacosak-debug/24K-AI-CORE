@@ -542,3 +542,7 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 - Character profiles and canonical references now validate bounded identifiers, immutable version sequence inputs, metadata shape, view-angle enum, quality score and rights provenance.
 - Native image generation now enforces absolute resource ceilings, authenticated tenant/principal agreement, stride-aligned dimensions and finite supported-range decoded output. Hand-pose evaluation rejects boolean threshold values.
 - No tests, model inference, CI or deployment were run.
+
+## Safe tool sandbox boundary hardening (2026-12-22)
+- Hardened sandbox worker request schema/resource parsing, Bubblewrap timeout and argument bounds, and tool registry/executor policy types and absolute byte ceilings.
+- No sandbox execution, tests, CI or deployment were run.
