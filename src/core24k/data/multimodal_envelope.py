@@ -72,8 +72,11 @@ class ImageSegment:
             raise ValueError("image sha256 must be a lowercase SHA-256 digest")
         if (self.width is None) != (self.height is None):
             raise ValueError("image width and height must be supplied together")
-        if self.width is not None and (self.width <= 0 or self.height <= 0):
-            raise ValueError("image dimensions must be positive")
+        if self.width is not None and (
+            type(self.width) is not int or type(self.height) is not int
+            or self.width <= 0 or self.height <= 0
+        ):
+            raise ValueError("image dimensions must be positive integers")
         if self.detail not in {"auto", "low", "high"}:
             raise ValueError("image detail must be auto, low, or high")
 
@@ -105,10 +108,12 @@ class VideoSegment:
         if timestamps != sorted(set(timestamps)):
             raise ValueError("video frame timestamps must be strictly increasing")
         if self.duration_ms is not None:
-            if self.duration_ms <= 0 or timestamps[-1] > self.duration_ms:
+            if type(self.duration_ms) is not int or self.duration_ms <= 0 or timestamps[-1] > self.duration_ms:
                 raise ValueError("video duration must cover all frame timestamps")
-        if self.fps is not None and self.fps <= 0:
-            raise ValueError("video fps must be positive")
+        if self.fps is not None and (
+            type(self.fps) not in (int, float) or not __import__("math").isfinite(self.fps) or self.fps <= 0
+        ):
+            raise ValueError("video fps must be finite and positive")
 
 
 @dataclass(frozen=True)
@@ -126,11 +131,11 @@ class AudioSegment:
         _mime(self.mime_type, "audio/", "mime_type")
         if not _SHA256.fullmatch(self.sha256):
             raise ValueError("audio sha256 must be a lowercase SHA-256 digest")
-        if self.sample_rate_hz is not None and self.sample_rate_hz <= 0:
+        if self.sample_rate_hz is not None and (type(self.sample_rate_hz) is not int or self.sample_rate_hz <= 0):
             raise ValueError("audio sample rate must be positive")
-        if self.channels is not None and self.channels not in {1, 2, 4, 6, 8}:
+        if self.channels is not None and (type(self.channels) is not int or self.channels not in {1, 2, 4, 6, 8}):
             raise ValueError("unsupported audio channel count")
-        if self.duration_ms is not None and self.duration_ms <= 0:
+        if self.duration_ms is not None and (type(self.duration_ms) is not int or self.duration_ms <= 0):
             raise ValueError("audio duration must be positive")
 
 
@@ -215,14 +220,18 @@ class MultimodalMessage:
             raise ValueError("role must be a MessageRole")
         if not self.segments and not self.tool_call_proposals and not self.tool_results:
             raise ValueError("message must contain content or a tool exchange")
+        if not isinstance(self.segments, tuple) or any(not isinstance(segment, (TextSegment, ImageSegment, VideoSegment, AudioSegment, DocumentSegment)) for segment in self.segments):
+            raise ValueError("segments must be a tuple of supported content segments")
         if len(self.segments) > _MAX_SEGMENTS:
             raise ValueError("message contains too many content segments")
-        if self.created_at.tzinfo is None or self.created_at.utcoffset() is None:
+        if not isinstance(self.created_at, datetime) or self.created_at.tzinfo is None or self.created_at.utcoffset() is None:
             raise ValueError("created_at must be timezone-aware")
         if self.role is not MessageRole.ASSISTANT and self.tool_call_proposals:
             raise ValueError("only assistant messages may propose tool calls")
         if self.role is not MessageRole.TOOL and self.tool_results:
             raise ValueError("tool results must use the tool role")
+        if not isinstance(self.metadata, Mapping):
+            raise ValueError("metadata must be a mapping")
         if len(self.metadata) > 32:
             raise ValueError("message metadata exceeds 32 entries")
         for key, value in self.metadata.items():
@@ -242,7 +251,7 @@ class ConversationEnvelope:
     def __post_init__(self) -> None:
         _required_id(self.conversation_id, "conversation_id")
         _required_id(self.tenant_id, "tenant_id")
-        if self.schema_version != 1:
+        if type(self.schema_version) is not int or self.schema_version != 1:
             raise ValueError("unsupported conversation envelope schema version")
         if not self.messages:
             raise ValueError("conversation must contain at least one message")
