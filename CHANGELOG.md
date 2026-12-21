@@ -1,3 +1,7 @@
+## 2026-12-21 — ASR/TTS checkpoint load integrity
+- ASR and TTS loaders now validate complete state-dictionary key coverage, tensor layout, exact shape/dtype and finite floating-point values before loading; both paired module states are validated before model mutation.
+- Checkpoint metadata rejects non-finite numeric values. No tests, CI, merge or deployment were run.
+
 ## 2026-12-21 — Native image output integrity
 - Native image execution now rejects non-tensor outputs, incorrect batch/channel/spatial dimensions and non-finite pixel values before quality evaluation, encoding or storage.
 - No tests, CI, merge or deployment were run.
