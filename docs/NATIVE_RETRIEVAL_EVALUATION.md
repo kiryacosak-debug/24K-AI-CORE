@@ -2,7 +2,7 @@
 
 `core24k.training.native_retrieval_evaluation` evaluates an operator-trained dense text encoder and, optionally, a tenant-scoped reranker on held-out retrieval queries.
 
-The evaluator reports Recall@1, Recall@5, mean reciprocal rank and NDCG@5 for dense ranking and (when configured) reranked ordering. It enforces:
+The evaluator reports true item-level Recall@1 and Recall@5 (relevant items retrieved divided by all relevant items), mean reciprocal rank and NDCG@5 for dense ranking and (when configured) reranked ordering. It enforces:
 
 - an authenticated tenant and tenant-prefixed context reference;
 - distinct training and evaluation dataset IDs;
