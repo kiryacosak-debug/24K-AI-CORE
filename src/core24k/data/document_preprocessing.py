@@ -10,6 +10,7 @@ from hashlib import sha256
 from io import BytesIO
 from typing import Final
 import re
+import stat
 import zipfile
 import xml.etree.ElementTree as ET
 
@@ -19,6 +20,7 @@ MAX_PDF_PAGES: Final = 500
 MAX_DOCX_ENTRIES: Final = 2_000
 MAX_DOCX_UNCOMPRESSED: Final = 200 * 1024 * 1024
 MAX_XML_BYTES: Final = 16 * 1024 * 1024
+MAX_ENTRY_COMPRESSION_RATIO: Final = 200
 
 SUPPORTED = {
     "text/plain", "text/markdown", "application/pdf",
@@ -78,6 +80,16 @@ def _extract_docx(data: bytes) -> str:
                     raise ValueError("DOCX archive exceeds uncompressed size limits")
                 if item.flag_bits & 0x1:
                     raise ValueError("encrypted DOCX entries are not supported")
+                mode = item.external_attr >> 16
+                if stat.S_ISLNK(mode):
+                    raise ValueError("DOCX archive symbolic links are not supported")
+                if item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    raise ValueError("DOCX archive uses an unsupported compression method")
+                if item.file_size and (
+                    item.compress_size == 0
+                    or item.file_size > item.compress_size * MAX_ENTRY_COMPRESSION_RATIO
+                ):
+                    raise ValueError("DOCX archive entry exceeds the compression-ratio limit")
             if "word/document.xml" not in names:
                 raise ValueError("DOCX main document part is missing")
             xml = archive.read("word/document.xml")
@@ -91,13 +103,15 @@ def _extract_docx(data: bytes) -> str:
         raise ValueError("DOCX document XML is malformed") from exc
     ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     paragraphs = []
+    total_chars = 0
     for paragraph in root.iter(ns + "p"):
         chunks = [node.text or "" for node in paragraph.iter(ns + "t")]
         line = "".join(chunks).strip()
         if line:
-            paragraphs.append(line)
-            if sum(map(len, paragraphs)) > MAX_TEXT_CHARS:
+            total_chars += len(line) + 1
+            if total_chars > MAX_TEXT_CHARS:
                 raise ValueError("DOCX text exceeds the extraction character budget")
+            paragraphs.append(line)
     return "\n".join(paragraphs)
 
 
@@ -105,8 +119,14 @@ def extract_document(data: bytes, mime_type: str) -> ExtractedDocument:
     """Extract text from one bounded in-memory document; never opens a path or URL."""
     if type(data) is not bytes or not data or len(data) > MAX_BYTES:
         raise ValueError("document must be non-empty bytes within the 100 MiB limit")
-    if mime_type not in SUPPORTED:
+    if not isinstance(mime_type, str) or mime_type not in SUPPORTED:
         raise ValueError("unsupported document MIME type")
+    if mime_type in {"text/plain", "text/markdown"} and b"\\x00" in data:
+        raise ValueError("text documents must not contain binary NUL bytes")
+    if mime_type == "application/pdf" and data[:1024].find(b"%PDF-") < 0:
+        raise ValueError("PDF MIME type does not match the document signature")
+    if mime_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" and not data.startswith(b"PK\\x03\\x04"):
+        raise ValueError("DOCX MIME type does not match the ZIP container signature")
     digest = sha256(data).hexdigest()
     page_count = None
     if mime_type in {"text/plain", "text/markdown"}:
@@ -127,11 +147,13 @@ def extract_document(data: bytes, mime_type: str) -> ExtractedDocument:
             if not 1 <= page_count <= MAX_PDF_PAGES:
                 raise ValueError("PDF page count is outside the extraction budget")
             pieces = []
+            total_chars = 0
             for page in reader.pages:
                 value = page.extract_text(extraction_mode="plain") or ""
-                pieces.append(value)
-                if sum(map(len, pieces)) > MAX_TEXT_CHARS:
+                total_chars += len(value) + 2
+                if total_chars > MAX_TEXT_CHARS:
                     raise ValueError("PDF text exceeds the extraction character budget")
+                pieces.append(value)
             extracted = "\n\n".join(pieces)
         except ValueError:
             raise
