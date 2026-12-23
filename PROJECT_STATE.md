@@ -1,3 +1,9 @@
+
+
+## Document upload boundary hardening (2026-12-23)
+- The authenticated document route now validates raw MIME metadata length/control characters, allowlisted normalized MIME, optional filename length/control characters, and the exact type/range of Starlette's parsed size before reading.
+- It compares the bounded body length with parsed upload size when available and closes the multipart spool in a finally block on success, validation rejection, or processing failure.
+- Filename metadata is validated but never used as a filesystem path. The parser still verifies PDF/DOCX signatures and applies extraction budgets. No tests, file uploads, memory writes, CI or deployment were run.
 ## Generation resource outbox input integrity (2026-12-21)
 - The dispatcher now requires the exact persisted resource-request field set and validates field types before constructing a scheduler request. It rejects coercion of string/float limits and truthy non-boolean GPU flags.
 - Dispatch batch/lease settings and clock values are bounded. Invalid envelopes enter the existing sanitized retry path.
