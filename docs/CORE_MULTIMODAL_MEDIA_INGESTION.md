@@ -91,3 +91,8 @@ The canonical MultimodalMessage can carry an optional SynchronizedMediaTimeline.
 ## Context-safe long-document ingestion
 
 `NativeCognitiveSystem.ingest_document_experiences` adds a multi-result path for long text, PDF and DOCX documents while preserving the existing singular API. It validates the authenticated tenant and explicit rights/provenance inputs, uses the same bounded local extractor, and splits extracted text into ordered experiences that fit the active model context. Chunk sizing uses a monotonic UTF-8 byte upper bound for the byte-level BPE tokenizer, reserves BOS/EOS positions, and verifies the final encoded length. Each chunk receives a deterministic ID derived from the parent entry, source-document SHA-256 and character offsets; a hard 4,096-chunk ceiling prevents unbounded ingestion. This is source-level behavior only: no tests, document ingestion, OCR, CI or deployment were run.
+
+
+### Document-ingestion preflight
+
+Before writing any chunk, the multi-document path now confirms that durable associative memory is configured, the active model exposes valid context and vocabulary limits, and model parameters are initialized. Every chunk is tokenized and checked against both the context window and vocabulary before the first persistence call. This prevents predictable configuration/tokenizer errors from leaving a partially ingested document; runtime storage failures can still require an idempotent retry.
