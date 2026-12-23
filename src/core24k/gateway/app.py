@@ -1368,6 +1368,71 @@ def create_app(
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    @app.post("/v1/cognition/memory/documents")
+    async def ingest_cognitive_document(
+        file: UploadFile = File(...),
+        source: str = Form(..., min_length=1, max_length=2048),
+        license_id: str = Form(..., min_length=1, max_length=512),
+        rights_verified: bool = Form(...),
+        salience: float = Form(0.8),
+        confidence: float = Form(1.0),
+        context: PrincipalContext = Depends(principal),
+    ) -> dict[str, object]:
+        """Ingest a bounded rights-attested text/PDF/DOCX upload into tenant memory."""
+        system = resolve_cognitive_system(context)
+        if system is None:
+            raise HTTPException(status_code=503, detail="native cognitive runtime is not configured")
+        ingest = getattr(system, "ingest_document_experiences", None)
+        if not callable(ingest):
+            raise HTTPException(status_code=503, detail="document memory ingestion is unavailable")
+        if rights_verified is not True:
+            raise HTTPException(status_code=403, detail="document usage rights must be attested")
+        if not source.strip() or not license_id.strip():
+            raise HTTPException(status_code=422, detail="document source and license are required")
+
+        from hashlib import sha256
+        from core24k.data.document_preprocessing import MAX_BYTES, SUPPORTED
+
+        mime_type = (file.content_type or "").split(";", 1)[0].strip().lower()
+        if mime_type not in SUPPORTED:
+            raise HTTPException(status_code=415, detail="unsupported document MIME type")
+        try:
+            document_bytes = await file.read(MAX_BYTES + 1)
+            if not document_bytes or len(document_bytes) > MAX_BYTES:
+                raise HTTPException(status_code=413, detail="document exceeds the 100 MiB upload limit")
+            # A stable parent ID makes retries of the same tenant/source/license upload deterministic.
+            digest = sha256(document_bytes).hexdigest()
+            parent_id = "doc_" + sha256(
+                (context.tenant.tenant_id + "\\0" + source.strip() + "\\0"
+                 + license_id.strip() + "\\0" + digest).encode("utf-8")
+            ).hexdigest()
+            results = ingest(
+                context=context,
+                entry_id=parent_id,
+                document_bytes=document_bytes,
+                mime_type=mime_type,
+                source=source.strip(),
+                license_id=license_id.strip(),
+                rights_verified=True,
+                salience=salience,
+                confidence=confidence,
+            )
+            return {
+                "document_id": parent_id,
+                "chunk_count": len(results),
+                "status": "stored",
+            }
+        except HTTPException:
+            raise
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="document memory write denied") from exc
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail="document memory ingestion is not ready") from exc
+        finally:
+            await file.close()
+
     @app.post("/v1/cognition/memory/search")
     def search_cognitive_memory(
         body: CognitiveMemorySearchBody,
