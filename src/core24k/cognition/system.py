@@ -453,25 +453,42 @@ class NativeCognitiveSystem:
         for name, value in (("entry_id", entry_id), ("source", source), ("license_id", license_id)):
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} must be a non-empty string")
-        timestamp = occurred_at or datetime.now(timezone.utc)
+        timestamp = occurred_at if occurred_at is not None else datetime.now(timezone.utc)
         if not isinstance(timestamp, datetime) or timestamp.tzinfo is None or timestamp.utcoffset() is None:
             raise ValueError("occurred_at must be timezone-aware")
+        # Validate all consolidation metadata before running the encoder or writing memory.
+        import math
+        for name, value in (("salience", salience), ("confidence", confidence)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or not 0 <= value <= 1:
+                raise ValueError(f"{name} must be a finite number in [0, 1]")
+        if type(support_count) is not int or support_count < 1:
+            raise ValueError("support_count must be a positive integer")
+        if type(protected) is not bool:
+            raise ValueError("protected must be a boolean")
         active = self.runtime.resolve_active(self.model_id)
         model = active.model
-        token_ids = self.tokenizer.encode(content.strip(), add_bos=True, add_eos=True)
-        if not token_ids or any(token_id >= model.vocab_size for token_id in token_ids):
-            raise ValueError("experience tokenizer IDs exceed the active model vocabulary")
-        device = next(model.parameters()).device
-        input_ids = torch.tensor([token_ids], dtype=torch.long, device=device)
-        if attention_mask is None:
-            attention_mask = torch.ones_like(input_ids, dtype=torch.bool)
-        elif attention_mask.shape != input_ids.shape:
-            raise ValueError("attention_mask must match the automatically tokenized experience")
-        else:
-            attention_mask = attention_mask.to(device=device, dtype=torch.bool)
+        vocab_size = getattr(model, "vocab_size", None)
+        if type(vocab_size) is not int or vocab_size < 1:
+            raise RuntimeError("active model must expose a positive integer vocabulary size")
         max_length = getattr(model, "max_sequence_length", None)
+        if max_length is not None and (type(max_length) is not int or max_length < 1):
+            raise RuntimeError("active model maximum sequence length must be a positive integer")
+        try:
+            device = next(model.parameters()).device
+        except (AttributeError, StopIteration, TypeError) as exc:
+            raise RuntimeError("active model must expose initialized parameters") from exc
+        token_ids = self.tokenizer.encode(content.strip(), add_bos=True, add_eos=True)
+        if not token_ids or any(type(token_id) is not int or token_id < 0 or token_id >= vocab_size for token_id in token_ids):
+            raise ValueError("experience tokenizer IDs must be integers within the active model vocabulary")
+        input_ids = torch.tensor([token_ids], dtype=torch.long, device=device)
         if max_length is not None and input_ids.shape[1] > max_length:
             raise ValueError("experience exceeds the active model's maximum sequence length")
+        if attention_mask is None:
+            attention_mask = torch.ones_like(input_ids, dtype=torch.bool)
+        elif not isinstance(attention_mask, Tensor) or attention_mask.shape != input_ids.shape:
+            raise ValueError("attention_mask must be a tensor matching the automatically tokenized experience")
+        else:
+            attention_mask = attention_mask.to(device=device, dtype=torch.bool)
         return self.cycle.accept_experience(
             model=model,
             context=context,
