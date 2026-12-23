@@ -62,6 +62,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Preflight multi-chunk document ingestion before persistence: require configured durable memory, validate active model context/vocabulary/initialized parameters, and check every chunk's token IDs and sequence length before the first write. Storage failures remain retryable and are not claimed atomic.
 - [x] Harden the authenticated document upload lifecycle: early parsed-size rejection plus bounded read, finite metadata preflight, normalized provenance fields, multipart spool closure on every exit path, and thread-pool execution for synchronous extraction/encoding.
 - [x] Validate multipart MIME and filename metadata, require exact parsed-size metadata types, and compare parsed size with actual bounded bytes before processing; filenames are never interpreted as paths.
+- [x] Map document-memory runtime unavailability to HTTP 503 while guaranteeing one multipart cleanup path; reject unsafe DOCX ZIP member names, require core package parts, and CRC-check bounded archive members before XML extraction.
 
 ## B. Cognitive architecture integration
 
