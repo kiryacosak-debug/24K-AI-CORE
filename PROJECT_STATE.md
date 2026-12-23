@@ -569,3 +569,8 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 ## Multimodal envelope tool/media metadata hardening (2026-12-22)
 - Tightened video/audio/document segment metadata and required tool-call proposal arguments to be finite JSON objects; proposal records remain non-executable and untrusted.
 - No tests, tool execution, CI or deployment were run.
+
+
+## Canonical message-bound audio/video timeline (2026-12-23)
+- Multimodal messages can now carry the synchronized timeline directly; audio chunks must reference the message audio asset, video frames must match the exact video segment frame IDs/timestamps, and track duration cannot exceed declared media duration.
+- This is a contract integration only; no media decoding, synchronization measurement, tests, CI or deployment were run.
