@@ -132,3 +132,6 @@ Continue exclusively with section A until its remaining eight items are closed o
 - [x] Align held-out reranker output validation with production adapter contract (exact candidate coverage and finite [0,1] scores).
 
 - [x] Enforce native media output integrity and resource bounds: native video frame/FPS types and exact finite output tensor dimensions; aggregate frame-pixel budget before inference, even yuv420p dimensions, encoder FPS validation and configurable MP4 artifact-size ceiling; strict image dimension/resource-limit validation and configurable PNG artifact-size ceiling (128 MiB default) before private storage.
+
+
+- [x] Bind the synchronized audio/video timeline to canonical multimodal messages: validate one-to-one track/segment ownership, audio asset references, exact video frame/timestamp correspondence and declared-duration bounds. Source contract only; live decoder synchronization remains unverified.
