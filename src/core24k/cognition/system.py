@@ -569,6 +569,13 @@ class NativeCognitiveSystem:
         self._authorize(context)
         if rights_verified is not True:
             raise PermissionError("document ingestion requires verified usage rights")
+        import math
+        timestamp = occurred_at if occurred_at is not None else datetime.now(timezone.utc)
+        if not isinstance(timestamp, datetime) or timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            raise ValueError("occurred_at must be timezone-aware")
+        for name, value in (("salience", salience), ("confidence", confidence)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or not 0 <= value <= 1:
+                raise ValueError(f"{name} must be a finite number in [0, 1]")
         if type(max_chunks) is not int or not 1 <= max_chunks <= 4096:
             raise ValueError("max_chunks must be an integer between 1 and 4096")
         for name, value in (("entry_id", entry_id), ("source", source), ("license_id", license_id)):
