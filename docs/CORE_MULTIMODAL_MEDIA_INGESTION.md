@@ -80,3 +80,8 @@ Added immutable timestamped audio chunk and video frame records plus a synchroni
 
 ## Envelope tool/media metadata hardening
 Video segments now require immutable typed frame tuples; audio segments require an explicit AudioTask; document MIME/filename metadata is bounded; assistant tool-call proposals must contain finite valid JSON objects and remain proposals only. Tool proposal payloads are not authorization and are never executed by the envelope layer.
+
+
+## Message-bound synchronized timeline
+
+The canonical MultimodalMessage can carry an optional SynchronizedMediaTimeline. When present, each populated track must resolve to exactly one corresponding audio or video segment in the same message. Audio chunks are constrained to the message audio asset; timestamped video frames must match the message video's immutable frame references and timestamps. Declared media durations bound the timeline. This closes the contract-level link between message segments and synchronized tracks; it does not decode media or prove audiovisual synchronization quality.
