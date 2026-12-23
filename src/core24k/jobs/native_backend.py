@@ -320,6 +320,36 @@ class NativeVideoBackend:
                 reference_conditioner=self.reference_conditioner, payload=payload,
                 assets=self.assets, principal_context=context.principal_context,
             )
+            # If the visual encoder exposes its dedicated identity head, feed
+            # those features through VideoFlowDiT's identity projection as well
+            # as the shared text-conditioning path above. Older encoders retain
+            # the shared-token fallback without breaking existing deployments.
+            identity_features = None
+            face_reference_id = payload.get("face_reference_id")
+            encode_identity = getattr(self.reference_conditioner, "encode_identity_features", None)
+            if face_reference_id is not None and callable(encode_identity):
+                try:
+                    identity_features = encode_identity(
+                        face_reference_id, assets=self.assets,
+                        context=context.principal_context, device=self.device,
+                        character_id=payload.get("character_id"),
+                        identity_profile_version=payload.get("identity_profile_version"),
+                    )
+                except Exception as exc:
+                    raise BackendFailure("identity_feature_encoding_failed", retryable=False) from exc
+                if (
+                    not isinstance(identity_features, Tensor)
+                    or identity_features.ndim != 3
+                    or identity_features.shape[0] != 1
+                    or identity_features.shape[-1] != 512
+                    or identity_features.shape[1] < 1
+                    or identity_features.shape[1] > 256
+                    or not bool(torch.isfinite(identity_features).all())
+                ):
+                    raise BackendFailure("invalid_identity_features", retryable=False)
+                identity_features = identity_features.to(
+                    device=self.device, dtype=next(self.model.parameters()).dtype,
+                )
             pose_sequence_id = payload.get("pose_sequence_reference_id")
             if pose_sequence_id is not None:
                 encode_motion = getattr(self.reference_conditioner, "encode_pose_sequence", None)
@@ -359,6 +389,7 @@ class NativeVideoBackend:
                 latents = sample_video_flow(
                     self.model, shape=shape, steps=steps, device=self.device,
                     generator=generator, text_context=text, text_mask=mask,
+                    identity_features=identity_features,
                     on_step=on_step,
                 )
                 batch = latents.permute(0, 2, 1, 3, 4).reshape(
