@@ -585,3 +585,9 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 - Multi-chunk ingestion now checks durable-memory availability, active model context/vocabulary metadata and initialized parameters before writes.
 - All chunks are tokenized and checked for context-window and vocabulary bounds before the first persistence call, reducing partial writes caused by predictable input/configuration errors. Storage failures are not claimed atomic; deterministic IDs support retry handling.
 - No tests, document ingestion, CI or deployment were run.
+
+
+## Shared cognitive experience-ingestion preflight (2026-12-23)
+- Hardened the common `ingest_experience` method used by direct text and multimodal memory callers, not just long-document ingestion.
+- Five trust-boundary areas are now checked before encoding/persistence: (1) finite salience/confidence and positive support count, (2) exact boolean protection flag, (3) valid active-model vocabulary/context declarations, (4) initialized model parameters and exact integer token IDs within vocabulary, and (5) attention-mask tensor type and exact shape.
+- This is source-level validation only. No tests, inference, memory writes, CI or deployment were run.
