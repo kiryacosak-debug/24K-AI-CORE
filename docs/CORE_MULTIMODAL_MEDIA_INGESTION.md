@@ -115,3 +115,9 @@ The local extractor additionally checks text/PDF/DOCX signatures, rejects binary
 - It validates finite [0,1] salience/confidence and normalized control-character-free source/license metadata before parsing; it closes the multipart temporary file immediately after the bounded read.
 - Synchronous extraction/tokenization/memory ingestion now runs in Starlette's worker thread pool so CPU-heavy document work does not block the async gateway event loop. Tenant binding, deterministic IDs, rights attestation and sanitized HTTP error mapping remain intact.
 - Source-only implementation. No uploads, inference, memory writes, tests, CI or deployment were run.
+
+
+## Document upload boundary hardening (2026-12-23)
+- The authenticated document route now validates raw MIME metadata length/control characters, allowlisted normalized MIME, optional filename length/control characters, and the exact type/range of Starlette's parsed size before reading.
+- It compares the bounded body length with parsed upload size when available and closes the multipart spool in a finally block on success, validation rejection, or processing failure.
+- Filename metadata is validated but never used as a filesystem path. The parser still verifies PDF/DOCX signatures and applies extraction budgets. No tests, file uploads, memory writes, CI or deployment were run.
