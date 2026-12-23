@@ -528,6 +528,95 @@ class NativeCognitiveSystem:
             occurred_at=occurred_at,
         )
 
+    def ingest_document_experiences(
+        self,
+        *,
+        context: PrincipalContext,
+        entry_id: str,
+        document_bytes: bytes,
+        mime_type: str,
+        source: str,
+        license_id: str,
+        rights_verified: bool,
+        salience: float = 0.8,
+        confidence: float = 1.0,
+        occurred_at: datetime | None = None,
+        max_chunks: int = 4096,
+    ) -> tuple[Any, ...]:
+        """Extract and ingest a long document as ordered, context-safe experiences.
+
+        Each chunk has a deterministic ID derived from the parent entry, source
+        document digest and chunk index. The existing singular ingestion method
+        remains unchanged for callers that require one result.
+        """
+        self._authorize(context)
+        if rights_verified is not True:
+            raise PermissionError("document ingestion requires verified usage rights")
+        if type(max_chunks) is not int or not 1 <= max_chunks <= 4096:
+            raise ValueError("max_chunks must be an integer between 1 and 4096")
+        for name, value in (("entry_id", entry_id), ("source", source), ("license_id", license_id)):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+
+        from core24k.data.document_preprocessing import extract_document
+        extracted = extract_document(document_bytes, mime_type)
+        active = self.runtime.resolve_active(self.model_id)
+        max_length = getattr(active.model, "max_sequence_length", None)
+        if type(max_length) is not int or max_length < 3:
+            raise RuntimeError("active model must expose max_sequence_length of at least 3")
+        token_budget = max_length - 2  # Reserve BOS and EOS.
+        text = extracted.text
+        chunks: list[tuple[int, int, str]] = []
+        start = 0
+        while start < len(text):
+            low, high = start + 1, len(text)
+            best = start
+            while low <= high:
+                middle = (low + high) // 2
+                token_count = len(self.tokenizer.encode(text[start:middle]))
+                if token_count <= token_budget:
+                    best = middle
+                    low = middle + 1
+                else:
+                    high = middle - 1
+            if best == start:
+                raise ValueError("one document character exceeds the active model token budget")
+            end = best
+            # Prefer a nearby natural boundary without discarding any source text.
+            if end < len(text):
+                floor = start + max(1, (end - start) * 4 // 5)
+                boundary = max(text.rfind("\\n", floor, end), text.rfind(" ", floor, end), text.rfind("\\t", floor, end))
+                if boundary >= floor:
+                    end = boundary + 1
+            piece = text[start:end]
+            if not piece.strip():
+                start = end
+                continue
+            if len(self.tokenizer.encode(piece, add_bos=True, add_eos=True)) > max_length:
+                raise RuntimeError("document chunking produced an over-length chunk")
+            chunks.append((start, end, piece))
+            if len(chunks) > max_chunks:
+                raise ValueError("document exceeds the configured maximum chunk count")
+            start = end
+
+        results: list[Any] = []
+        for index, (char_start, char_end, piece) in enumerate(chunks):
+            identity = hashlib.sha256(
+                f"{entry_id.strip()}:{extracted.sha256}:{index}:{char_start}:{char_end}".encode("utf-8")
+            ).hexdigest()
+            results.append(self.ingest_experience(
+                context=context,
+                entry_id=f"{entry_id.strip()}:{identity[:24]}",
+                content=piece,
+                source=source,
+                license_id=license_id,
+                rights_verified=True,
+                salience=salience,
+                confidence=confidence,
+                occurred_at=occurred_at,
+            ))
+        return tuple(results)
+
     def ingest_image_experience(
         self,
         *,
