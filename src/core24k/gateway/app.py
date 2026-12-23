@@ -1403,8 +1403,10 @@ def create_app(
             # A stable parent ID makes retries of the same tenant/source/license upload deterministic.
             digest = sha256(document_bytes).hexdigest()
             parent_id = "doc_" + sha256(
-                (context.tenant.tenant_id + "\\0" + source.strip() + "\\0"
-                 + license_id.strip() + "\\0" + digest).encode("utf-8")
+                chr(0).join((
+                    context.tenant.tenant_id, source.strip(),
+                    license_id.strip(), digest,
+                )).encode("utf-8")
             ).hexdigest()
             results = ingest(
                 context=context,
