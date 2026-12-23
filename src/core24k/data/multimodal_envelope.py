@@ -262,15 +262,19 @@ class MultimodalMessage:
                 if any(chunk.asset_id != audio_asset_id for chunk in self.timeline.audio):
                     raise ValueError("timeline audio chunks must reference the message audio asset")
                 declared_duration = audio_segments[0].duration_ms
-                if declared_duration is not None and self.timeline.duration_ms > declared_duration:
-                    raise ValueError("timeline duration exceeds the declared audio duration")
+                if declared_duration is not None and any(
+                    chunk.end_ms > declared_duration for chunk in self.timeline.audio
+                ):
+                    raise ValueError("audio timeline chunk exceeds the declared audio duration")
             if self.timeline.video:
                 video_segment = video_segments[0]
                 frame_refs = {(frame.asset_id, frame.timestamp_ms) for frame in video_segment.frames}
                 if any((frame.asset_id, frame.timestamp_ms) not in frame_refs for frame in self.timeline.video):
                     raise ValueError("timeline video frames must match the message video segment")
-                if video_segment.duration_ms is not None and self.timeline.duration_ms > video_segment.duration_ms:
-                    raise ValueError("timeline duration exceeds the declared video duration")
+                if video_segment.duration_ms is not None and any(
+                    frame.timestamp_ms > video_segment.duration_ms for frame in self.timeline.video
+                ):
+                    raise ValueError("video timeline frame exceeds the declared video duration")
         if not isinstance(self.metadata, Mapping):
             raise ValueError("metadata must be a mapping")
         if len(self.metadata) > 32:
