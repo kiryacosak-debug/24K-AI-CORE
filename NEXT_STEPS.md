@@ -138,3 +138,5 @@ Continue exclusively with section A until its remaining eight items are closed o
 
 - [x] Bind the synchronized audio/video timeline to canonical multimodal messages: validate one-to-one track/segment ownership, audio asset references, exact video frame/timestamp correspondence and declared-duration bounds. Source contract only; live decoder synchronization remains unverified.
 - [x] Harden the shared cognitive experience-ingestion boundary: validate finite consolidation metadata, positive support counts, boolean protection flags, model vocabulary/context declarations, initialized parameters, exact non-negative token IDs and attention-mask tensor shape before encoding or persistence.
+- [x] Expose authenticated multipart document ingestion at `/v1/cognition/memory/documents` with a 100 MiB read cap, supported MIME allowlist, explicit rights/source/license inputs, tenant-scoped system resolution and deterministic retry identity.
+- [x] Harden local text/PDF/DOCX extraction with content-signature checks, DOCX symlink/compression controls and linear-time extracted-text accounting; preflight long-document timestamp and scoring metadata before any memory writes.
