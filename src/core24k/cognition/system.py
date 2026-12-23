@@ -569,7 +569,7 @@ class NativeCognitiveSystem:
         chunks: list[tuple[int, int, str]] = []
         start = 0
         while start < len(text):
-            low, high = start + 1, len(text)
+            low, high = start + 1, min(len(text), start + token_budget)
             best = start
             # Byte count is a monotonic upper bound for byte-BPE token count;
             # unlike BPE token count, it cannot shrink when a prefix is extended.
