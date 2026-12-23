@@ -108,3 +108,10 @@ The common `ingest_experience` entry point now validates consolidation metadata 
 The gateway now exposes `POST /v1/cognition/memory/documents` as a multipart upload for bounded text, Markdown, PDF and DOCX ingestion. It resolves the cognitive system from the authenticated principal, requires explicit rights attestation plus source/license metadata, caps the read at 100 MiB, checks the declared MIME type against the supported set, and uses a tenant/source/license/content-digest-derived parent ID for deterministic retries. The request returns only the document ID, processed chunk count and status; it does not expose extracted content or internal memory vectors.
 
 The local extractor additionally checks text/PDF/DOCX signatures, rejects binary NULs in plain text, rejects DOCX symlinks and unsupported/encrypted compression entries, applies a per-entry compression-ratio ceiling, and counts PDF/DOCX extracted characters incrementally to avoid repeated whole-list scans. Long-document ingestion validates timestamp, salience and confidence before the first persistence call and reuses one normalized timestamp across all chunks. This is source-level wiring only; no upload, inference, memory write, tests, CI or deployment were run.
+
+
+## Document gateway resource and event-loop hardening (2026-12-23)
+- The authenticated document route now rejects oversized multipart files early when parsed size is available, while retaining the bounded 100 MiB read as the authoritative cap.
+- It validates finite [0,1] salience/confidence and normalized control-character-free source/license metadata before parsing; it closes the multipart temporary file immediately after the bounded read.
+- Synchronous extraction/tokenization/memory ingestion now runs in Starlette's worker thread pool so CPU-heavy document work does not block the async gateway event loop. Tenant binding, deterministic IDs, rights attestation and sanitized HTTP error mapping remain intact.
+- Source-only implementation. No uploads, inference, memory writes, tests, CI or deployment were run.
