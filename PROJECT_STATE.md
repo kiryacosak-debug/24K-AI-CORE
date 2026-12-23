@@ -597,5 +597,5 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 - Added multipart `POST /v1/cognition/memory/documents`, bound to the authenticated tenant's cognitive-system resolver.
 - Uploads are read with a strict 100 MiB cap; supported MIME types, explicit rights attestation, source and license metadata are required. Stable tenant/source/license/content-digest parent IDs make same-input retries deterministic.
 - Hardened text/PDF/DOCX extraction with content-signature checks, binary NUL rejection for text, DOCX symlink and compression-method/ratio checks, and incremental character accounting for PDF/DOCX.
-- Long-document ingestion now prevalidates timezone-aware timestamps and finite salience/confidence before the first persistence call.
+- Long-document ingestion prevalidates timezone-aware timestamps and finite salience/confidence before the first persistence call, then reuses one normalized timestamp across all chunks.
 - Source-only implementation. No file uploads, inference, memory writes, tests, CI or deployment were run.
