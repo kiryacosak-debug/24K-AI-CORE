@@ -96,3 +96,8 @@ The canonical MultimodalMessage can carry an optional SynchronizedMediaTimeline.
 ### Document-ingestion preflight
 
 Before writing any chunk, the multi-document path now confirms that durable associative memory is configured, the active model exposes valid context and vocabulary limits, and model parameters are initialized. Every chunk is tokenized and checked against both the context window and vocabulary before the first persistence call. This prevents predictable configuration/tokenizer errors from leaving a partially ingested document; runtime storage failures can still require an idempotent retry.
+
+
+### Shared experience-ingestion preflight
+
+The common `ingest_experience` entry point now validates consolidation metadata (finite salience/confidence in [0,1], positive integer support count and boolean protection), the active model's vocabulary/context declarations and initialized parameter availability before encoding. Tokenizer output must contain only exact integer IDs within the active vocabulary, including a non-negative lower bound. Caller-provided attention masks must be tensors with the exact generated input shape before device conversion. These checks protect direct text and multimodal experience callers, not only the long-document path. No tests, inference or persistence operations were run.
