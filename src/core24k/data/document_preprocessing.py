@@ -70,7 +70,12 @@ def _extract_docx(data: bytes) -> str:
             total = 0
             names = set()
             for item in entries:
-                if item.filename.startswith(("/", "\\")) or ".." in item.filename.split("/"):
+                if (
+                    "\x00" in item.filename
+                    or "\\" in item.filename
+                    or item.filename.startswith("/")
+                    or ".." in item.filename.split("/")
+                ):
                     raise ValueError("DOCX archive contains an unsafe entry path")
                 if item.filename in names:
                     raise ValueError("DOCX archive contains duplicate entry names")
@@ -90,8 +95,12 @@ def _extract_docx(data: bytes) -> str:
                     or item.file_size > item.compress_size * MAX_ENTRY_COMPRESSION_RATIO
                 ):
                     raise ValueError("DOCX archive entry exceeds the compression-ratio limit")
-            if "word/document.xml" not in names:
-                raise ValueError("DOCX main document part is missing")
+            if "[Content_Types].xml" not in names or "word/document.xml" not in names:
+                raise ValueError("DOCX package is missing required content or document parts")
+            # Verify CRCs for every bounded ZIP member before trusting the main XML part.
+            corrupt_member = archive.testzip()
+            if corrupt_member is not None:
+                raise ValueError("DOCX archive contains a corrupted member")
             xml = archive.read("word/document.xml")
     except zipfile.BadZipFile as exc:
         raise ValueError("DOCX container is malformed") from exc
