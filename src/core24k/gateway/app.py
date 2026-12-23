@@ -1406,18 +1406,27 @@ def create_app(
         from hashlib import sha256
         from core24k.data.document_preprocessing import MAX_BYTES, SUPPORTED
 
-        mime_type = (file.content_type or "").split(";", 1)[0].strip().lower()
-        if mime_type not in SUPPORTED:
-            raise HTTPException(status_code=415, detail="unsupported document MIME type")
         try:
+            # Validate untrusted multipart metadata before reading the spooled body.
+            raw_mime = file.content_type or ""
+            if len(raw_mime) > 128 or any(ord(char) < 32 or ord(char) == 127 for char in raw_mime):
+                raise HTTPException(status_code=415, detail="invalid document MIME metadata")
+            mime_type = raw_mime.split(";", 1)[0].strip().lower()
+            if mime_type not in SUPPORTED:
+                raise HTTPException(status_code=415, detail="unsupported document MIME type")
+            filename = file.filename or ""
+            if len(filename) > 255 or any(ord(char) < 32 or ord(char) == 127 for char in filename):
+                raise HTTPException(status_code=422, detail="document filename metadata is invalid")
+            if file.size is not None and (type(file.size) is not int or file.size < 0):
+                raise HTTPException(status_code=422, detail="document upload size metadata is invalid")
             # Starlette's parsed size is an early rejection only; the bounded read below remains authoritative.
             if file.size is not None and file.size > MAX_BYTES:
                 raise HTTPException(status_code=413, detail="document exceeds the 100 MiB upload limit")
             document_bytes = await file.read(MAX_BYTES + 1)
             if type(document_bytes) is not bytes or not document_bytes or len(document_bytes) > MAX_BYTES:
                 raise HTTPException(status_code=413, detail="document exceeds the 100 MiB upload limit")
-            # Release the multipart temporary file before CPU-heavy parsing and memory encoding.
-            await file.close()
+            if file.size is not None and file.size != len(document_bytes):
+                raise HTTPException(status_code=400, detail="document upload size does not match its parsed metadata")
             # A stable parent ID makes retries of the same tenant/source/license upload deterministic.
             digest = sha256(document_bytes).hexdigest()
             parent_id = "doc_" + sha256(
@@ -1449,6 +1458,9 @@ def create_app(
             raise HTTPException(status_code=403, detail="document memory write denied") from exc
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        finally:
+            # Close the multipart spool on success and every validation/processing failure.
+            await file.close()
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail="document memory ingestion is not ready") from exc
         finally:
