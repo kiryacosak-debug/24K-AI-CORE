@@ -657,7 +657,7 @@ class NativeCognitiveSystem:
                 rights_verified=True,
                 salience=salience,
                 confidence=confidence,
-                occurred_at=occurred_at,
+                occurred_at=timestamp,
             ))
         return tuple(results)
 
