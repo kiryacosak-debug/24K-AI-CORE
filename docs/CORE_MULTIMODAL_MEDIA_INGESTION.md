@@ -101,3 +101,10 @@ Before writing any chunk, the multi-document path now confirms that durable asso
 ### Shared experience-ingestion preflight
 
 The common `ingest_experience` entry point now validates consolidation metadata (finite salience/confidence in [0,1], positive integer support count and boolean protection), the active model's vocabulary/context declarations and initialized parameter availability before encoding. Tokenizer output must contain only exact integer IDs within the active vocabulary, including a non-negative lower bound. Caller-provided attention masks must be tensors with the exact generated input shape before device conversion. These checks protect direct text and multimodal experience callers, not only the long-document path. No tests, inference or persistence operations were run.
+
+
+## Authenticated document-to-memory API
+
+The gateway now exposes `POST /v1/cognition/memory/documents` as a multipart upload for bounded text, Markdown, PDF and DOCX ingestion. It resolves the cognitive system from the authenticated principal, requires explicit rights attestation plus source/license metadata, caps the read at 100 MiB, checks the declared MIME type against the supported set, and uses a tenant/source/license/content-digest-derived parent ID for deterministic retries. The request returns only the document ID, stored chunk count and status; it does not expose extracted content or internal memory vectors.
+
+The local extractor additionally checks text/PDF/DOCX signatures, rejects binary NULs in plain text, rejects DOCX symlinks and unsupported/encrypted compression entries, applies a per-entry compression-ratio ceiling, and counts PDF/DOCX extracted characters incrementally to avoid repeated whole-list scans. Long-document ingestion validates timestamp, salience and confidence before the first persistence call. This is source-level wiring only; no upload, inference, memory write, tests, CI or deployment were run.
