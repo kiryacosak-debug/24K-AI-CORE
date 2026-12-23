@@ -591,3 +591,11 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 - Hardened the common `ingest_experience` method used by direct text and multimodal memory callers, not just long-document ingestion.
 - Five trust-boundary areas are now checked before encoding/persistence: (1) finite salience/confidence and positive support count, (2) exact boolean protection flag, (3) valid active-model vocabulary/context declarations, (4) initialized model parameters and exact integer token IDs within vocabulary, and (5) attention-mask tensor type and exact shape.
 - This is source-level validation only. No tests, inference, memory writes, CI or deployment were run.
+
+
+## Authenticated document memory ingestion (2026-12-23)
+- Added multipart `POST /v1/cognition/memory/documents`, bound to the authenticated tenant's cognitive-system resolver.
+- Uploads are read with a strict 100 MiB cap; supported MIME types, explicit rights attestation, source and license metadata are required. Stable tenant/source/license/content-digest parent IDs make same-input retries deterministic.
+- Hardened text/PDF/DOCX extraction with content-signature checks, binary NUL rejection for text, DOCX symlink and compression-method/ratio checks, and incremental character accounting for PDF/DOCX.
+- Long-document ingestion now prevalidates timezone-aware timestamps and finite salience/confidence before the first persistence call.
+- Source-only implementation. No file uploads, inference, memory writes, tests, CI or deployment were run.
