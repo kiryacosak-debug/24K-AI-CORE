@@ -85,3 +85,9 @@ Video segments now require immutable typed frame tuples; audio segments require 
 ## Message-bound synchronized timeline
 
 The canonical MultimodalMessage can carry an optional SynchronizedMediaTimeline. When present, each populated track must resolve to exactly one corresponding audio or video segment in the same message. Audio chunks are constrained to the message audio asset; timestamped video frames must match the message video's immutable frame references and timestamps. Declared media durations bound the timeline. This closes the contract-level link between message segments and synchronized tracks; it does not decode media or prove audiovisual synchronization quality.
+
+
+
+## Context-safe long-document ingestion
+
+`NativeCognitiveSystem.ingest_document_experiences` adds a multi-result path for long text, PDF and DOCX documents while preserving the existing singular API. It validates the authenticated tenant and explicit rights/provenance inputs, uses the same bounded local extractor, and splits extracted text into ordered experiences that fit the active model context. Chunk sizing uses a monotonic UTF-8 byte upper bound for the byte-level BPE tokenizer, reserves BOS/EOS positions, and verifies the final encoded length. Each chunk receives a deterministic ID derived from the parent entry, source-document SHA-256 and character offsets; a hard 4,096-chunk ceiling prevents unbounded ingestion. This is source-level behavior only: no tests, document ingestion, OCR, CI or deployment were run.
