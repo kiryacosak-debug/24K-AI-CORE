@@ -1458,12 +1458,10 @@ def create_app(
             raise HTTPException(status_code=403, detail="document memory write denied") from exc
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        finally:
-            # Close the multipart spool on success and every validation/processing failure.
-            await file.close()
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail="document memory ingestion is not ready") from exc
         finally:
+            # Close the multipart spool on success and every validation/processing failure.
             await file.close()
 
     @app.post("/v1/cognition/memory/search")
