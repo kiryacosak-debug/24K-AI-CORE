@@ -60,7 +60,8 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [x] Feed the approved ASR transcript into the cognitive dialogue prompt when the caller provides no separate text message; preserve explicit caller text as the primary instruction and retain the original waveform as acoustic context.
 - [x] Add context-safe long-document ingestion alongside the existing singular API: tenant/rights gate, bounded extraction, monotonic UTF-8 byte-based chunk sizing for byte-BPE, BOS/EOS context reservation, deterministic source-bound chunk IDs and a 4,096-chunk ceiling. Source-only; no tests or live ingestion.
 - [x] Preflight multi-chunk document ingestion before persistence: require configured durable memory, validate active model context/vocabulary/initialized parameters, and check every chunk's token IDs and sequence length before the first write. Storage failures remain retryable and are not claimed atomic.
-- [x] Harden the authenticated document upload lifecycle: early parsed-size rejection plus bounded read, finite metadata preflight, normalized provenance fields, prompt temporary-file release and thread-pool execution for synchronous extraction/encoding.
+- [x] Harden the authenticated document upload lifecycle: early parsed-size rejection plus bounded read, finite metadata preflight, normalized provenance fields, multipart spool closure on every exit path, and thread-pool execution for synchronous extraction/encoding.
+- [x] Validate multipart MIME and filename metadata, require exact parsed-size metadata types, and compare parsed size with actual bounded bytes before processing; filenames are never interpreted as paths.
 
 ## B. Cognitive architecture integration
 
