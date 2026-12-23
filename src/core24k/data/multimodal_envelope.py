@@ -13,6 +13,8 @@ import re
 import json
 from typing import Mapping, TypeAlias
 
+from core24k.data.media_timeline import SynchronizedMediaTimeline
+
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _SHA256 = re.compile(r"^[a-f0-9]{64}$")
@@ -222,6 +224,7 @@ class MultimodalMessage:
     tool_call_proposals: tuple[ToolCallProposal, ...] = ()
     tool_results: tuple[ToolResultSegment, ...] = ()
     metadata: Mapping[str, str] = field(default_factory=dict)
+    timeline: SynchronizedMediaTimeline | None = None
 
     def __post_init__(self) -> None:
         _required_id(self.message_id, "message_id")
@@ -245,6 +248,29 @@ class MultimodalMessage:
             raise ValueError("only assistant messages may propose tool calls")
         if self.role is not MessageRole.TOOL and self.tool_results:
             raise ValueError("tool results must use the tool role")
+        if self.timeline is not None:
+            if not isinstance(self.timeline, SynchronizedMediaTimeline):
+                raise TypeError("timeline must be a SynchronizedMediaTimeline")
+            audio_segments = [item for item in self.segments if isinstance(item, AudioSegment)]
+            video_segments = [item for item in self.segments if isinstance(item, VideoSegment)]
+            if self.timeline.audio and len(audio_segments) != 1:
+                raise ValueError("a timeline audio track requires exactly one matching audio segment")
+            if self.timeline.video and len(video_segments) != 1:
+                raise ValueError("a timeline video track requires exactly one matching video segment")
+            if self.timeline.audio:
+                audio_asset_id = audio_segments[0].asset_id
+                if any(chunk.asset_id != audio_asset_id for chunk in self.timeline.audio):
+                    raise ValueError("timeline audio chunks must reference the message audio asset")
+                declared_duration = audio_segments[0].duration_ms
+                if declared_duration is not None and self.timeline.duration_ms > declared_duration:
+                    raise ValueError("timeline duration exceeds the declared audio duration")
+            if self.timeline.video:
+                video_segment = video_segments[0]
+                frame_refs = {(frame.asset_id, frame.timestamp_ms) for frame in video_segment.frames}
+                if any((frame.asset_id, frame.timestamp_ms) not in frame_refs for frame in self.timeline.video):
+                    raise ValueError("timeline video frames must match the message video segment")
+                if video_segment.duration_ms is not None and self.timeline.duration_ms > video_segment.duration_ms:
+                    raise ValueError("timeline duration exceeds the declared video duration")
         if not isinstance(self.metadata, Mapping):
             raise ValueError("metadata must be a mapping")
         if len(self.metadata) > 32:
