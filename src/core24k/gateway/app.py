@@ -1422,7 +1422,7 @@ def create_app(
             return {
                 "document_id": parent_id,
                 "chunk_count": len(results),
-                "status": "stored",
+                "status": "processed",
             }
         except HTTPException:
             raise
