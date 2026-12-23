@@ -66,6 +66,9 @@ class VideoFlowBlock(nn.Module):
         self.norm_identity = nn.LayerNorm(width)
         self.identity_attention = nn.MultiheadAttention(width, heads, batch_first=True)
         self.identity_gate = nn.Parameter(torch.tensor(0.1))
+        self.norm_pose = nn.LayerNorm(width)
+        self.pose_attention = nn.MultiheadAttention(width, heads, batch_first=True)
+        self.pose_gate = nn.Parameter(torch.tensor(0.1))
         hidden = int(width * mlp_ratio)
         self.norm_mlp = nn.LayerNorm(width)
         self.mlp = nn.Sequential(
@@ -83,6 +86,7 @@ class VideoFlowBlock(nn.Module):
         text_context: Optional[Tensor] = None,
         text_mask: Optional[Tensor] = None,
         identity_context: Optional[Tensor] = None,
+        pose_context: Optional[Tensor] = None,
     ) -> Tensor:
         batch, count, width = tokens.shape
         if count != frames * spatial_tokens:
@@ -121,6 +125,13 @@ class VideoFlowBlock(nn.Module):
                 need_weights=False,
             )[0]
             tokens = tokens + self.identity_gate.tanh() * identity
+
+        if pose_context is not None:
+            pose = self.pose_attention(
+                self.norm_pose(tokens), pose_context, pose_context,
+                need_weights=False,
+            )[0]
+            tokens = tokens + self.pose_gate.tanh() * pose
 
         return tokens + self.mlp(self.norm_mlp(tokens))
 
@@ -213,21 +224,17 @@ class VideoFlowDiT(nn.Module):
             identity_context = self.identity_projection(identity_features.to(
                 device=noisy_latents.device, dtype=self.identity_projection.weight.dtype,
             ))
-        visual_contexts = []
+        pose_context = None
         if pose_keypoints is not None:
             if pose_keypoints.ndim != 4 or pose_keypoints.shape[0] != batch or pose_keypoints.shape[1] != frames or pose_keypoints.shape[-1] != 3:
                 raise ValueError("pose_keypoints must have shape [B,T,K,3]")
-            if not torch.isfinite(pose_keypoints).all():
-                raise ValueError("pose_keypoints must be finite")
-            visual_contexts.append(self.pose_projection(pose_keypoints.reshape(batch, -1, 3)))
-        if visual_contexts:
-            visual = torch.cat(visual_contexts, dim=1)
-            text_context = visual if text_context is None else torch.cat((text_context, visual), dim=1)
-            if text_mask is not None:
-                visual_mask = torch.ones(
-                    (batch, visual.shape[1]), device=text_mask.device, dtype=text_mask.dtype,
-                )
-                text_mask = torch.cat((text_mask, visual_mask), dim=1)
+            if pose_keypoints.shape[2] < 1 or pose_keypoints.shape[2] > 512:
+                raise ValueError("pose_keypoints count must be between 1 and 512")
+            if not torch.is_floating_point(pose_keypoints) or not torch.isfinite(pose_keypoints).all():
+                raise ValueError("pose_keypoints must be finite floating-point values")
+            pose_context = self.pose_projection(pose_keypoints.reshape(batch, -1, 3).to(
+                device=noisy_latents.device, dtype=self.pose_projection.weight.dtype,
+            ))
 
         patches = self.patch_embed(noisy_latents)
         _, _, grid_t, grid_h, grid_w = patches.shape
@@ -250,7 +257,7 @@ class VideoFlowDiT(nn.Module):
             tokens = block(
                 tokens, condition, frames=grid_t, spatial_tokens=spatial_tokens,
                 text_context=text_context, text_mask=text_mask,
-                identity_context=identity_context,
+                identity_context=identity_context, pose_context=pose_context,
             )
         patches_out = self.output_projection(self.final_norm(tokens))
         patches_out = patches_out.reshape(
