@@ -58,6 +58,7 @@ This file is the single active checklist. Completed work is checked once; obsole
 - [ ] Configure approved ASR/TTS checkpoints and speech services; keep them native and optional until trained.
 - [ ] Confirm full audio ingest, retrieval, transcription and speech-output paths after approval.
 - [x] Feed the approved ASR transcript into the cognitive dialogue prompt when the caller provides no separate text message; preserve explicit caller text as the primary instruction and retain the original waveform as acoustic context.
+- [x] Add context-safe long-document ingestion alongside the existing singular API: tenant/rights gate, bounded extraction, monotonic UTF-8 byte-based chunk sizing for byte-BPE, BOS/EOS context reservation, deterministic source-bound chunk IDs and a 4,096-chunk ceiling. Source-only; no tests or live ingestion.
 
 ## B. Cognitive architecture integration
 
