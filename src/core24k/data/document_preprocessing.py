@@ -121,11 +121,11 @@ def extract_document(data: bytes, mime_type: str) -> ExtractedDocument:
         raise ValueError("document must be non-empty bytes within the 100 MiB limit")
     if not isinstance(mime_type, str) or mime_type not in SUPPORTED:
         raise ValueError("unsupported document MIME type")
-    if mime_type in {"text/plain", "text/markdown"} and b"\\x00" in data:
+    if mime_type in {"text/plain", "text/markdown"} and bytes([0]) in data:
         raise ValueError("text documents must not contain binary NUL bytes")
     if mime_type == "application/pdf" and data[:1024].find(b"%PDF-") < 0:
         raise ValueError("PDF MIME type does not match the document signature")
-    if mime_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" and not data.startswith(b"PK\\x03\\x04"):
+    if mime_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" and not data.startswith(bytes([80, 75, 3, 4])):
         raise ValueError("DOCX MIME type does not match the ZIP container signature")
     digest = sha256(data).hexdigest()
     page_count = None
