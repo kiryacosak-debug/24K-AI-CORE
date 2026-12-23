@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+import math
 import torch
 from typing import Callable
 
@@ -12,6 +13,7 @@ from threading import Thread
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
 from core24k.contracts import GenerationRequest, TaskType
 from core24k.registry import ModelRegistry
@@ -1387,8 +1389,19 @@ def create_app(
             raise HTTPException(status_code=503, detail="document memory ingestion is unavailable")
         if rights_verified is not True:
             raise HTTPException(status_code=403, detail="document usage rights must be attested")
-        if not source.strip() or not license_id.strip():
-            raise HTTPException(status_code=422, detail="document source and license are required")
+        normalized_source = source.strip()
+        normalized_license = license_id.strip()
+        if (
+            not normalized_source or len(normalized_source) > 2048
+            or not normalized_license or len(normalized_license) > 512
+            or any(ord(char) < 32 or ord(char) == 127 for char in normalized_source + normalized_license)
+        ):
+            raise HTTPException(status_code=422, detail="document source and license metadata are invalid")
+        if (
+            not math.isfinite(salience) or not 0.0 <= salience <= 1.0
+            or not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0
+        ):
+            raise HTTPException(status_code=422, detail="salience and confidence must be finite values in [0, 1]")
 
         from hashlib import sha256
         from core24k.data.document_preprocessing import MAX_BYTES, SUPPORTED
@@ -1397,24 +1410,30 @@ def create_app(
         if mime_type not in SUPPORTED:
             raise HTTPException(status_code=415, detail="unsupported document MIME type")
         try:
-            document_bytes = await file.read(MAX_BYTES + 1)
-            if not document_bytes or len(document_bytes) > MAX_BYTES:
+            # Starlette's parsed size is an early rejection only; the bounded read below remains authoritative.
+            if file.size is not None and file.size > MAX_BYTES:
                 raise HTTPException(status_code=413, detail="document exceeds the 100 MiB upload limit")
+            document_bytes = await file.read(MAX_BYTES + 1)
+            if type(document_bytes) is not bytes or not document_bytes or len(document_bytes) > MAX_BYTES:
+                raise HTTPException(status_code=413, detail="document exceeds the 100 MiB upload limit")
+            # Release the multipart temporary file before CPU-heavy parsing and memory encoding.
+            await file.close()
             # A stable parent ID makes retries of the same tenant/source/license upload deterministic.
             digest = sha256(document_bytes).hexdigest()
             parent_id = "doc_" + sha256(
                 chr(0).join((
-                    context.tenant.tenant_id, source.strip(),
-                    license_id.strip(), digest,
+                    context.tenant.tenant_id, normalized_source,
+                    normalized_license, digest,
                 )).encode("utf-8")
             ).hexdigest()
-            results = ingest(
+            results = await run_in_threadpool(
+                ingest,
                 context=context,
                 entry_id=parent_id,
                 document_bytes=document_bytes,
                 mime_type=mime_type,
-                source=source.strip(),
-                license_id=license_id.strip(),
+                source=normalized_source,
+                license_id=normalized_license,
                 rights_verified=True,
                 salience=salience,
                 confidence=confidence,
