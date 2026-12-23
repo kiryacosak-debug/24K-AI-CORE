@@ -121,3 +121,10 @@ The local extractor additionally checks text/PDF/DOCX signatures, rejects binary
 - The authenticated document route now validates raw MIME metadata length/control characters, allowlisted normalized MIME, optional filename length/control characters, and the exact type/range of Starlette's parsed size before reading.
 - It compares the bounded body length with parsed upload size when available and closes the multipart spool in a finally block on success, validation rejection, or processing failure.
 - Filename metadata is validated but never used as a filesystem path. The parser still verifies PDF/DOCX signatures and applies extraction budgets. No tests, file uploads, memory writes, CI or deployment were run.
+
+
+## Final document-ingestion hardening (2026-12-23)
+- Corrected the upload route's exception ordering so RuntimeError is translated to HTTP 503 before the single cleanup finally block; the multipart spool is closed exactly once on every exit path.
+- DOCX ZIP entry names now reject NUL bytes and all backslashes in addition to absolute/traversal paths.
+- DOCX packages must include both [Content_Types].xml and word/document.xml, and every bounded ZIP member is CRC-checked before document XML extraction.
+- These checks strengthen malformed-package rejection; they do not make ingestion atomic or replace rights verification. No tests, CI, upload, inference or deployment were run.
