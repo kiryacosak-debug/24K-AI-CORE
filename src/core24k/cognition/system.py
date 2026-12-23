@@ -571,10 +571,12 @@ class NativeCognitiveSystem:
         while start < len(text):
             low, high = start + 1, len(text)
             best = start
+            # Byte count is a monotonic upper bound for byte-BPE token count;
+            # unlike BPE token count, it cannot shrink when a prefix is extended.
             while low <= high:
                 middle = (low + high) // 2
-                token_count = len(self.tokenizer.encode(text[start:middle]))
-                if token_count <= token_budget:
+                byte_count = len(text[start:middle].encode("utf-8"))
+                if byte_count <= token_budget:
                     best = middle
                     low = middle + 1
                 else:
