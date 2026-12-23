@@ -580,3 +580,8 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 - Long documents are split into ordered, context-safe chunks using a monotonic UTF-8 byte upper bound for byte-level BPE; BOS/EOS capacity is reserved and the final tokenized chunk length is checked.
 - Each chunk receives a deterministic ID bound to the parent entry, document SHA-256 and character offsets. Tenant authorization, explicit rights/provenance and a hard 4,096-chunk ceiling are enforced.
 - Source-only implementation. No tests, document ingestion, OCR, CI or deployment were run.
+
+## Document-ingestion preflight hardening (2026-12-23)
+- Multi-chunk ingestion now checks durable-memory availability, active model context/vocabulary metadata and initialized parameters before writes.
+- All chunks are tokenized and checked for context-window and vocabulary bounds before the first persistence call, reducing partial writes caused by predictable input/configuration errors. Storage failures are not claimed atomic; deterministic IDs support retry handling.
+- No tests, document ingestion, CI or deployment were run.
