@@ -585,7 +585,7 @@ class NativeCognitiveSystem:
             # Prefer a nearby natural boundary without discarding any source text.
             if end < len(text):
                 floor = start + max(1, (end - start) * 4 // 5)
-                boundary = max(text.rfind("\\n", floor, end), text.rfind(" ", floor, end), text.rfind("\\t", floor, end))
+                boundary = max(text.rfind("\n", floor, end), text.rfind(" ", floor, end), text.rfind("\t", floor, end))
                 if boundary >= floor:
                     end = boundary + 1
             piece = text[start:end]
