@@ -560,10 +560,20 @@ class NativeCognitiveSystem:
 
         from core24k.data.document_preprocessing import extract_document
         extracted = extract_document(document_bytes, mime_type)
+        if self.cycle.associative_memory is None:
+            raise RuntimeError("durable associative memory is not configured")
         active = self.runtime.resolve_active(self.model_id)
-        max_length = getattr(active.model, "max_sequence_length", None)
+        model = active.model
+        max_length = getattr(model, "max_sequence_length", None)
+        vocab_size = getattr(model, "vocab_size", None)
         if type(max_length) is not int or max_length < 3:
             raise RuntimeError("active model must expose max_sequence_length of at least 3")
+        if type(vocab_size) is not int or vocab_size < 1:
+            raise RuntimeError("active model must expose a positive vocabulary size")
+        try:
+            next(model.parameters())
+        except (AttributeError, StopIteration, TypeError) as exc:
+            raise RuntimeError("active model must expose initialized parameters") from exc
         token_budget = max_length - 2  # Reserve BOS and EOS.
         text = extracted.text
         chunks: list[tuple[int, int, str]] = []
@@ -594,13 +604,21 @@ class NativeCognitiveSystem:
             if not piece.strip():
                 start = end
                 continue
-            if len(self.tokenizer.encode(piece, add_bos=True, add_eos=True)) > max_length:
+            encoded = self.tokenizer.encode(piece.strip(), add_bos=True, add_eos=True)
+            if len(encoded) > max_length:
                 raise RuntimeError("document chunking produced an over-length chunk")
+            if any(type(token_id) is not int or token_id < 0 or token_id >= vocab_size for token_id in encoded):
+                raise ValueError("document tokenizer IDs exceed the active model vocabulary")
             chunks.append((start, end, piece))
             if len(chunks) > max_chunks:
                 raise ValueError("document exceeds the configured maximum chunk count")
             start = end
 
+        if not chunks:
+            raise ValueError("document contains no ingestible text chunks")
+
+        # Complete all deterministic model/tokenizer checks before the first
+        # durable write, reducing avoidable partial ingestion on bad input.
         results: list[Any] = []
         for index, (char_start, char_end, piece) in enumerate(chunks):
             identity = hashlib.sha256(
