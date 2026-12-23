@@ -574,3 +574,9 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 ## Canonical message-bound audio/video timeline (2026-12-23)
 - Multimodal messages can now carry the synchronized timeline directly; audio chunks must reference the message audio asset, video frames must match the exact video segment frame IDs/timestamps, and track duration cannot exceed declared media duration.
 - This is a contract integration only; no media decoding, synchronization measurement, tests, CI or deployment were run.
+
+## Context-safe long-document ingestion (2026-12-23)
+- Added `NativeCognitiveSystem.ingest_document_experiences` without changing the existing singular document-ingestion API.
+- Long documents are split into ordered, context-safe chunks using a monotonic UTF-8 byte upper bound for byte-level BPE; BOS/EOS capacity is reserved and the final tokenized chunk length is checked.
+- Each chunk receives a deterministic ID bound to the parent entry, document SHA-256 and character offsets. Tenant authorization, explicit rights/provenance and a hard 4,096-chunk ceiling are enforced.
+- Source-only implementation. No tests, document ingestion, OCR, CI or deployment were run.
