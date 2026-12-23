@@ -61,6 +61,11 @@ class VideoFlowBlock(nn.Module):
         self.spatial = nn.MultiheadAttention(width, heads, batch_first=True)
         self.norm_text = nn.LayerNorm(width)
         self.text = nn.MultiheadAttention(width, heads, batch_first=True)
+        # Keep identity retrieval separate from language and motion tokens.
+        # Every denoising block gets a direct identity-preservation path.
+        self.norm_identity = nn.LayerNorm(width)
+        self.identity_attention = nn.MultiheadAttention(width, heads, batch_first=True)
+        self.identity_gate = nn.Parameter(torch.tensor(0.1))
         hidden = int(width * mlp_ratio)
         self.norm_mlp = nn.LayerNorm(width)
         self.mlp = nn.Sequential(
@@ -77,6 +82,7 @@ class VideoFlowBlock(nn.Module):
         frames: int, spatial_tokens: int,
         text_context: Optional[Tensor] = None,
         text_mask: Optional[Tensor] = None,
+        identity_context: Optional[Tensor] = None,
     ) -> Tensor:
         batch, count, width = tokens.shape
         if count != frames * spatial_tokens:
@@ -109,6 +115,13 @@ class VideoFlowBlock(nn.Module):
             )[0]
             tokens = tokens + text
 
+        if identity_context is not None:
+            identity = self.identity_attention(
+                self.norm_identity(tokens), identity_context, identity_context,
+                need_weights=False,
+            )[0]
+            tokens = tokens + self.identity_gate.tanh() * identity
+
         return tokens + self.mlp(self.norm_mlp(tokens))
 
 
@@ -116,7 +129,7 @@ class VideoFlowDiT(nn.Module):
     """Native latent video transformer predicting spatiotemporal flow velocity."""
 
     architecture_id = "24k-video-flow-dit"
-    architecture_revision = "2"
+    architecture_revision = "3"
 
     def __init__(
         self, *, latent_channels: int = 16, width: int = 512,
@@ -189,13 +202,18 @@ class VideoFlowDiT(nn.Module):
         elif text_mask is not None:
             raise ValueError("text_mask cannot be supplied without text_context")
 
-        visual_contexts = []
+        identity_context = None
         if identity_features is not None:
             if identity_features.ndim != 3 or identity_features.shape[0] != batch or identity_features.shape[-1] != 512:
                 raise ValueError("identity_features must have shape [B,N,512]")
-            if not torch.isfinite(identity_features).all():
-                raise ValueError("identity_features must be finite")
-            visual_contexts.append(self.identity_projection(identity_features))
+            if identity_features.shape[1] < 1 or identity_features.shape[1] > 256:
+                raise ValueError("identity_features token count must be between 1 and 256")
+            if not torch.is_floating_point(identity_features) or not torch.isfinite(identity_features).all():
+                raise ValueError("identity_features must be finite floating-point values")
+            identity_context = self.identity_projection(identity_features.to(
+                device=noisy_latents.device, dtype=self.identity_projection.weight.dtype,
+            ))
+        visual_contexts = []
         if pose_keypoints is not None:
             if pose_keypoints.ndim != 4 or pose_keypoints.shape[0] != batch or pose_keypoints.shape[1] != frames or pose_keypoints.shape[-1] != 3:
                 raise ValueError("pose_keypoints must have shape [B,T,K,3]")
@@ -232,6 +250,7 @@ class VideoFlowDiT(nn.Module):
             tokens = block(
                 tokens, condition, frames=grid_t, spatial_tokens=spatial_tokens,
                 text_context=text_context, text_mask=text_mask,
+                identity_context=identity_context,
             )
         patches_out = self.output_projection(self.final_norm(tokens))
         patches_out = patches_out.reshape(
