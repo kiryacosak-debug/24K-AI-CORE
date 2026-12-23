@@ -599,3 +599,9 @@ Image and video conditioning now reject malformed asset metadata, invalid rights
 - Hardened text/PDF/DOCX extraction with content-signature checks, binary NUL rejection for text, DOCX symlink and compression-method/ratio checks, and incremental character accounting for PDF/DOCX.
 - Long-document ingestion prevalidates timezone-aware timestamps and finite salience/confidence before the first persistence call, then reuses one normalized timestamp across all chunks.
 - Source-only implementation. No file uploads, inference, memory writes, tests, CI or deployment were run.
+
+
+## Document gateway resource and event-loop hardening (2026-12-23)
+- The authenticated document route now performs early size rejection when multipart size metadata is available but still enforces the bounded read; validates finite salience/confidence and normalized control-character-free provenance metadata; and releases the temporary upload file before ingestion.
+- Synchronous extraction, tokenization and memory writes are dispatched to the Starlette worker thread pool to avoid blocking the asynchronous gateway event loop. This does not make storage writes atomic or establish live runtime readiness.
+- No uploads, inference, memory writes, tests, CI, merge or deployment were run.
